@@ -143,6 +143,11 @@ export function userEcho(text) {
   });
 }
 
+/** A line pushed to the right edge, for notices above the input ("✔ Update installed · Restart to update"). */
+export function rightAligned(text) {
+  return ' '.repeat(Math.max(0, cols() - 2 - width(text))) + text;
+}
+
 /** The status line under the input: mode on the left, extra info (context) on the right. */
 export function statusLine(mode, rightText = '') {
   const cyc = c.grey(' (shift+tab to cycle)');

@@ -194,6 +194,7 @@ In print mode nobody can answer permission prompts, so whatever the mode would a
 | Custom commands | Markdown files in `.heireischat/commands/` or `~/.heireischat/commands/`; `/name args`, with `$ARGUMENTS` and `$1…$9` in the file |
 | Skills | Folders with a `SKILL.md` (see below); `/skills`, `/skills new <name>`, `/skills add <list>`, `/<skill> <task>` |
 | Permission mode | `/mode`, Shift+Tab, `/plan`, `--mode`, or `"permissions": { "mode": … }` in settings |
+| Update notices | A right-aligned line over the input says when an update is available (checked in the background, at most every 12 hours) or was installed while you work (*Restart to update*). Turn the check off with `"autoUpdateCheck": false` or `HEIREIS_NO_UPDATE_CHECK=1` |
 | Hooks | `hooks` in settings (see below); `/hooks` lists them |
 | File mentions | `@src/app.js` or `@src/app.js#L10-40` attaches a file to your message |
 | Settings | `~/.heireischat/settings.json`, `.heireischat/settings.json`, `.heireischat/settings.local.json` (later wins); `/config` shows them |

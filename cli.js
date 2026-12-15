@@ -9,12 +9,12 @@ import { compactHistory } from './src/compact.js';
 import { listSessions, loadSession, ago, findSession } from './src/sessions.js';
 import { describeCall, resetPermissions, renderTodos } from './src/tools.js';
 import { requestsLastMinute, fetchModelInfo, modelsFor, isAbort } from './src/api.js';
-import { c, MARK, welcome, headerNote, userEcho, statusLine, planRows, line, out, rule, cols, MarkdownStream, toolHeader, truncate, setTheme, THEMES, currentTheme, modeBadge } from './src/ui.js';
+import { c, MARK, welcome, headerNote, userEcho, statusLine, planRows, rightAligned, line, out, rule, cols, MarkdownStream, toolHeader, truncate, setTheme, THEMES, currentTheme, modeBadge } from './src/ui.js';
 import { loadEnv, loadSettings, saveUserSetting, maskSecrets, HOME, USER_SETTINGS, projectDir, warnings } from './src/config.js';
 import { createSession, setModel, resetHistory, refreshSystemPrompt, resumeInto, startSession, expandSlash, prepareInput, setPermissionMode } from './src/session.js';
 import { createRenderer } from './src/render.js';
 import { runPrint, FORMATS } from './src/print.js';
-import { selfUpdate } from './src/update.js';
+import { selfUpdate, installedState, changedSince, checkForUpdate } from './src/update.js';
 import { addMemory, MEMORY_FILE } from './src/memory.js';
 import { HOOK_EVENTS } from './src/hooks.js';
 import { getProviders, pinnedContextWindow } from './src/providers.js';
@@ -804,16 +804,33 @@ async function readInput() {
   }
 }
 
+/** One dim line after each answer: time, tokens, requests. (Mode and context live on the status line.) */
 function footer(stats) {
-  const secs = (stats.ms / 1000).toFixed(1);
+  const secs = stats.ms >= 60_000 ? `${Math.floor(stats.ms / 60_000)}m ${Math.round((stats.ms % 60_000) / 1000)}s` : `${(stats.ms / 1000).toFixed(1)}s`;
+  const parts = [`${stats.interrupted ? 'Stopped after' : 'Done in'} ${secs}`];
+  if (stats.inTokens || stats.outTokens) parts.push(`↑ ${fmtK(stats.inTokens)} ↓ ${fmtK(stats.outTokens)} tokens`);
+  parts.push(`${stats.requests} request${stats.requests === 1 ? '' : 's'}`);
   const p = session.provider;
   let rpm = '';
   if (p.rpm) {
     const used = requestsLastMinute(p);
-    rpm = ' · ' + (used >= p.rpm * 0.8 ? c.red(`${used}/${p.rpm} req/min`) : `${used}/${p.rpm} req/min`);
+    if (used >= p.rpm * 0.5) rpm = c.grey(' · ') + (used >= p.rpm * 0.8 ? c.red(`${used}/${p.rpm} req/min`) : c.grey(`${used}/${p.rpm} req/min`));
   }
-  const tokens = stats.inTokens || stats.outTokens ? `↑ ${stats.inTokens.toLocaleString()} ↓ ${stats.outTokens.toLocaleString()} tokens · ` : '';
-  line(c.grey(`  ${tokens}${secs}s · ${stats.requests} request${stats.requests === 1 ? '' : 's'}`) + c.grey(rpm) + c.grey(' · ') + c.grey(contextLabel()) + c.grey(' · ') + modeBadge(session.permissions.mode));
+  line(c.accent('  ✻ ') + c.grey(parts.join(' · ')) + rpm);
+}
+
+// ── Notices above the input ─────────────────────────────────────────────────
+const installedAtStart = installedState(here);
+let updateAvailable = false;
+if (settings.autoUpdateCheck !== false && !process.env.HEIREIS_NO_UPDATE_CHECK) {
+  checkForUpdate(here, path.join(HOME, 'update-check.json')).then((v) => { updateAvailable = v === true; }, () => {});
+}
+
+/** The right-aligned notice over the input, or ''. */
+function notice() {
+  if (changedSince(here, installedAtStart)) return c.green('✔ Update installed') + c.grey(' · Restart to update');
+  if (updateAvailable) return c.accent('Update available') + c.grey(' · run h-chat update');
+  return '';
 }
 
 let ideSelection = opts.file ? { file: opts.file, lines: opts.lines } : null;
@@ -869,12 +886,15 @@ async function main() {
     let input;
     if (pending) { input = pending; pending = null; userEcho(input); }
     else {
+      const n = notice();
+      if (n) line(rightAligned(n));
       rule();
       try { input = await readInput(); } catch { exit(); }
       const t = input.trim();
-      // Replace the input frame with the message on a shaded bar, like a transcript.
-      if (!t) { out('\x1b[2A\r\x1b[J'); continue; }
-      if (!input.includes('\n') && input.length + 2 < cols()) { out('\x1b[2A\r\x1b[J'); userEcho(t); }
+      // Replace the input frame (and the notice over it) with the message on a shaded bar, like a transcript.
+      const up = `\x1b[${n ? 3 : 2}A\r\x1b[J`;
+      if (!t) { out(up); continue; }
+      if (!input.includes('\n') && input.length + 2 < cols()) { out(up); userEcho(t); }
     }
     const trimmed = input.trim();
     if (!trimmed) continue;
