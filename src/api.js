@@ -70,6 +70,15 @@ export async function listModels(provider) {
 }
 
 /**
+ * The models to offer for a provider: its pinned `models` when it has some, otherwise (or with
+ * all = true) everything GET /models returns. Throws only when the full list is needed and fails.
+ */
+export async function modelsFor(provider, { all = false } = {}) {
+  if (!all && provider.models?.length) return provider.models.map((id) => ({ id, owned_by: id.split('/')[0] }));
+  return listModels(provider);
+}
+
+/**
  * Info about one model (context window etc. when the provider reports it).
  * Returns the model's entry, null if the list loaded but doesn't contain it,
  * or undefined if the list couldn't be loaded.
@@ -118,16 +127,20 @@ export async function streamChat({ provider, keys, model, messages, tools, think
     stream: true,
     ...(provider.streamUsage === false ? {} : { stream_options: { include_usage: true } }),
   };
-  if (!provider.noTemperature) payload.temperature = thinking ? 0.6 : 0.5;
+  // Per-model request settings (provider.modelOptions), following each model's NVIDIA NIM example:
+  // temperature, top_p, thinkingKey (chat-template key that switches thinking), chatTemplateKwargs,
+  // extraBody, and whenThinking / whenNotThinking (body fields added only in that mode).
+  const mo = provider.modelOptions?.[model] ?? {};
+  if (!provider.noTemperature) payload.temperature = mo.temperature ?? (thinking ? 0.6 : 0.5);
   if (isNvidia) {
-    payload.top_p = 0.95;
-    payload.chat_template_kwargs = { enable_thinking: thinking };
+    payload.top_p = mo.top_p ?? 0.95;
+    payload.chat_template_kwargs = { [mo.thinkingKey ?? 'enable_thinking']: !!thinking, ...(mo.chatTemplateKwargs ?? {}) };
   }
   if (tools?.length) {
     payload.tools = tools;
     payload.tool_choice = 'auto';
   }
-  Object.assign(payload, provider.extraBody ?? {});
+  Object.assign(payload, mo.extraBody ?? {}, (thinking ? mo.whenThinking : mo.whenNotThinking) ?? {}, provider.extraBody ?? {});
 
   const keyList = keys?.length ? keys : [provider.apiKey ?? null];
   let keyIdx = 0;
@@ -156,13 +169,15 @@ export async function streamChat({ provider, keys, model, messages, tools, think
         continue;
       }
       const retryable = status === 429 || (status >= 500 && status < 600) || !status;
-      if (!retryable || attempt >= 4) {
+      // 503/429 mean the hosted model is busy: allow more (capped) retries than for other errors.
+      const maxAttempts = status === 503 || status === 429 ? 7 : 4;
+      if (!retryable || attempt >= maxAttempts) {
         const body = await readErrorBody(err);
         if (!status) throw new Error(`Network error reaching ${provider.name} (${base(provider)}): ${err.message}`);
         throw new Error(`${provider.name} HTTP ${status}: ${body}`);
       }
       const retryAfter = Number(err.response?.headers?.['retry-after']);
-      const waitS = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 2 ** (attempt + 1);
+      const waitS = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : Math.min(2 ** (attempt + 1), 30);
       await readErrorBody(err); // drain the stream
       on.onRetry?.(waitS, status === 429 ? 'rate limited by server' : status ? `server error ${status}` : 'network error');
       await sleep(waitS * 1000, signal);

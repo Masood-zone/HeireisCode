@@ -1,7 +1,7 @@
 // Model providers. Every provider speaks the OpenAI-compatible chat-completions API.
 //
 // Choose a model with a "spec": "provider:model", e.g. "groq:llama-3.3-70b-versatile",
-// "nvidia:qwen/qwen4-35b-a3b" or "ollama:llama3:8b". A bare model name ("qwen/qwen4-35b-a3b")
+// "nvidia:moonshotai/kimi-k3.1-pro" or "ollama:llama3:8b". A bare model name ("moonshotai/kimi-k3.1-pro")
 // goes to the provider that lists it in `models`, otherwise to the default provider.
 //
 // Extra NVIDIA keys: every NVIDIA_API_KEY_<NAME> variable becomes its own provider
@@ -19,8 +19,18 @@ const NVIDIA_PINNED = ['moonshotai/kimi-k3.1-pro', 'nvidia/nemotron-3.5-super-vl
 const BUILTIN = {
   nvidia: {
     name: 'NVIDIA NIM', baseUrl: 'https://integrate.api.nvidia.com/v1', keyEnv: 'NVIDIA_API_KEY',
-    rpm: 40, maxTokens: 65536, defaultModel: 'qwen/qwen4-35b-a3b', site: 'https://build.nvidia.com',
+    rpm: 40, maxTokens: 65536, defaultModel: 'moonshotai/kimi-k3.1-pro', site: 'https://build.nvidia.com',
     models: NVIDIA_PINNED, contextWindows: Object.fromEntries(NVIDIA_PINNED.map((m) => [m, CONTEXT_400K])),
+    // Request settings per model, from NVIDIA's model pages and live tests (see api.js streamChat).
+    modelOptions: {
+      // No NVIDIA page published; chat_template_kwargs.enable_thinking switches reasoning on and off.
+      'moonshotai/kimi-k3.1-pro': {},
+      // build.nvidia.com: text sampling temperature 1.0, top_p 0.95; reasoning via enable_thinking.
+      'nvidia/nemotron-3.5-super-vl-120b-a12b': { temperature: 1.0, top_p: 0.95 },
+      // NIM reference: clear_thinking should be true for chat; reasoning depth is reasoning_effort
+      // (low | high | max, default max). enable_thinking=false does not stop it thinking; effort "low" does.
+      'z-ai/glm-5.3-flash': { temperature: 1.0, top_p: 0.95, chatTemplateKwargs: { clear_thinking: true }, whenNotThinking: { reasoning_effort: 'low' } },
+    },
   },
   openai: {
     name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', keyEnv: 'OPENAI_API_KEY',
