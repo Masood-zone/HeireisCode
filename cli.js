@@ -17,7 +17,7 @@ import { runPrint, FORMATS } from './src/print.js';
 import { selfUpdate } from './src/update.js';
 import { addMemory, MEMORY_FILE } from './src/memory.js';
 import { HOOK_EVENTS } from './src/hooks.js';
-import { getProviders } from './src/providers.js';
+import { getProviders, pinnedContextWindow } from './src/providers.js';
 import { SKILL_TEMPLATE, loadSkills } from './src/skills.js';
 import { installSkills, removeSkill } from './src/skillinstall.js';
 import { attachSuggestions } from './src/suggest.js';
@@ -230,7 +230,7 @@ requireKey();
 const fmtK = (n) => (n >= 1_000_000 ? `${+(n / 1_048_576).toFixed(2)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 async function loadModelInfo() {
   const info = await fetchModelInfo(session.provider, session.model);
-  session.contextWindow = info?.context_window ?? info?.context_length ?? null;
+  session.contextWindow = pinnedContextWindow(session.provider, session.model) ?? info?.context_window ?? info?.context_length ?? null;
   return info;
 }
 function contextLabel() {
@@ -435,8 +435,10 @@ async function switchModel(spec) {
 
 async function pickModel() {
   const recent = listSessions(session.cwd).map((s) => s.model).filter(Boolean);
-  const defaults = Object.values(session.providers).filter((p) => p.available && p.defaultModel).map((p) => `${p.id}:${p.defaultModel}`);
-  const options = [...new Set([session.modelSpec, ...(settings.models ?? []), ...defaults, ...recent])].slice(0, 20);
+  const available = Object.values(session.providers).filter((p) => p.available);
+  const defaults = available.filter((p) => p.defaultModel).map((p) => `${p.id}:${p.defaultModel}`);
+  const pinned = available.filter((p) => !p.auto).flatMap((p) => (p.models ?? []).map((m) => `${p.id}:${m}`));
+  const options = [...new Set([session.modelSpec, ...(settings.models ?? []), ...pinned, ...defaults, ...recent])].slice(0, 20);
   const pick = await choose('Choose a model', options, (s) => (s === session.modelSpec ? c.accent(s) + c.grey('  (current)') : s),
     'number, or type provider:model (Enter to cancel; /models to browse)');
   if (pick) await switchModel(pick);

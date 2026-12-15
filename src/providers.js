@@ -8,11 +8,19 @@
 // "nvidia-<name>". Extra or changed providers can also be defined in settings.json:
 //   "providers": { "nvidia-work": { "type": "nvidia", "keyEnv": "NVIDIA_WORK_KEY", "models": ["deepseek-ai/…"] },
 //                  "my-proxy":    { "baseUrl": "https://example.com/v1", "keyEnv": "PROXY_KEY" } }
+//
+// `models` pins models to a provider: they show in the /model picker and a bare name resolves to it.
+// `contextWindows` declares a model's context window when the provider's model list doesn't report one.
+
+const CONTEXT_400K = 400_000;
+// NVIDIA models pinned for quick switching (/model, or -m nvidia:<model>). All have a 400K context window.
+const NVIDIA_PINNED = ['moonshotai/kimi-k3.1-pro', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'z-ai/glm-5.3-flash'];
 
 const BUILTIN = {
   nvidia: {
     name: 'NVIDIA NIM', baseUrl: 'https://integrate.api.nvidia.com/v1', keyEnv: 'NVIDIA_API_KEY',
     rpm: 40, maxTokens: 65536, defaultModel: 'qwen/qwen4-35b-a3b', site: 'https://build.nvidia.com',
+    models: NVIDIA_PINNED, contextWindows: Object.fromEntries(NVIDIA_PINNED.map((m) => [m, CONTEXT_400K])),
   },
   openai: {
     name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', keyEnv: 'OPENAI_API_KEY',
@@ -86,6 +94,12 @@ export function resolveModel(spec, providers, settings = {}) {
     ?? Object.values(providers).find((p) => p.models?.includes(spec));
   if (owner) return { provider: owner, model: spec };
   return { provider: defaultProvider(providers, settings), model: spec };
+}
+
+/** The context window declared for a model in the provider's `contextWindows`, or null. */
+export function pinnedContextWindow(provider, model) {
+  const n = Number(provider?.contextWindows?.[model]);
+  return n > 0 ? n : null;
 }
 
 export const specOf = (provider, model) => `${provider.id}:${model}`;

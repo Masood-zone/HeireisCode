@@ -2,7 +2,7 @@
 // older part is replaced by a model-written summary so a long task can keep going.
 // Used automatically by the agent loop (agent.js) and on demand by /compact.
 import { streamChat, fetchModelInfo } from './api.js';
-import { keysFor } from './providers.js';
+import { keysFor, pinnedContextWindow } from './providers.js';
 
 // Used when the provider doesn't report the model's context window.
 export const FALLBACK_CONTEXT_WINDOW = 128_000;
@@ -22,6 +22,8 @@ export function estimateTokens(messages) {
 export async function contextWindowOf(session) {
   if (session.contextWindow) return session.contextWindow;
   if (session.settings?.contextWindow) return Number(session.settings.contextWindow);
+  const pinned = pinnedContextWindow(session.provider, session.model);
+  if (pinned) return (session.contextWindow = pinned);
   if (!session._windowLookedUp) {
     session._windowLookedUp = true;
     const info = await fetchModelInfo(session.provider, session.model);
