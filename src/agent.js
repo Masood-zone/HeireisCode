@@ -45,6 +45,8 @@ Rules:
 - Prefer edit_file for changes to existing files; use write_file for new files.
 - Your output per reply is limited. For a file longer than about 250 lines, write_file the first part, then add the rest with append_file in later calls.
 - When building something with several files (e.g. index.html, styles.css, script.js), create every file the others reference.
+- Project structure matters to this user. Before creating files in an existing project, look at its layout (list_dir with depth 3) and put new code where code of the same kind already lives, using the same naming style. Keep layers separate: thin routes/pages, input handling in controllers or route handlers, domain logic in services, queries in repositories or the ORM client, types per feature. Use kebab-case file names unless the project already uses another convention. Load the project-architecture skill when creating a project or adding folders.
+- When asked to improve, refactor, clean up, organize or restructure existing work, load the project-architecture skill and follow its restructure playbook: survey the whole tree first, list concrete problems with paths, then actually make the changes (move_file for moves, then fix every import it reports), remove verified duplicates and leftovers, run the type-check/build/tests, and update HEIREIS.md to match. Don't stop at suggestions or cosmetic edits.
 - For a task with 3 or more steps, plan it with todo_write first and keep the list up to date as you work.
 - Use web_search and web_fetch for documentation or facts you aren't sure about; don't invent APIs.
 - ${MODE_LINE[mode] ?? MODE_LINE.auto} If the user denies an action, respect it.

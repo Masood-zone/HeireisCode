@@ -326,3 +326,41 @@ test('agent: runs past 25 steps and auto-compacts when the context fills up', as
     assert.ok(!events.some((e) => e.type === 'notice' && /stopped after/.test(e.text)));
   } finally { server.close(); }
 });
+
+test('move_file moves a file, refuses to overwrite, and lists imports to fix', async () => {
+  const dir = path.join(project, 'mv');
+  fs.mkdirSync(path.join(dir, 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'lib', 'blog-api.ts'), "import { api } from './api'\nexport const x = 1\n");
+  fs.writeFileSync(path.join(dir, 'page.tsx'), "import { x } from './lib/blog-api'\n");
+  const r = await runTool('move_file', { from: 'mv/lib/blog-api.ts', to: 'mv/services/api/blogs/blogs.api.ts' }, ctx());
+  assert.ok(!r.isError, r.result);
+  assert.ok(fs.existsSync(path.join(dir, 'services', 'api', 'blogs', 'blogs.api.ts')));
+  assert.ok(!fs.existsSync(path.join(dir, 'lib', 'blog-api.ts')));
+  assert.match(r.result, /mv[\\/]page\.tsx:1/);
+  assert.match(r.result, /Relative imports inside the moved file/);
+  fs.writeFileSync(path.join(dir, 'other.ts'), 'x');
+  const clash = await runTool('move_file', { from: 'mv/other.ts', to: 'mv/page.tsx' }, ctx());
+  assert.ok(clash.isError);
+  const out = await runTool('move_file', { from: 'mv/other.ts', to: '../escape.ts' }, ctx());
+  assert.ok(out.isError);
+});
+
+test('list_dir with depth shows a tree and skips node_modules contents', async () => {
+  const dir = path.join(project, 'tree');
+  fs.mkdirSync(path.join(dir, 'src', 'modules', 'blog'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'node_modules', 'pkg'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'src', 'modules', 'blog', 'blog.service.ts'), '');
+  const r = await runTool('list_dir', { path: 'tree', depth: 4 }, ctx());
+  assert.match(r.result, /^src\/\n  modules\/\n    blog\/\n      blog\.service\.ts/m);
+  assert.match(r.result, /node_modules\/  \(contents not shown\)/);
+  assert.doesNotMatch(r.result, /pkg/);
+});
+
+test('project-architecture skill is bundled and loads with its references', async () => {
+  const { loadSkills, renderSkill } = await import('../src/skills.js');
+  const skill = loadSkills(project).get('project-architecture');
+  assert.ok(skill, 'skill not found');
+  const text = renderSkill(skill);
+  assert.match(text, /restructure-playbook\.md/);
+  assert.match(text, /references\/express-api\.md/);
+});

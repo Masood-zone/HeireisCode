@@ -24,6 +24,9 @@ project/
   assets/        ← images, icons
 ```
 
+For anything bigger than a static page, load the **project-architecture** skill too and follow its
+layout for the chosen stack (Next.js App Router, Express API, React client, backend+frontend monorepo).
+
 ## Rules
 1. Create EVERY file that another file references (stylesheets, scripts, images, imported modules). Check this at the end.
 2. Large files: write the first ~200 lines with write_file, then append_file the rest.

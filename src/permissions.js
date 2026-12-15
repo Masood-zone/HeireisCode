@@ -32,7 +32,7 @@ export const nextMode = (mode) => MODES[(MODES.indexOf(mode) + 1) % MODES.length
 export const READ_TOOLS = new Set(['read_file', 'list_dir', 'search', 'web_search']);
 /** Tools with no effect outside the conversation: never ask, in any mode. */
 const FREE_TOOLS = new Set(['todo_write', 'use_skill']);
-const WRITE_TOOLS = new Set(['write_file', 'append_file', 'edit_file']);
+const WRITE_TOOLS = new Set(['write_file', 'append_file', 'edit_file', 'move_file']);
 
 /** 'allow' or 'ask' for one tool call in the given mode. */
 export function decide(mode, tool, args = {}, cwd = process.cwd()) {

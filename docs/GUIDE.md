@@ -181,11 +181,11 @@ In print mode nobody can answer permission prompts, so whatever the mode would a
 | Long tasks | No limit on steps per task: the agent keeps going until it's done (Esc / Ctrl+C stops it). `--max-turns <n>` or `"maxTurns"` in settings sets a cap |
 | Auto-compact | When the conversation reaches 80% of the model's context window, the older part is summarized so the task can continue. Turn off with `"autoCompact": false` (or `HEIREIS_AUTO_COMPACT=0`); tune with `"autoCompactThreshold": 0.8` and `"contextWindow"` for models whose provider doesn't report one (default 128k) |
 
-Built-in tools: read/list/search files, write/append/edit files, run commands, **web_fetch**, **web_search** (uses Brave with `BRAVE_API_KEY`, Tavily with `TAVILY_API_KEY`, otherwise DuckDuckGo, which often rejects automated requests), **todo_write** (task list; `/todos`) and **use_skill**.
+Built-in tools: read/list (with a `depth` tree view)/search files, write/append/edit files, **move_file** (moves or renames, then lists the imports to fix), run commands, **web_fetch**, **web_search** (uses Brave with `BRAVE_API_KEY`, Tavily with `TAVILY_API_KEY`, otherwise DuckDuckGo, which often rejects automated requests), **todo_write** (task list; `/todos`) and **use_skill**.
 
 ### Skills
 
-A skill is a playbook the model loads when a task matches it. Only each skill's name and description are in the prompt until it's loaded. HeireisChat ships with its own skills (`frontend-design`, `web-app-scaffold`, `debugging`, `testing`, `code-review`, `git-workflow`, `api-design`, `skill-creator`) plus a set installed from [claude-code-templates](https://www.aitmpl.com) (senior-backend/frontend/fullstack/security, typescript-expert, nextjs-best-practices, postgres-best-practices, docker-expert, mcp-builder and more). `h-chat skills list` shows them all. Add your own:
+A skill is a playbook the model loads when a task matches it. Only each skill's name and description are in the prompt until it's loaded. HeireisChat ships with its own skills (`project-architecture`, `frontend-design`, `web-app-scaffold`, `debugging`, `testing`, `code-review`, `git-workflow`, `api-design`, `skill-creator`). `project-architecture` holds your preferred folder layouts (Next.js App Router, Express API, React client, backend+frontend monorepo) and a playbook the agent follows when you ask it to improve or restructure a project. HeireisChat also ships a set installed from [claude-code-templates](https://www.aitmpl.com) (senior-backend/frontend/fullstack/security, typescript-expert, nextjs-best-practices, postgres-best-practices, docker-expert, mcp-builder and more). `h-chat skills list` shows them all. Add your own:
 
 ```
 .heireischat/skills/<name>/SKILL.md     project skills (win over the rest)

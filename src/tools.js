@@ -23,8 +23,9 @@ export const toolSchemas = [
     offset: { type: 'integer', description: 'First line to read (1-based). Optional.' },
     limit: { type: 'integer', description: 'Number of lines to read. Optional, default 2000.' },
   }, ['path']),
-  fn('list_dir', 'List files and folders in a directory of the project.', {
+  fn('list_dir', 'List files and folders in a directory of the project. With depth > 1 it shows a tree, which is the quickest way to see how a project is organized.', {
     path: { type: 'string', description: 'Directory path relative to the project root. Default ".".' },
+    depth: { type: 'integer', description: 'How many levels to show, 1-6. Default 1. Use 3-4 to survey a project\'s structure.' },
   }),
   fn('search', 'Search file contents in the project with a regular expression. Returns file:line: text matches.', {
     pattern: { type: 'string', description: 'JavaScript regular expression.' },
@@ -44,6 +45,10 @@ export const toolSchemas = [
     old_text: { type: 'string', description: 'Exact text to replace. Must be unique in the file.' },
     new_text: { type: 'string', description: 'Replacement text.' },
   }, ['path', 'old_text', 'new_text']),
+  fn('move_file', 'Move or rename a file or folder inside the project (creates missing parent folders, never overwrites). Returns the files that still reference the old path so you can fix their imports with edit_file.', {
+    from: { type: 'string', description: 'Current path, relative to the project root.' },
+    to: { type: 'string', description: 'New path, relative to the project root.' },
+  }, ['from', 'to']),
   fn('run_command', `Run a shell command in the project folder (${isWin ? 'Windows PowerShell' : 'bash'}). Returns stdout, stderr and exit code. 2 minute timeout.`, {
     command: { type: 'string', description: 'The command to run.' },
   }, ['command']),
@@ -117,6 +122,92 @@ async function* walk(dir) {
   }
 }
 
+/** Indented tree of a folder, `levels` deep, skipping dependency/build folders. */
+async function tree(root, levels, limit = 400) {
+  const rows = [];
+  let more = false;
+  const visit = async (dir, depth, indent) => {
+    let entries;
+    try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch { return; }
+    entries.sort((a, b) => (b.isDirectory() - a.isDirectory()) || a.name.localeCompare(b.name));
+    for (const e of entries) {
+      if (rows.length >= limit) { more = true; return; }
+      if (e.isDirectory()) {
+        const skip = SKIP_DIRS.has(e.name) || e.name === 'generated';
+        rows.push(`${indent}${e.name}/${skip ? '  (contents not shown)' : ''}`);
+        if (!skip && depth < levels) await visit(path.join(dir, e.name), depth + 1, indent + '  ');
+      } else rows.push(indent + e.name);
+    }
+  };
+  await visit(root, 1, '');
+  return { rows, more };
+}
+
+/**
+ * Lines that still point at a moved file or folder: code imports that resolve to the old path
+ * (relative or alias like "@/lib/x"), and configs/docs that spell out the old path.
+ */
+async function findReferences(cwd, oldFull, isDir, newFull) {
+  const CODE = /\.(tsx?|jsx?|mjs|cjs|mts|cts|vue|svelte)$/i;
+  const TEXT = /\.(json|md|ya?ml|toml|prisma|html)$/i;
+  const posix = (p) => p.replace(/\\/g, '/');
+  const strip = (p) => p.replace(/\.(tsx?|jsx?|mjs|cjs|mts|cts)$/, '').replace(/\/index$/, '');
+  const oldRel = posix(rel(cwd, oldFull));
+  const oldNoExt = isDir ? oldRel : strip(oldRel);
+  const hitsPath = (target) => target === oldNoExt || target.startsWith(oldNoExt + '/');
+  // For configs and docs: the old path from its package folder down (e.g. "lib/prisma.ts").
+  const tail = oldRel.split('/').slice(-2).join('/');
+  const tailRe = new RegExp(`(^|[\\s"'\`(/])${tail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[\\s"'\`),:])`);
+  const spec = /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+|export\s+\*\s+from\s+)['"]([^'"]+)['"]/g;
+  const hits = [];
+  for await (const f of walk(cwd)) {
+    if (hits.length >= 60) break;
+    if (f === newFull || inside(newFull, f)) continue;
+    const pf = posix(rel(cwd, f));
+    if (/(^|\/)generated\//.test(pf)) continue;
+    const isCode = CODE.test(f);
+    if (!isCode && !TEXT.test(f)) continue;
+    const base = path.basename(f).toLowerCase();
+    if (/lock\.(json|ya?ml)$/.test(base) || base === 'skills-lock.json') continue;
+    let text;
+    try { if ((await fs.stat(f)).size > 1_000_000) continue; text = await fs.readFile(f, 'utf8'); } catch { continue; }
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length && hits.length < 60; i++) {
+      const l = lines[i];
+      let match = false;
+      if (isCode) {
+        for (const m of l.matchAll(spec)) {
+          const sp = m[1];
+          if (sp.startsWith('.')) {
+            if (hitsPath(strip(posix(path.relative(cwd, path.resolve(path.dirname(f), sp)))))) match = true;
+          } else {
+            // Alias imports such as "@/lib/x" or "~/lib/x": compare the path after the alias.
+            const after = strip(sp.replace(/^[@~#]\//, ''));
+            if (after.includes('/') && (oldNoExt === after || oldNoExt.endsWith('/' + after) || oldNoExt.includes('/' + after + '/'))) match = true;
+          }
+        }
+      } else if (tailRe.test(l)) match = true;
+      if (match) hits.push(`${pf}:${i + 1}: ${truncate(l.trim(), 160)}`);
+    }
+  }
+  return hits;
+}
+
+/** Relative imports ("./x", "../y") in a moved file or folder: they break when it changes depth. */
+async function relativeImports(cwd, full, isDir) {
+  const files = isDir ? walk(full) : [full];
+  const hits = [];
+  for await (const f of files) {
+    if (!/\.(tsx?|jsx?|mjs|cjs|mts|cts)$/i.test(f)) continue;
+    let text;
+    try { text = await fs.readFile(f, 'utf8'); } catch { continue; }
+    text.split(/\r?\n/).forEach((l, i) => {
+      if (hits.length < 40 && /(from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)['"]\.\.?\//.test(l)) hits.push(`${rel(cwd, f)}:${i + 1}: ${truncate(l.trim(), 160)}`);
+    });
+  }
+  return hits;
+}
+
 const cap = (s) => (s.length > MAX_OUTPUT ? s.slice(0, MAX_OUTPUT) + `\n… [truncated ${s.length - MAX_OUTPUT} chars]` : s);
 
 // ── Permission prompt ───────────────────────────────────────────────────────
@@ -179,10 +270,15 @@ const impl = {
     return { summary: `Read ${slice.length} lines`, result: cap(body + more) || '(empty file)' };
   },
 
-  async list_dir({ path: p = '.' }, ctx) {
+  async list_dir({ path: p = '.', depth = 1 }, ctx) {
     const full = resolveSafe(ctx.cwd, p, ctx.readRoots, ultra(ctx));
     const ok = await permit(ctx, 'file reads', 'List folder', [c.light(rel(ctx.cwd, full))], 'Allow listing this folder?');
     if (!ok.ok) return denied(ok, ctx);
+    const levels = Math.max(1, Math.min(6, Number(depth) || 1));
+    if (levels > 1) {
+      const { rows, more } = await tree(full, levels);
+      return { summary: `Listed ${rows.length}${more ? '+' : ''} entries (${levels} levels)`, result: (rows.join('\n') || '(empty directory)') + (more ? `\n… more entries not shown; list a sub-folder to see them` : '') };
+    }
     const entries = await fs.readdir(full, { withFileTypes: true });
     const rows = entries
       .sort((a, b) => (b.isDirectory() - a.isDirectory()) || a.name.localeCompare(b.name))
@@ -271,6 +367,27 @@ const impl = {
     await fs.writeFile(full, updated, 'utf8');
     const added = newN.split('\n').length, removed = oldN.split('\n').length;
     return { summary: `Updated ${rel(ctx.cwd, full)}: ${c.green('+' + added)} ${c.red('-' + removed)} lines`, result: `Edited ${rel(ctx.cwd, full)} at line ${startLine}.` };
+  },
+
+  async move_file({ from, to }, ctx) {
+    const src = resolveSafe(ctx.cwd, from, [], ultra(ctx));
+    const dest = resolveSafe(ctx.cwd, to, [], ultra(ctx));
+    guardSecret(src, ultra(ctx));
+    guardSecret(dest, ultra(ctx));
+    const st = await fs.stat(src).catch(() => { throw new ToolError(`${from} does not exist.`); });
+    if (await fs.stat(dest).then(() => true, () => false)) throw new ToolError(`${to} already exists. Choose another path or merge the files with edit_file.`);
+    if (inside(src, dest)) throw new ToolError('Cannot move a folder into itself.');
+    const ok = await permit(ctx, 'file writes', `Move ${st.isDirectory() ? 'folder' : 'file'}`, [c.light(rel(ctx.cwd, src)), c.grey('  → ') + c.light(rel(ctx.cwd, dest))], `Move ${c.bold(path.basename(src))}?`);
+    if (!ok.ok) return denied(ok, ctx);
+    await fs.mkdir(path.dirname(dest), { recursive: true });
+    await fs.rename(src, dest);
+    const refs = await findReferences(ctx.cwd, src, st.isDirectory(), dest);
+    const inner = await relativeImports(ctx.cwd, dest, st.isDirectory());
+    let note = refs.length
+      ? `\nThese lines may still reference the old path; update them (imports, configs, docs):\n${refs.join('\n')}`
+      : '\nNo references to the old path were found.';
+    if (inner.length) note += `\nRelative imports inside the moved ${st.isDirectory() ? 'folder' : 'file'}; check they still resolve from the new location:\n${inner.join('\n')}`;
+    return { summary: `Moved ${rel(ctx.cwd, src)} → ${rel(ctx.cwd, dest)}${refs.length ? ` · ${refs.length} reference${refs.length === 1 ? '' : 's'} to update` : ''}`, result: `Moved ${rel(ctx.cwd, src)} to ${rel(ctx.cwd, dest)}.${note}` };
   },
 
   async run_command({ command }, ctx) {
@@ -461,7 +578,7 @@ function runShell(command, cwd, signal) {
 // ── Display label for a call, e.g. Read(src/api.js) ─────────────────────────
 export const LABELS = {
   read_file: 'Read', list_dir: 'List', search: 'Search', write_file: 'Write', append_file: 'Append', edit_file: 'Update',
-  run_command: 'Bash', web_fetch: 'Fetch', web_search: 'WebSearch', todo_write: 'Todos', use_skill: 'Skill',
+  move_file: 'Move', run_command: 'Bash', web_fetch: 'Fetch', web_search: 'WebSearch', todo_write: 'Todos', use_skill: 'Skill',
 };
 export function describeCall(name, args) {
   const label = LABELS[name] || name;
@@ -471,6 +588,7 @@ export function describeCall(name, args) {
     : name === 'web_search' ? `"${truncate(String(args.query ?? ''), 60)}"`
     : name === 'todo_write' ? `${Array.isArray(args.todos) ? args.todos.length : 0} items`
     : name === 'use_skill' ? String(args.name ?? '')
+    : name === 'move_file' ? `${args.from ?? ''} → ${args.to ?? ''}`
     : args.path ?? (name === 'list_dir' ? '.' : '');
   return { label, arg };
 }
