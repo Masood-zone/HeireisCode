@@ -114,6 +114,51 @@
       "source": "creative-design/web-design-guidelines",
       "from": "claude-code-templates",
       "installed": "2026-12-15"
+    },
+    "app-store-optimization": {
+      "source": "business-marketing/app-store-optimization",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "database-architect": {
+      "source": "database/database-architect",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "database-schema-designer": {
+      "source": "development/database-schema-designer",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "frontend-dev-guidelines": {
+      "source": "development/frontend-dev-guidelines",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "prompt-engineer": {
+      "source": "ai-research/prompt-engineer",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "seo": {
+      "source": "development/seo",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "software-architecture": {
+      "source": "development/software-architecture",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "sql-injection-testing": {
+      "source": "security/sql-injection-testing",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "tailwind-design-system": {
+      "source": "web-development/tailwind-design-system",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
     }
   }
 }
