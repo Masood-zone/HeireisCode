@@ -17,9 +17,18 @@ export function parseFrontmatter(text) {
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
   if (!m) return { meta: {}, body: text };
   const meta = {};
-  for (const l of m[1].split(/\r?\n/)) {
-    const kv = /^([\w-]+)\s*:\s*(.*)$/.exec(l);
-    if (kv) meta[kv[1]] = kv[2].trim().replace(/^["']|["']$/g, '');
+  const lines = m[1].split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const kv = /^([\w-]+)\s*:\s*(.*)$/.exec(lines[i]);
+    if (!kv) continue;
+    let value = kv[2].trim();
+    // YAML block scalars ("|", ">", ">-" …) and plain values that continue on indented lines.
+    const block = /^[|>][+-]?$/.test(value);
+    const more = [];
+    while (i + 1 < lines.length && /^\s+\S/.test(lines[i + 1])) more.push(lines[++i].trim());
+    if (block) value = more.join(kv[2].trim()[0] === '|' ? '\n' : ' ');
+    else if (more.length) value = [value, ...more].join(' ');
+    meta[kv[1]] = value.trim().replace(/^["']|["']$/g, '');
   }
   return { meta, body: text.slice(m[0].length) };
 }

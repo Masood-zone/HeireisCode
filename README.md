@@ -59,6 +59,8 @@ h-chat
 | `h-chat -c` | continue your last conversation |
 | `h-chat resume` | pick an older conversation |
 | type `/` | see all commands |
+| `Shift+Tab` or `/mode` | switch permission mode: **Auto** (default; risky commands ask), **Manual** (everything asks), **UltraCode** (nothing asks) |
+| `h-chat skills add "<npx claude-code-templates … --skill a,b>"` | install skills from the claude-code-templates catalog |
 | `Esc` | stop the current answer |
 
 ## Update
@@ -72,4 +74,4 @@ hvault pull         # if your keys changed
 
 To change a key for every machine: `hvault set NVIDIA_API_KEY=nvapi-...`, then `hvault pull` on each machine.
 
-The full guide (providers, skills, hooks, scripting) is in [docs/GUIDE.md](docs/GUIDE.md).
+The full guide (providers, permission modes, skills, hooks, scripting) is in [docs/GUIDE.md](docs/GUIDE.md).

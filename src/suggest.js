@@ -35,7 +35,7 @@ export function rankSuggestions(items, query) {
  *   isActive(): true while the main prompt is waiting for input
  * Returns { hide } so callers can clear the list before printing.
  */
-export function attachSuggestions(rl, { getItems, isActive }) {
+export function attachSuggestions(rl, { getItems, isActive, onShiftTab }) {
   const key = ttyWriteKey(rl);
   if (!key || !process.stdout.isTTY) return { hide() {} }; // no live list on this Node/terminal; Tab still works
   const original = rl[key].bind(rl);
@@ -102,6 +102,7 @@ export function attachSuggestions(rl, { getItems, isActive }) {
   };
 
   rl[key] = (s, k) => {
+    if (k?.name === 'tab' && k.shift && onShiftTab && isActive()) { hide(); onShiftTab(); return; }
     if (state.items.length && state.shown && isActive()) {
       const name = k?.name;
       if (name === 'up' || name === 'down') {

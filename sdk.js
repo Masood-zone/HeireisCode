@@ -24,12 +24,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
  * Run one prompt. Options:
  *   prompt (required), cwd, model ("provider:model"), thinking, maxTurns, appendSystemPrompt,
  *   resume (session ID) or continue (true = latest session in cwd),
- *   allowedTools [], disallowedTools [], dangerouslySkipPermissions,
+ *   permissionMode ('auto' | 'manual' | 'ultracode'), allowedTools [], disallowedTools [],
+ *   dangerouslySkipPermissions (same as permissionMode 'ultracode'),
  *   canUseTool(name, input) → true | { behavior: 'allow' } | { behavior: 'deny', message },
  *   settings (merged over the settings files), skills: { paths: [], disabled: [], readClaudeDirs },
  *   includePartialMessages, signal (AbortSignal).
- * Without canUseTool, allowedTools or dangerouslySkipPermissions, tools that change files or
- * run commands are refused (read-only tools always work).
+ * Nobody can answer a prompt here, so whatever the mode would ask about is refused unless
+ * canUseTool or allowedTools allows it. In Auto (the default) that is only risky commands;
+ * in Manual it is everything but todo lists and skills.
  */
 export async function* query(options = {}) {
   const cwd = path.resolve(options.cwd ?? process.cwd());
@@ -41,7 +43,7 @@ export async function* query(options = {}) {
   const session = createSession({
     cwd, settings, model: options.model, thinking: options.thinking, maxTurns: options.maxTurns,
     appendSystemPrompt: options.appendSystemPrompt,
-    permissions: { skip: options.dangerouslySkipPermissions, allow: options.allowedTools, deny: options.disallowedTools, canUseTool: options.canUseTool },
+    permissions: { mode: options.permissionMode, skip: options.dangerouslySkipPermissions, allow: options.allowedTools, deny: options.disallowedTools, canUseTool: options.canUseTool },
   });
   if (options.resume) {
     const found = findSession(options.resume, cwd);

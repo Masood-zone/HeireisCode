@@ -8,17 +8,19 @@ import { runTurn } from './src/agent.js';
 import { listSessions, loadSession, ago, findSession } from './src/sessions.js';
 import { describeCall, resetPermissions, renderTodos } from './src/tools.js';
 import { requestsLastMinute, fetchModelInfo, listModels } from './src/api.js';
-import { c, MARK, welcome, line, out, rule, cols, MarkdownStream, toolHeader, truncate, setTheme, THEMES, currentTheme } from './src/ui.js';
+import { c, MARK, welcome, line, out, rule, cols, MarkdownStream, toolHeader, truncate, setTheme, THEMES, currentTheme, modeBadge } from './src/ui.js';
 import { loadEnv, loadSettings, saveUserSetting, maskSecrets, HOME, USER_SETTINGS, projectDir, warnings } from './src/config.js';
-import { createSession, setModel, resetHistory, refreshSystemPrompt, resumeInto, startSession, expandSlash, prepareInput } from './src/session.js';
+import { createSession, setModel, resetHistory, refreshSystemPrompt, resumeInto, startSession, expandSlash, prepareInput, setPermissionMode } from './src/session.js';
 import { createRenderer } from './src/render.js';
 import { runPrint, FORMATS } from './src/print.js';
 import { selfUpdate } from './src/update.js';
 import { addMemory, MEMORY_FILE } from './src/memory.js';
 import { HOOK_EVENTS } from './src/hooks.js';
 import { getProviders } from './src/providers.js';
-import { SKILL_TEMPLATE } from './src/skills.js';
+import { SKILL_TEMPLATE, loadSkills } from './src/skills.js';
+import { installSkills, removeSkill } from './src/skillinstall.js';
 import { attachSuggestions } from './src/suggest.js';
+import { MODES, MODE_INFO, normalizeMode } from './src/permissions.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const VERSION = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).version;
@@ -34,6 +36,8 @@ Usage:
   h-chat sessions                     list saved conversations
   h-chat providers                    show providers and whether their API key is set
   h-chat models [provider] [filter]   list models a provider offers
+  h-chat skills add "<list|npx line>" install skills from claude-code-templates (--bundle, --project, --force)
+  h-chat skills list | remove <name>  show or remove installed skills
   h-chat update                       update HeireisChat
   h-chat -v, --version                show the version
 
@@ -44,7 +48,10 @@ Options:
   --include-partial-messages          stream-json: also emit text as it is generated
   --allowedTools "write_file,run_command"   let these tools run without asking
   --disallowedTools "web_fetch"       turn these tools off
-  --dangerously-skip-permissions      never ask before tools run
+  --mode auto|manual|ultracode       permission mode (default auto, or permissions.mode in settings):
+                                        auto: safe actions run, risky commands ask · manual: everything asks
+                                        ultracode: nothing asks, any path and .env files allowed
+  --dangerously-skip-permissions      same as --mode ultracode
   --max-turns <n>                     stop after n model requests in a turn
   --theme <name>                      ${Object.keys(THEMES).join(', ')}
   --no-thinking                       hide/disable the model's reasoning
@@ -60,9 +67,9 @@ const VALUE_FLAGS = {
   '--session': 'session', '--session-id': 'session', '--sessionid': 'session', '--id': 'session', '-s': 'session',
   '-m': 'model', '--model': 'model', '--output-format': 'outputFormat', '--theme': 'theme',
   '--allowedtools': 'allowedTools', '--allowed-tools': 'allowedTools', '--disallowedtools': 'disallowedTools', '--disallowed-tools': 'disallowedTools',
-  '--max-turns': 'maxTurns', '--file': 'file', '--lines': 'lines', '--append-system-prompt': 'appendSystemPrompt',
+  '--max-turns': 'maxTurns', '--mode': 'mode', '--permission-mode': 'mode', '--file': 'file', '--lines': 'lines', '--append-system-prompt': 'appendSystemPrompt',
 };
-const COMMANDS = ['resume', 'sessions', 'list', 'update', 'providers', 'models', 'help', 'version'];
+const COMMANDS = ['resume', 'sessions', 'list', 'update', 'providers', 'models', 'skills', 'help', 'version'];
 const die = (msg) => { console.error(c.red(msg)); process.exit(1); };
 
 const opts = { positional: [] };
@@ -96,7 +103,9 @@ if (has('-v', '--version') || cmd === 'version') { console.log(VERSION); process
 if (cmd === 'update') process.exit(selfUpdate(here));
 if (cmd === 'resume') { flags.add('resume'); if (!opts.session && opts.positional[0]) opts.session = opts.positional.shift(); cmd = null; }
 const known = new Set(['-p', '--print', '-c', '--continue', 'resume', '--include-partial-messages', '--dangerously-skip-permissions', '--skip-permissions', '--no-thinking', '--thinking', '--verbose']);
-for (const f of flags) if (!known.has(f)) die(`Unknown option ${f}. Run "h-chat --help" for the list.`);
+const SKILL_FLAGS = ['--bundle', '--project', '--user', '--force'];
+for (const f of flags) if (!known.has(f) && !(cmd === 'skills' && SKILL_FLAGS.includes(f))) die(`Unknown option ${f}. Run "h-chat --help" for the list.`);
+if (opts.mode && !normalizeMode(opts.mode)) die(`Unknown --mode "${opts.mode}". Modes: ${MODES.join(', ')}`);
 if (opts.outputFormat && !FORMATS.includes(opts.outputFormat)) die(`--output-format must be one of: ${FORMATS.join(', ')}`);
 
 const flagContinue = has('-c', '--continue');
@@ -155,6 +164,39 @@ if (cmd === 'models') {
   process.exit(0);
 }
 
+// `h-chat skills add|list|remove`: manage skills without starting a session.
+/** Print the result of installSkills. */
+function reportInstall(r, say) {
+  say(c.bold(`\n  Installed ${r.installed.length} skill${r.installed.length === 1 ? '' : 's'}`) + c.grey(` into ${r.dest}`));
+  if (r.installed.length) say('  ' + c.green(r.installed.join(', ')));
+  for (const x of r.skipped) say(c.light(`  skipped ${x.name}: ${x.reason}`));
+  for (const x of r.failed) say(c.red(`  failed ${x.spec}: ${x.reason}`));
+  if (r.hint) say(c.light(`\n  ${r.hint}`));
+}
+const skillTarget = () => (has('--bundle') ? 'bundle' : has('--project') ? 'project' : 'user');
+
+if (cmd === 'skills') {
+  const sub = (opts.positional.shift() || 'list').toLowerCase();
+  if (sub === 'add' || sub === 'install') {
+    try {
+      console.log(c.grey('  Fetching skills with claude-code-templates (this can take a minute)…'));
+      const r = await installSkills(opts.positional, { cwd: process.cwd(), target: skillTarget(), force: has('--force'), log: (l) => console.log(c.grey('  │ ' + l)) });
+      reportInstall(r, (l) => console.log(l));
+      if (skillTarget() === 'bundle' && r.installed.length) console.log(c.grey('\n  Bundled skills ship with HeireisChat: commit the skills/ folder so your team gets them.'));
+      process.exit(r.failed.length ? 1 : 0);
+    } catch (e) { die(e.message); }
+  }
+  if (sub === 'remove' || sub === 'rm' || sub === 'uninstall') {
+    try { console.log(c.grey('  Removed ') + removeSkill(opts.positional[0], { cwd: process.cwd(), target: skillTarget() })); process.exit(0); }
+    catch (e) { die(e.message); }
+  }
+  if (sub !== 'list' && sub !== 'ls') die('Usage: h-chat skills add "<skills or npx line>" [--bundle|--project] [--force] · h-chat skills list · h-chat skills remove <name> [--bundle|--project]');
+  const all = [...loadSkills(process.cwd(), settings).values()];
+  console.log(c.bold(`Skills (${all.length})\n`));
+  for (const x of all) console.log('  ' + c.accent(x.name.padEnd(28)) + c.grey(`[${x.scope}] `) + truncate(x.description, Math.max(30, cols() - 46)));
+  process.exit(0);
+}
+
 // ── Session ─────────────────────────────────────────────────────────────────
 const printMode = has('-p', '--print') || !process.stdin.isTTY;
 let session;
@@ -167,6 +209,7 @@ try {
     maxTurns: opts.maxTurns ? Number(opts.maxTurns) : undefined,
     appendSystemPrompt: opts.appendSystemPrompt,
     permissions: {
+      mode: opts.mode,
       skip: has('--dangerously-skip-permissions', '--skip-permissions'),
       allow: opts.allowedTools ? [opts.allowedTools] : [],
       deny: opts.disallowedTools ? [opts.disallowedTools] : [],
@@ -425,6 +468,41 @@ async function pickTheme(name) {
   line(c.accent('  ⎿  ') + `Theme set to ${c.bold(name)}` + c.grey(' · saved'));
 }
 
+/** Switch permission mode. UltraCode must be confirmed by typing "yes". */
+async function pickMode(name) {
+  let mode = name ? normalizeMode(name) : null;
+  if (name && !mode) { line(c.red(`  ⎿  Unknown mode "${name}". Modes: ${MODES.join(', ')}`)); return; }
+  if (!mode) {
+    const pick = await choose('Permission mode', MODES, (m) => `${modeBadge(m)}${' '.repeat(Math.max(1, 11 - m.length))}${c.grey(MODE_INFO[m])}${m === session.permissions.mode ? c.grey('  (current)') : ''}`);
+    if (!pick) return;
+    mode = normalizeMode(pick);
+    if (!mode) { line(c.red(`  ⎿  Unknown mode "${pick}".`)); return; }
+  }
+  if (mode === 'ultracode' && session.permissions.mode !== 'ultracode') {
+    line();
+    line(c.red(c.bold('  UltraCode: nothing will ask for approval.')));
+    line(c.red('  The model can delete files, force-push, read .env secrets and touch any path on this computer.'));
+    const a = (await rl.question(c.accent('  Type "yes" to switch to UltraCode ❯ '))).trim().toLowerCase();
+    if (a !== 'yes') { line(c.grey('  ⎿  Cancelled; still in ') + modeBadge(session.permissions.mode)); return; }
+  }
+  setPermissionMode(session, mode);
+  saveUserSetting('permissions', { ...(readUserPermissions()), mode });
+  line(c.grey('  ⎿  Permission mode: ') + modeBadge(mode) + c.grey(` · ${MODE_INFO[mode]} · saved as default`));
+}
+
+/** The permissions object in the user settings file (so saving the mode keeps allow/deny). */
+function readUserPermissions() {
+  try { return JSON.parse(fs.readFileSync(USER_SETTINGS, 'utf8')).permissions ?? {}; } catch { return {}; }
+}
+
+/** Shift+Tab at the prompt: flip between Auto and Manual (UltraCode only through /mode). */
+function cycleMode() {
+  const mode = session.permissions.mode === 'auto' ? 'manual' : 'auto';
+  setPermissionMode(session, mode);
+  out('\r\x1b[2K' + c.grey('  ⎿  Permission mode: ') + modeBadge(mode) + c.grey(` · ${MODE_INFO[mode]}`) + '\n');
+  rl.prompt(true);
+}
+
 // ── Slash commands ──────────────────────────────────────────────────────────
 const HELP = [
   [c.bold('Conversation'), ''],
@@ -437,11 +515,13 @@ const HELP = [
   ['/models [prov] [q]', 'browse a provider\'s models, e.g. /models nvidia llama'],
   ['/providers', 'providers and whether their API key is set'],
   ['/theme [name]', 'change the colour theme'],
+  ['/mode [name]', 'permission mode: auto, manual or ultracode (Shift+Tab: auto ↔ manual)'],
   ['/think', 'toggle showing the model\'s reasoning'],
   [c.bold('Project'), ''],
   ['/init', `analyze the project and write ${MEMORY_FILE}`],
   ['/memory [add …]', `show memory files, or add a note to ${MEMORY_FILE}`],
   ['/skills [new n]', 'list skills, or create one in .heireischat/skills'],
+  ['/skills add <list>', 'install skills from claude-code-templates (--bundle, --project, --force)'],
   ['/<skill> [task]', 'run a skill directly, e.g. /frontend-design landing page'],
   ['/commands', 'list custom commands (.heireischat/commands/*.md)'],
   ['/hooks', 'list configured hooks'],
@@ -513,6 +593,9 @@ async function command(input) {
     case '/theme':
       await pickTheme(rest[0]);
       return;
+    case '/mode':
+      await pickMode(rest[0]);
+      return;
     case '/todos':
       if (!session.todos.length) line(c.grey('  ⎿  No tasks yet. The model creates a list for multi-step work.'));
       else for (const r of renderTodos(session.todos)) line('  ' + r);
@@ -528,6 +611,27 @@ async function command(input) {
       for (const m of session.memory) line(c.grey(`  ⎿  ${m.scope.padEnd(8)} `) + c.light(m.file) + c.grey(` · ${m.content.split('\n').length} lines`));
       return;
     case '/skills': {
+      if (rest[0] === 'add' || rest[0] === 'install') {
+        const target = /--bundle\b/.test(argText) ? 'bundle' : /--project\b/.test(argText) ? 'project' : 'user';
+        const spec = argText.replace(/^\S+/, '').replace(/--(bundle|project|user|force)\b/g, '');
+        line(c.grey('  ⎿  Fetching skills with claude-code-templates (this can take a minute)…'));
+        busy = true;
+        controller = new AbortController();
+        try {
+          const r = await installSkills(spec, { cwd: session.cwd, target, force: /--force\b/.test(argText), signal: controller.signal, log: (l) => line(c.grey('  │ ' + truncate(l, cols() - 6))) });
+          reportInstall(r, (l) => line(l));
+          refreshSystemPrompt(session);
+          line(c.grey(`\n  ⎿  ${session.skills.size} skills available now.`));
+        } catch (e) { line(c.red('  ⎿  ' + String(e.message).slice(0, 800))); }
+        finally { busy = false; controller = null; }
+        return;
+      }
+      if (rest[0] === 'remove' || rest[0] === 'rm') {
+        const target = /--bundle\b/.test(argText) ? 'bundle' : /--project\b/.test(argText) ? 'project' : 'user';
+        try { line(c.grey('  ⎿  Removed ') + c.light(removeSkill(rest[1], { cwd: session.cwd, target }))); refreshSystemPrompt(session); }
+        catch (e) { line(c.red('  ⎿  ' + e.message)); }
+        return;
+      }
       if (rest[0] === 'new') {
         const n = (rest[1] || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '');
         if (!n) { line(c.red('  ⎿  Usage: /skills new <name>')); return; }
@@ -570,7 +674,7 @@ async function command(input) {
       line(c.grey('  ⎿  ') + `provider ${c.light(session.provider.name)} · model ${c.light(session.model)} · thinking ${session.thinking ? 'on' : 'off'} · ` +
         `${session.messages.length - 1} messages · ${contextLabel()} · max ${fmtK(session.maxTokens)} tokens/reply` +
         (session.provider.rpm ? ` · ${requestsLastMinute(session.provider)}/${session.provider.rpm} requests this minute` : '') +
-        ` · ${session.skills.size} skills · ${session.memory.length} memory files`);
+        ` · ${session.skills.size} skills · ${session.memory.length} memory files · mode ` + modeBadge(session.permissions.mode));
       return;
     case '/exit': case '/quit':
       exit();
@@ -591,6 +695,7 @@ let atPrompt = false;
 const suggestions = attachSuggestions(rl, {
   getItems: suggestionItems,
   isActive: () => atPrompt && !busy && !asking,
+  onShiftTab: cycleMode,
 });
 
 async function readInput() {
@@ -614,7 +719,7 @@ function footer(stats) {
     rpm = ' · ' + (used >= p.rpm * 0.8 ? c.red(`${used}/${p.rpm} req/min`) : `${used}/${p.rpm} req/min`);
   }
   const tokens = stats.inTokens || stats.outTokens ? `↑ ${stats.inTokens.toLocaleString()} ↓ ${stats.outTokens.toLocaleString()} tokens · ` : '';
-  line(c.grey(`  ${tokens}${secs}s · ${stats.requests} request${stats.requests === 1 ? '' : 's'}`) + c.grey(rpm) + c.grey(' · ') + c.grey(contextLabel()));
+  line(c.grey(`  ${tokens}${secs}s · ${stats.requests} request${stats.requests === 1 ? '' : 's'}`) + c.grey(rpm) + c.grey(' · ') + c.grey(contextLabel()) + c.grey(' · ') + modeBadge(session.permissions.mode));
 }
 
 let ideSelection = opts.file ? { file: opts.file, lines: opts.lines } : null;

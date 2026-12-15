@@ -20,7 +20,13 @@ import { runHooks } from './hooks.js';
 
 export const DEFAULT_MAX_STEPS = 25;
 
-export function systemPrompt(cwd) {
+const MODE_LINE = {
+  auto: 'Permission mode: Auto. Reads, edits inside the project, web access and safe commands run without asking; risky commands (deleting, pushing, installing globally, anything outside the project) ask the user first.',
+  manual: 'Permission mode: Manual. The user approves every action, reads included, so batch your work and avoid needless tool calls.',
+  ultracode: 'Permission mode: UltraCode. Nothing asks for approval and paths outside the project and .env files are allowed. You are fully responsible: double-check destructive actions (deleting, force-pushing, dropping data) before running them, and never expose secrets you read.',
+};
+
+export function systemPrompt(cwd, mode = 'auto') {
   const os = process.platform === 'win32' ? 'Windows (shell: PowerShell)' : process.platform;
   return `You are HeireisChat, an interactive CLI coding assistant running in the user's terminal.
 
@@ -37,8 +43,8 @@ Rules:
 - When building something with several files (e.g. index.html, styles.css, script.js), create every file the others reference.
 - For a task with 3 or more steps, plan it with todo_write first and keep the list up to date as you work.
 - Use web_search and web_fetch for documentation or facts you aren't sure about; don't invent APIs.
-- File-changing tools, commands and web fetches may ask the user for permission. If the user denies an action, respect it.
-- Paths are relative to the project root. .env files are off limits.
+- ${MODE_LINE[mode] ?? MODE_LINE.auto} If the user denies an action, respect it.
+- Paths are relative to the project root.${mode === 'ultracode' ? '' : ' .env files are off limits.'}
 - Keep answers short and direct. Use Markdown sparingly (short lists, \`code\`, fenced code blocks).
 - When the task is done, give a one or two sentence summary of what you did.`;
 }

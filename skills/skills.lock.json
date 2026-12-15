@@ -1,0 +1,119 @@
+{
+  "skills": {
+    "create-plan": {
+      "source": "development/create-plan",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "railway-database": {
+      "source": "railway/database",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "docker-expert": {
+      "source": "development/docker-expert",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "draw-io": {
+      "source": "creative-design/draw-io",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "file-organizer": {
+      "source": "productivity/file-organizer",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "humanizer": {
+      "source": "productivity/humanizer",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "markitdown": {
+      "source": "scientific/markitdown",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "mcp-builder": {
+      "source": "development/mcp-builder",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "mobile-design": {
+      "source": "creative-design/mobile-design",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "nextjs-best-practices": {
+      "source": "development/nextjs-best-practices",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "pdf-processing-pro": {
+      "source": "document-processing/pdf-processing-pro",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "planning": {
+      "source": "ai-maestro/planning",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "postgres-best-practices": {
+      "source": "development/postgres-best-practices",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "pricing-strategy": {
+      "source": "business-marketing/pricing-strategy",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "programmatic-seo": {
+      "source": "business-marketing/programmatic-seo",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "security-compliance": {
+      "source": "development/security-compliance",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "senior-backend": {
+      "source": "development/senior-backend",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "senior-frontend": {
+      "source": "development/senior-frontend",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "senior-fullstack": {
+      "source": "development/senior-fullstack",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "senior-prompt-engineer": {
+      "source": "development/senior-prompt-engineer",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "senior-security": {
+      "source": "development/senior-security",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "typescript-expert": {
+      "source": "development/typescript-expert",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    },
+    "web-design-guidelines": {
+      "source": "creative-design/web-design-guidelines",
+      "from": "claude-code-templates",
+      "installed": "2026-12-15"
+    }
+  }
+}

@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import axios from 'axios';
 import { c, box, diffLines, truncate, line, cols } from './ui.js';
 import { renderSkill } from './skills.js';
+import { decide, READ_TOOLS } from './permissions.js';
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.pnpm-store', 'dist', 'build', '.next']);
 const MAX_OUTPUT = 20_000;
@@ -80,15 +81,21 @@ const inside = (root, full) => {
   return !r.startsWith('..') && !path.isAbsolute(r);
 };
 
-/** Resolve a path inside the project. readRoots: extra folders allowed for READ tools (skill folders). */
-function resolveSafe(cwd, p = '.', readRoots = []) {
+const ultra = (ctx) => ctx.permissions?.mode === 'ultracode';
+
+/**
+ * Resolve a path inside the project. readRoots: extra folders allowed for READ tools (skill folders).
+ * any: UltraCode mode, where every path on disk is allowed.
+ */
+function resolveSafe(cwd, p = '.', readRoots = [], any = false) {
   const full = path.resolve(cwd, p);
-  if (inside(cwd, full)) return full;
+  if (any || inside(cwd, full)) return full;
   if (readRoots.some((r) => inside(r, full))) return full;
   throw new ToolError(`Refused: ${p} is outside the project folder.`);
 }
 
-function guardSecret(full) {
+function guardSecret(full, any = false) {
+  if (any) return;
   const base = path.basename(full).toLowerCase();
   if (base === '.env' || base.startsWith('.env.')) throw new ToolError('Refused: .env files hold secrets and are off limits.');
 }
@@ -115,21 +122,28 @@ const cap = (s) => (s.length > MAX_OUTPUT ? s.slice(0, MAX_OUTPUT) + `\n… [tru
 // ── Permission prompt ───────────────────────────────────────────────────────
 /**
  * Ask the user to approve an action. Returns { ok: true } or { ok: false, feedback }.
- * ctx.permissions: { skip, allow: Set, always: Set, canUseTool(name, args) } decides first;
- * otherwise `ctx.ask(question)` reads one line from the terminal. With no ask (print mode,
+ * ctx.permissions: { mode, allow: Set, always: Set, canUseTool(name, args) } decides first:
+ *   UltraCode allows everything; "don't ask again" answers and the allow list come next;
+ *   the SDK's canUseTool callback is asked about anything that is not a plain read;
+ *   then the mode (permissions.js) says allow or ask.
+ * To ask, `ctx.ask(question)` reads one line from the terminal. With no ask (print mode,
  * SDK) the action is refused and the model is told how the user can allow it.
  */
 async function permit(ctx, kind, title, previewRows, question) {
   const perms = ctx.permissions ?? {};
+  const mode = perms.mode ?? (perms.skip ? 'ultracode' : 'auto');
+  if (mode === 'ultracode') return { ok: true };
   const always = (perms.always ??= new Set());
   const label = LABELS[ctx.tool];
-  if (perms.skip || always.has(kind) || perms.allow?.has(ctx.tool) || (label && perms.allow?.has(label))) return { ok: true };
-  if (perms.canUseTool) {
+  if (always.has(kind) || perms.allow?.has(ctx.tool) || (label && perms.allow?.has(label))) return { ok: true };
+  const decision = decide(mode, ctx.tool, ctx.args, ctx.cwd);
+  if (perms.canUseTool && (decision === 'ask' || !READ_TOOLS.has(ctx.tool))) {
     const r = await perms.canUseTool(ctx.tool, ctx.args);
     if (r === true || r?.behavior === 'allow') return { ok: true };
     return { ok: false, feedback: r?.message ?? '', external: true };
   }
-  if (!ctx.ask) return { ok: false, nonInteractive: true };
+  if (decision === 'allow') return { ok: true };
+  if (!ctx.ask) return { ok: false, nonInteractive: true, mode };
   ctx.pauseSpinner?.();
   line();
   box([c.bold(c.accent(title)), ...previewRows, '', question,
@@ -152,8 +166,10 @@ async function permit(ctx, kind, title, previewRows, question) {
 // Each returns { summary, result } — summary is shown to the user, result goes to the model.
 const impl = {
   async read_file({ path: p, offset = 1, limit = 2000 }, ctx) {
-    const full = resolveSafe(ctx.cwd, p, ctx.readRoots);
-    guardSecret(full);
+    const full = resolveSafe(ctx.cwd, p, ctx.readRoots, ultra(ctx));
+    guardSecret(full, ultra(ctx));
+    const ok = await permit(ctx, 'file reads', 'Read file', [c.light(rel(ctx.cwd, full))], `Allow reading ${c.bold(path.basename(full))}?`);
+    if (!ok.ok) return denied(ok, ctx);
     const text = await fs.readFile(full, 'utf8');
     const all = text.split(/\r?\n/);
     const start = Math.max(1, offset);
@@ -164,7 +180,9 @@ const impl = {
   },
 
   async list_dir({ path: p = '.' }, ctx) {
-    const full = resolveSafe(ctx.cwd, p, ctx.readRoots);
+    const full = resolveSafe(ctx.cwd, p, ctx.readRoots, ultra(ctx));
+    const ok = await permit(ctx, 'file reads', 'List folder', [c.light(rel(ctx.cwd, full))], 'Allow listing this folder?');
+    if (!ok.ok) return denied(ok, ctx);
     const entries = await fs.readdir(full, { withFileTypes: true });
     const rows = entries
       .sort((a, b) => (b.isDirectory() - a.isDirectory()) || a.name.localeCompare(b.name))
@@ -175,7 +193,9 @@ const impl = {
   async search({ pattern, path: p = '.', glob }, ctx) {
     let re;
     try { re = new RegExp(pattern); } catch (e) { throw new ToolError(`Invalid regex: ${e.message}`); }
-    const full = resolveSafe(ctx.cwd, p, ctx.readRoots);
+    const full = resolveSafe(ctx.cwd, p, ctx.readRoots, ultra(ctx));
+    const ok = await permit(ctx, 'file reads', 'Search files', [c.light(`/${truncate(String(pattern), 60)}/ in ${rel(ctx.cwd, full)}${glob ? ` (${glob})` : ''}`)], 'Allow this search?');
+    if (!ok.ok) return denied(ok, ctx);
     const nameRe = glob ? globToRegex(glob) : null;
     const stat = await fs.stat(full);
     const files = stat.isFile() ? [full] : walk(full);
@@ -183,7 +203,7 @@ const impl = {
     for await (const f of files) {
       if (nameRe && !nameRe.test(path.basename(f))) continue;
       const base = path.basename(f).toLowerCase();
-      if (base === '.env' || base.startsWith('.env.')) continue;
+      if (!ultra(ctx) && (base === '.env' || base.startsWith('.env.'))) continue;
       let text;
       try {
         const st = await fs.stat(f);
@@ -201,8 +221,8 @@ const impl = {
   },
 
   async write_file({ path: p, content }, ctx) {
-    const full = resolveSafe(ctx.cwd, p);
-    guardSecret(full);
+    const full = resolveSafe(ctx.cwd, p, [], ultra(ctx));
+    guardSecret(full, ultra(ctx));
     const exists = await fs.stat(full).then(() => true, () => false);
     const lines = content.split('\n');
     const w = Math.min(cols() - 2, 76) - 4;
@@ -216,8 +236,8 @@ const impl = {
   },
 
   async append_file({ path: p, content }, ctx) {
-    const full = resolveSafe(ctx.cwd, p);
-    guardSecret(full);
+    const full = resolveSafe(ctx.cwd, p, [], ultra(ctx));
+    guardSecret(full, ultra(ctx));
     const before = await fs.readFile(full, 'utf8').catch(() => { throw new ToolError(`${p} does not exist yet. Create it with write_file first.`); });
     const startLine = before.split('\n').length + (before.endsWith('\n') ? 0 : 1);
     const lines = content.split('\n');
@@ -232,8 +252,8 @@ const impl = {
   },
 
   async edit_file({ path: p, old_text, new_text }, ctx) {
-    const full = resolveSafe(ctx.cwd, p);
-    guardSecret(full);
+    const full = resolveSafe(ctx.cwd, p, [], ultra(ctx));
+    guardSecret(full, ultra(ctx));
     let text = await fs.readFile(full, 'utf8');
     const crlf = text.includes('\r\n');
     if (crlf) text = text.replace(/\r\n/g, '\n');
@@ -256,6 +276,7 @@ const impl = {
   async run_command({ command }, ctx) {
     const w = Math.min(cols() - 2, 76) - 4;
     const shown = command.split('\n').slice(0, 10).map((l) => c.light(truncate(l, w)));
+    if ((ctx.permissions?.mode ?? 'auto') === 'auto') shown.push('', c.grey('Auto mode asks: this command is not on the safe list or could be destructive.'));
     const ok = await permit(ctx, 'commands', 'Run command', shown, 'Do you want to run this command?');
     if (!ok.ok) return denied(ok, ctx);
     ctx.resumeSpinner?.('Running');
@@ -304,6 +325,8 @@ const impl = {
   async web_search({ query, max_results = 8 }, ctx) {
     if (!String(query ?? '').trim()) throw new ToolError('query is empty.');
     const n = Math.max(1, Math.min(10, Number(max_results) || 8));
+    const ok = await permit(ctx, 'web searches', 'Search the web', [c.light(`"${truncate(String(query), 70)}"`)], 'Allow this web search?');
+    if (!ok.ok) return denied(ok, ctx);
     ctx.resumeSpinner?.('Searching the web');
     let results, engine;
     try { ({ results, engine } = await webSearch(String(query), n, ctx.signal)); }
@@ -403,12 +426,13 @@ async function webSearch(query, n, signal) {
   return { engine: 'DuckDuckGo', results };
 }
 
-function denied({ feedback, nonInteractive, external }, ctx) {
+function denied({ feedback, nonInteractive, external, mode }, ctx) {
   if (nonInteractive) {
     const tool = ctx?.tool ?? 'this tool';
-    const msg = `Permission to use ${tool} was not granted: HeireisChat is running non-interactively and nobody can approve it. ` +
-      `Do not retry it. Finish what you can without it and tell the user they can allow it with --allowedTools ${tool} (or --dangerously-skip-permissions).`;
-    return { summary: `Not allowed (non-interactive). Allow with --allowedTools ${tool}`, result: msg, denied: true, isError: true };
+    const why = mode === 'manual' ? 'the permission mode is Manual' : 'Auto mode treats this action as risky';
+    const msg = `Permission to use ${tool} was not granted: ${why}, HeireisChat is running non-interactively and nobody can approve it. ` +
+      `Do not retry it. Finish what you can without it and tell the user they can allow it with --allowedTools ${tool}, or with --mode ${mode === 'manual' ? 'auto' : 'ultracode'}.`;
+    return { summary: `Not allowed (${mode} mode, non-interactive). Allow with --allowedTools ${tool}`, result: msg, denied: true, isError: true };
   }
   const msg = feedback
     ? `The user denied this action and said: "${feedback}". Follow their instruction.`

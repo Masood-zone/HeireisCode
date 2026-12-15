@@ -9,6 +9,7 @@ import { loadMemory, memoryPrompt, INIT_PROMPT } from './memory.js';
 import { loadSkills, skillsPrompt, skillDirs, renderSkill } from './skills.js';
 import { loadCustomCommands, expandCommand } from './commands.js';
 import { runHooks } from './hooks.js';
+import { normalizeMode, DEFAULT_MODE } from './permissions.js';
 
 const toSet = (...lists) => new Set(lists.flat().flatMap((x) => String(x ?? '').split(/[,\s]+/)).filter(Boolean));
 
@@ -39,7 +40,7 @@ export function createSession({ cwd = process.cwd(), settings = {}, model, think
     readRoots: [],
     lastIdeKey: null,
     permissions: {
-      skip: !!permissions.skip,
+      mode: permissions.skip ? 'ultracode' : normalizeMode(permissions.mode) ?? normalizeMode(settings.permissions?.mode) ?? DEFAULT_MODE,
       allow: toSet(settings.permissions?.allow ?? [], permissions.allow ?? []),
       deny: toSet(settings.permissions?.deny ?? [], permissions.deny ?? []),
       always: new Set(),
@@ -78,7 +79,7 @@ export function reloadContext(session) {
 }
 
 export function buildSystemPrompt(session) {
-  let s = systemPrompt(session.cwd) + memoryPrompt(session.memory) + skillsPrompt(session.skills);
+  let s = systemPrompt(session.cwd, session.permissions?.mode) + memoryPrompt(session.memory) + skillsPrompt(session.skills);
   if (session.hookContext) s += `\n\n# Session context (from SessionStart hooks)\n${session.hookContext}`;
   if (session.appendSystemPrompt) s += `\n\n${session.appendSystemPrompt}`;
   return s;
@@ -90,6 +91,16 @@ export function refreshSystemPrompt(session) {
   const sys = { role: 'system', content: buildSystemPrompt(session) };
   if (session.messages[0]?.role === 'system') session.messages[0] = sys;
   else session.messages.unshift(sys);
+}
+
+/** Change the permission mode (auto, manual, ultracode or an alias). Returns the mode set; throws if unknown. */
+export function setPermissionMode(session, mode) {
+  const m = normalizeMode(mode);
+  if (!m) throw new Error(`Unknown permission mode "${mode}". Modes: auto, manual, ultracode.`);
+  session.permissions.mode = m;
+  session.permissions.always?.clear();
+  refreshSystemPrompt(session);
+  return m;
 }
 
 /** Start a fresh conversation (the previous one stays saved on disk). */

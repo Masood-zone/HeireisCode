@@ -98,7 +98,12 @@ export function banner() {
   }
 }
 
-export function welcome({ model, provider, cwd, thinking, contextWindow, maxTokens }) {
+/** "Auto" / "Manual" / "UltraCode", coloured. */
+export function modeBadge(mode) {
+  return mode === 'ultracode' ? c.red(c.bold('UltraCode')) : mode === 'manual' ? c.accent('Manual') : c.green('Auto');
+}
+
+export function welcome({ model, provider, cwd, thinking, contextWindow, maxTokens, permissions }) {
   const inner = Math.min(cols() - 2, 76) - 4;
   const k = (n) => (n >= 1_000_000 ? `${+(n / 1_048_576).toFixed(2)}M` : `${Math.round(n / 1000)}k`);
   line();
@@ -112,6 +117,7 @@ export function welcome({ model, provider, cwd, thinking, contextWindow, maxToke
     c.grey(`  context:  `) + (contextWindow ? `${k(contextWindow)} tokens` : c.grey('unknown')) + c.grey(` · up to ${k(maxTokens)} per reply`),
     c.grey(`  cwd:      `) + truncate(cwd, inner - 12),
     c.grey(`  thinking: `) + (thinking ? c.green('on') : c.grey('off')) + c.grey(` · theme: ${themeName}`),
+    c.grey(`  mode:     `) + modeBadge(permissions?.mode) + c.grey(' · Shift+Tab or /mode to change'),
     '',
     c.grey(`  /help for commands · Ctrl+C or Esc to interrupt`),
   ]);

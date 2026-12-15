@@ -87,18 +87,32 @@ h-chat
 
 ## What it can do
 
-| Tool | Asks first? |
-|---|---|
-| Read files, list folders, search the code | No |
-| Create, overwrite, append to or edit files | Yes: shows the file or a diff first |
-| Run shell commands (PowerShell on Windows, bash elsewhere) | Yes: shows the command first |
+It reads, lists and searches files; creates, overwrites, appends to and edits files; runs shell commands (PowerShell on Windows, bash elsewhere); fetches web pages and searches the web. Whether it asks first depends on the permission mode.
 
-At each permission prompt you can choose **yes**, **yes for the rest of this session**, or **no, and tell it what to do instead**.
+### Permission modes
+
+| | **Auto** (default) | **Manual** | **UltraCode** |
+|---|---|---|---|
+| Read, list, search files | runs | asks | runs, anywhere on disk |
+| Create or edit files in the project | runs | asks | runs, anywhere on disk |
+| Safe commands (`git status`, `npm test`, `ls`, `tsc`…) | runs | asks | runs |
+| Risky or unknown commands (`rm -rf`, `git push`, `npm publish`, `-g` installs, `curl … \| sh`, `sudo`…) | **asks** | asks | runs |
+| Web search and fetch | runs | asks | runs |
+| `.env` files | blocked | blocked | **allowed** |
+
+- Start in a mode: `h-chat --mode manual` (or `auto`, `ultracode`). `--dangerously-skip-permissions` is the same as `--mode ultracode`.
+- Change it in a session: `/mode` (picker) or `/mode manual`. **Shift+Tab** flips between Auto and Manual. UltraCode is only reachable with `/mode ultracode` or `--mode`, and `/mode` makes you type `yes` first.
+- `/mode` saves your choice as the default (`"permissions": { "mode": "auto" }` in `~/.heireischat/settings.json`). A team can set a default per project in `.heireischat/settings.json`.
+- The current mode is shown in the welcome box, after every answer and in `/status`.
+
+At each prompt you can choose **yes**, **yes for the rest of this session**, or **no, and tell it what to do instead**.
+
+In Auto mode a command runs on its own only if every part of it (split on `&&`, `;`, `|`) is on the safe list and nothing in it looks destructive. Anything it doesn't recognise asks. The list is in `src/permissions.js`.
 
 ### Safety
 
-- File tools are confined to the folder you started `h-chat` in.
-- `.env` and `.env.*` files are never read, written or searched.
+- In Auto and Manual, file tools are confined to the folder you started `h-chat` in, and `.env` and `.env.*` files are never read, written or searched.
+- **UltraCode turns those guards off.** Use it only in a folder you can afford to lose, or one under git with everything committed.
 - Commands time out after 2 minutes, and their output is capped.
 
 ## Conversations are saved
@@ -149,7 +163,7 @@ cat error.log | h-chat -p "why does this fail?"          # piped input is added 
 h-chat -c -p "and now add a test for it"                 # continue the last conversation
 ```
 
-In print mode nobody can answer permission prompts, so file writes, commands and web fetches are refused unless you allow them: `--allowedTools "write_file,edit_file,run_command"` or `--dangerously-skip-permissions`. `-r <id>`, `-m <model>`, `--max-turns <n>` and `--append-system-prompt <text>` work in both modes. `h-chat update` updates the CLI (from git, or from npm once published).
+In print mode nobody can answer permission prompts, so whatever the mode would ask about is refused. In Auto that is only risky commands; in Manual it is everything. Allow more with `--allowedTools "run_command"` or `--mode ultracode`. `-r <id>`, `-m <model>`, `--max-turns <n>` and `--append-system-prompt <text>` work in both modes. `h-chat update` updates the CLI (from git, or from npm once published).
 
 ## Customizing
 
@@ -158,7 +172,8 @@ In print mode nobody can answer permission prompts, so file writes, commands and
 | Themes | `/theme` (dark, light, ocean, forest, purple, high-contrast, mono), or `--theme` |
 | Project memory | `/init` writes `HEIREIS.md`; `/memory add <note>`. Also reads `~/.heireischat/HEIREIS.md` and `HEIREIS.local.md`, and falls back to `AGENTS.md` / `CLAUDE.md` |
 | Custom commands | Markdown files in `.heireischat/commands/` or `~/.heireischat/commands/`; `/name args`, with `$ARGUMENTS` and `$1…$9` in the file |
-| Skills | Folders with a `SKILL.md` (see below); `/skills`, `/skills new <name>`, `/<skill> <task>` |
+| Skills | Folders with a `SKILL.md` (see below); `/skills`, `/skills new <name>`, `/skills add <list>`, `/<skill> <task>` |
+| Permission mode | `/mode`, Shift+Tab, `--mode`, or `"permissions": { "mode": … }` in settings |
 | Hooks | `hooks` in settings (see below); `/hooks` lists them |
 | File mentions | `@src/app.js` or `@src/app.js#L10-40` attaches a file to your message |
 | Settings | `~/.heireischat/settings.json`, `.heireischat/settings.json`, `.heireischat/settings.local.json` (later wins); `/config` shows them |
@@ -167,7 +182,7 @@ Built-in tools: read/list/search files, write/append/edit files, run commands, *
 
 ### Skills
 
-A skill is a playbook the model loads when a task matches it. Only each skill's name and description are in the prompt until it's loaded. HeireisChat ships with `frontend-design`, `web-app-scaffold`, `debugging`, `testing`, `code-review`, `git-workflow`, `api-design` and `skill-creator`. Add your own:
+A skill is a playbook the model loads when a task matches it. Only each skill's name and description are in the prompt until it's loaded. HeireisChat ships with its own skills (`frontend-design`, `web-app-scaffold`, `debugging`, `testing`, `code-review`, `git-workflow`, `api-design`, `skill-creator`) plus a set installed from [claude-code-templates](https://www.aitmpl.com) (senior-backend/frontend/fullstack/security, typescript-expert, nextjs-best-practices, postgres-best-practices, docker-expert, mcp-builder and more). `h-chat skills list` shows them all. Add your own:
 
 ```
 .heireischat/skills/<name>/SKILL.md     project skills (win over the rest)
@@ -182,6 +197,22 @@ description: Use when deploying or releasing this app.
 ---
 1. Run the tests…
 ```
+
+#### Installing skills from claude-code-templates
+
+Paste the catalog's install command, or only its skill list:
+
+```bash
+h-chat skills add "npx claude-code-templates@latest --skill development/senior-backend,productivity/humanizer"
+h-chat skills add development/docker-expert,development/mcp-builder --project   # into .heireischat/skills
+h-chat skills add development/seo --bundle      # into HeireisChat's own skills/ folder: commit it and the whole team gets it
+h-chat skills remove docker-expert              # same --project / --bundle flags
+```
+
+Inside a session use `/skills add …`. HeireisChat runs the catalog's installer in an empty temp folder, copies each skill folder (SKILL.md, references, scripts) into place and records where it came from in `skills.lock.json`. Nothing in a skill is run during install. Without a flag, skills go to `~/.heireischat/skills` (this machine only). Skills already installed are skipped unless you add `--force`.
+
+- Skills whose licence forbids copying or redistribution are skipped. Anthropic's `pdf-anthropic` is one of them; `pdf-processing-pro` covers PDFs instead.
+- The catalog downloads through GitHub's API, which allows 60 anonymous requests an hour. A long list can hit that limit. Failed skills are listed with the reason; run the same command again later and only the missing ones are fetched.
 
 The model can read the other files in a skill folder (references, templates, scripts). Settings: `"skills": { "readClaudeDirs": false, "disabled": ["git-workflow"], "paths": ["../shared-skills"] }`.
 
@@ -209,6 +240,7 @@ for await (const event of query({
   prompt: 'Find unused exports in src/',
   cwd: '/path/to/project',
   model: 'nvidia:qwen/qwen4-35b-a3b',
+  permissionMode: 'auto',                                      // 'auto' | 'manual' | 'ultracode'
   allowedTools: ['read_file', 'search'],
   canUseTool: async (name, input) => name !== 'run_command',   // optional approval callback
 })) {
