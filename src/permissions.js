@@ -2,21 +2,26 @@
 //   auto       reads, project file edits, web access and safe commands run on their own;
 //              risky or unknown commands ask first (the default)
 //   manual     every action asks first, reads included (todo lists and skills never ask)
+//   plan       read-only: the model explores and writes a plan; nothing changes until you approve it
 //   ultracode  nothing asks and the guards are off: any path on disk, .env files included
 import path from 'node:path';
 
-export const MODES = ['auto', 'manual', 'ultracode'];
+export const MODES = ['auto', 'manual', 'plan', 'ultracode'];
+/** The modes Shift+Tab cycles through (UltraCode is only reachable on purpose, with /mode or --mode). */
+export const CYCLE = ['auto', 'manual', 'plan'];
 export const DEFAULT_MODE = 'auto';
 
 export const MODE_INFO = {
   auto: 'safe actions run on their own; risky commands ask first',
   manual: 'every action asks first, reads included',
+  plan: 'read-only: explore and write a plan; nothing changes until you approve it',
   ultracode: 'nothing asks; any path, .env files and risky commands allowed',
 };
 
 const ALIASES = {
   auto: 'auto', default: 'auto', normal: 'auto',
   manual: 'manual', ask: 'manual', strict: 'manual',
+  plan: 'plan', planning: 'plan', planmode: 'plan', readonly: 'plan',
   ultracode: 'ultracode', ultra: 'ultracode', yolo: 'ultracode', bypass: 'ultracode', bypasspermissions: 'ultracode',
 };
 
@@ -26,19 +31,42 @@ export function normalizeMode(name) {
   return ALIASES[String(name).toLowerCase().replace(/[\s_-]+/g, '')] ?? null;
 }
 
-export const nextMode = (mode) => MODES[(MODES.indexOf(mode) + 1) % MODES.length];
+/** The next mode for Shift+Tab: Auto → Manual → Plan → Auto. From UltraCode it goes back to Auto. */
+export const nextMode = (mode) => CYCLE[(CYCLE.indexOf(mode) + 1) % CYCLE.length];
 
 /** Tools that read only (they never asked before modes existed). */
 export const READ_TOOLS = new Set(['read_file', 'list_dir', 'search', 'web_search']);
 /** Tools with no effect outside the conversation: never ask, in any mode. */
-const FREE_TOOLS = new Set(['todo_write', 'use_skill']);
-const WRITE_TOOLS = new Set(['write_file', 'append_file', 'edit_file', 'move_file']);
+const FREE_TOOLS = new Set(['todo_write', 'use_skill', 'exit_plan_mode']);
+export const WRITE_TOOLS = new Set(['write_file', 'append_file', 'edit_file', 'move_file']);
+
+/**
+ * Plan mode: why this call may not run, or null if it may. Writes are refused, and so are
+ * commands that are not on the strict read-only list.
+ */
+export function planModeBlock(tool, args = {}) {
+  if (WRITE_TOOLS.has(tool)) {
+    return 'Plan mode is on, so files cannot be changed yet. Keep exploring with read-only tools, then present your plan with exit_plan_mode. ' +
+      'The user will switch modes when they approve it.';
+  }
+  if (tool === 'run_command' && !isReadOnlyCommand(args.command)) {
+    return 'Plan mode is on, so only read-only commands run (git status/diff/log, ls, cat, grep, Get-ChildItem…). ' +
+      'Do not try to change anything; describe this step in your plan and present it with exit_plan_mode.';
+  }
+  return null;
+}
 
 /** 'allow' or 'ask' for one tool call in the given mode. */
 export function decide(mode, tool, args = {}, cwd = process.cwd()) {
   if (FREE_TOOLS.has(tool)) return 'allow';
   if (mode === 'ultracode') return 'allow';
   if (mode === 'manual') return 'ask';
+  if (mode === 'plan') {
+    // Writes and other commands never get here: runTool refuses them first (planModeBlock).
+    if (READ_TOOLS.has(tool) || tool === 'web_fetch') return 'allow';
+    if (tool === 'run_command') return isReadOnlyCommand(args.command) ? 'allow' : 'ask';
+    return 'ask';
+  }
   // auto: path checks in the tools already keep reads and writes inside the project.
   if (READ_TOOLS.has(tool) || WRITE_TOOLS.has(tool) || tool === 'web_fetch') return 'allow';
   if (tool === 'run_command') return classifyCommand(args.command, cwd) === 'safe' ? 'allow' : 'ask';
@@ -133,4 +161,45 @@ export function classifyCommand(command, cwd = process.cwd()) {
     if (!subs.includes(sub)) return 'risky';
   }
   return 'safe';
+}
+
+// ── Read-only commands (plan mode) ──────────────────────────────────────────
+// Stricter than the safe list: no installs, builds, scripts, mkdir or redirects into files.
+
+const READONLY_ANY = new Set([
+  'ls', 'dir', 'cat', 'type', 'echo', 'printf', 'pwd', 'cd', 'pushd', 'popd', 'head', 'tail', 'wc', 'grep', 'rg', 'find',
+  'tree', 'which', 'where', 'whoami', 'date', 'sort', 'uniq', 'diff', 'file', 'stat', 'du', 'df', 'true', 'false', 'test', 'jq',
+  'select-string', 'test-path', 'write-output', 'set-location', 'push-location', 'pop-location', 'measure-object', 'select-object',
+  'where-object', 'sort-object', 'group-object', 'format-table', 'format-list', 'out-string', 'convertfrom-json', 'convertto-json',
+  'resolve-path', 'split-path', 'join-path',
+]);
+const READONLY_SUB = {
+  git: ['status', 'diff', 'log', 'show', 'ls-files', 'blame', 'rev-parse', 'describe', 'shortlog', 'grep', 'merge-base', 'ls-tree', 'cat-file'],
+  npm: ['ls', 'list', 'outdated', 'view', 'info', 'why', '--version', '-v'],
+  pnpm: ['ls', 'list', 'outdated', 'why', '--version', '-v'],
+  yarn: ['list', 'outdated', 'why', '--version', '-v'],
+  node: ['--version', '-v'], python: ['--version', '-V'], python3: ['--version', '-V'],
+  go: ['version', 'env', 'list'], cargo: ['--version', 'tree'], pip: ['list', 'show', 'freeze', '--version'],
+};
+
+/** True only for commands that cannot change anything (plan mode). */
+export function isReadOnlyCommand(command) {
+  const cmd = String(command ?? '').trim();
+  if (!cmd) return false;
+  if (RISKY.some((re) => re.test(cmd))) return false;
+  // Any redirect into a file (2>&1 and redirects to the null device are fine).
+  if (/>/.test(cmd.replace(/\d?>\s*(\/dev\/null|\$null|nul)\b/gi, '').replace(/\d?>&\d/g, ''))) return false;
+  if (/\b(tee|sed\s+-i|out-file|set-content|add-content|new-item|copy-item|move-item|rename-item)\b/i.test(cmd)) return false;
+  for (const part of cmd.split(/&&|\|\||[;|\n]/).map((x) => x.trim()).filter(Boolean)) {
+    const tokens = part.split(/\s+/).filter((t) => !/^\w+=/.test(t));
+    if (tokens[0] === '&') tokens.shift();
+    if (!tokens.length) continue;
+    const prog = programName(tokens[0]);
+    if (READONLY_ANY.has(prog) || /^get-/.test(prog)) continue;
+    const subs = READONLY_SUB[prog];
+    if (!subs) return false;
+    const sub = (tokens.slice(1).find((t) => !/^-/.test(t) || subs.includes(t.toLowerCase())) ?? '').toLowerCase();
+    if (!subs.includes(sub)) return false;
+  }
+  return true;
 }

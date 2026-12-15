@@ -59,7 +59,8 @@ h-chat
 | `h-chat -c` | continue your last conversation |
 | `h-chat resume` | pick an older conversation |
 | type `/` | see all commands |
-| `Shift+Tab` or `/mode` | switch permission mode: **Auto** (default; risky commands ask), **Manual** (everything asks), **UltraCode** (nothing asks) |
+| `Shift+Tab` or `/mode` | switch permission mode: **Auto** (default; risky commands ask), **Manual** (everything asks), **Plan** (read-only until you approve a plan), **UltraCode** (nothing asks) |
+| `/plan <task>` | plan first: it explores read-only, shows you a plan, and only starts changing files once you approve it |
 | `h-chat skills add "<npx claude-code-templates … --skill a,b>"` | install skills from the claude-code-templates catalog |
 | `Esc` | stop the current answer |
 

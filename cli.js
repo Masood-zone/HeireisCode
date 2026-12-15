@@ -8,8 +8,8 @@ import { runTurn } from './src/agent.js';
 import { compactHistory } from './src/compact.js';
 import { listSessions, loadSession, ago, findSession } from './src/sessions.js';
 import { describeCall, resetPermissions, renderTodos } from './src/tools.js';
-import { requestsLastMinute, fetchModelInfo, listModels, isAbort } from './src/api.js';
-import { c, MARK, welcome, line, out, rule, cols, MarkdownStream, toolHeader, truncate, setTheme, THEMES, currentTheme, modeBadge } from './src/ui.js';
+import { requestsLastMinute, fetchModelInfo, modelsFor, isAbort } from './src/api.js';
+import { c, MARK, welcome, headerNote, userEcho, statusLine, planRows, line, out, rule, cols, MarkdownStream, toolHeader, truncate, setTheme, THEMES, currentTheme, modeBadge } from './src/ui.js';
 import { loadEnv, loadSettings, saveUserSetting, maskSecrets, HOME, USER_SETTINGS, projectDir, warnings } from './src/config.js';
 import { createSession, setModel, resetHistory, refreshSystemPrompt, resumeInto, startSession, expandSlash, prepareInput, setPermissionMode } from './src/session.js';
 import { createRenderer } from './src/render.js';
@@ -21,7 +21,8 @@ import { getProviders, pinnedContextWindow } from './src/providers.js';
 import { SKILL_TEMPLATE, loadSkills } from './src/skills.js';
 import { installSkills, removeSkill } from './src/skillinstall.js';
 import { attachSuggestions } from './src/suggest.js';
-import { MODES, MODE_INFO, normalizeMode } from './src/permissions.js';
+import { MODES, MODE_INFO, normalizeMode, nextMode } from './src/permissions.js';
+import { createSelect } from './src/select.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const VERSION = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).version;
@@ -36,21 +37,22 @@ Usage:
   h-chat -r [session-id]              resume a conversation (picker if no ID)
   h-chat sessions                     list saved conversations
   h-chat providers                    show providers and whether their API key is set
-  h-chat models [provider] [filter]   list models a provider offers
+  h-chat models [provider] [all] [q]  list a provider's pinned models (all: every model it offers)
   h-chat skills add "<list|npx line>" install skills from claude-code-templates (--bundle, --project, --force)
   h-chat skills list | remove <name>  show or remove installed skills
   h-chat update                       update HeireisChat
   h-chat -v, --version                show the version
 
 Options:
-  -m, --model <spec>                  model, e.g. qwen/qwen4-35b-a3b, groq:llama-3.3-70b-versatile, ollama:llama3:8b
+  -m, --model <spec>                  model, e.g. moonshotai/kimi-k3.1-pro, groq:llama-3.3-70b-versatile, ollama:llama3:8b
   -p, --print                         non-interactive mode
   --output-format text|json|stream-json   print-mode output (default text)
   --include-partial-messages          stream-json: also emit text as it is generated
   --allowedTools "write_file,run_command"   let these tools run without asking
   --disallowedTools "web_fetch"       turn these tools off
-  --mode auto|manual|ultracode       permission mode (default auto, or permissions.mode in settings):
+  --mode auto|manual|plan|ultracode  permission mode (default auto, or permissions.mode in settings):
                                         auto: safe actions run, risky commands ask · manual: everything asks
+                                        plan: read-only, the model writes a plan for you to approve first
                                         ultracode: nothing asks, any path and .env files allowed
   --dangerously-skip-permissions      same as --mode ultracode
   --max-turns <n>                     stop after n model requests in a turn (default: no limit)
@@ -155,10 +157,11 @@ if (cmd === 'models') {
   const providers = getProviders(settings);
   const pid = providers[opts.positional[0]] ? opts.positional.shift() : (settings.provider || 'nvidia');
   const p = providers[pid];
+  const full = opts.positional[0] === 'all' && !!opts.positional.shift();
   const filter = opts.positional.join(' ').toLowerCase();
   if (!p.available) die(`${p.name} has no API key. Set ${p.keyEnv} in your .env file.`);
   try {
-    const all = (await listModels(p)).filter((m) => !filter || m.id.toLowerCase().includes(filter));
+    const all = (await modelsFor(p, { all: full })).filter((m) => !filter || m.id.toLowerCase().includes(filter));
     console.log(c.bold(`${p.name} models`) + c.grey(`${filter ? ` matching "${filter}"` : ''} (${all.length})\n`));
     for (const m of all) console.log(`  ${p.id}:${m.id}` + (m.owned_by ? c.grey(`  · ${m.owned_by}`) : ''));
   } catch (e) { die(`Could not list ${p.name} models: ${e.message}`); }
@@ -281,6 +284,13 @@ if (printMode) {
 }
 
 // ── Interactive mode ────────────────────────────────────────────────────────
+/** The header: mascot, name, model and folder, then a hint line. */
+function showHeader() {
+  welcome({ ...session, version: VERSION });
+  headerNote('/help for commands · @file to attach · shift+tab to cycle modes · esc to interrupt');
+  line();
+}
+
 /** Load a saved conversation into the current session and show its last few exchanges. */
 function resumeSession(id) {
   const d = loadSession(session.cwd, id);
@@ -330,18 +340,12 @@ async function pickSession() {
   const all = listSessions(session.cwd).filter((x) => x.id !== session.id);
   if (!all.length) { line(c.grey('  ⎿  No saved conversations in this folder yet.')); return false; }
   const shown = all.slice(0, 15);
-  line();
-  line(c.bold('  Resume a conversation') + c.grey(` (${session.cwd})`));
-  line();
-  shown.forEach((x, i) => line(
-    '  ' + c.accent(String(i + 1).padStart(2) + '.') + ' ' + truncate(x.title, cols() - 52) +
-    c.grey(`  · ${ago(x.updated)} · ${x.messageCount} msgs · `) + c.light(x.id.slice(-6))));
-  line();
-  const a = (await rl.question(c.accent('  number or session ID to resume (Enter to cancel) ❯ '))).trim();
-  if (!a) { line(c.grey('  ⎿  Cancelled')); return false; }
-  const n = Number(a);
-  if (Number.isInteger(n) && n >= 1 && n <= shown.length) { resumeSession(shown[n - 1].id); return true; }
-  return resumeById(a);
+  const pick = await choose(`Resume a conversation ${c.grey(`(${session.cwd})`)}`, shown,
+    (x) => truncate(x.title, cols() - 56) + c.grey(`  · ${ago(x.updated)} · ${x.messageCount} msgs · `) + c.light(x.id.slice(-6)),
+    { prompt: 'number or session ID to resume (Enter to cancel)', typeLabel: 'Type a session ID…' });
+  if (!pick) return false;
+  if (typeof pick === 'object') { resumeSession(pick.id); return true; }
+  return resumeById(pick);
 }
 
 /** Resume by full or partial session ID. If it belongs to another folder, switch to that folder. */
@@ -358,7 +362,7 @@ function resumeById(query) {
 
 // ── Terminal input ──────────────────────────────────────────────────────────
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout, historySize: 200, terminal: true });
-const PROMPT = () => c.accent('> ');
+const PROMPT = () => c.accent('❯ ');
 
 let busy = false;
 let controller = null;
@@ -395,6 +399,16 @@ async function ask(question) {
   } finally { asking = false; }
 }
 
+let selectMenu = null; // set once the key handler is attached (TTY only)
+/** Arrow-key menu; resolves to the chosen index or -1. */
+async function select(opts) {
+  asking = true;
+  try {
+    rl.write(null, { ctrl: true, name: 'u' }); // clear anything typed while busy
+    return await selectMenu(opts);
+  } finally { asking = false; }
+}
+
 function exit() {
   try { session.persist(); } catch { /* ignore */ }
   line();
@@ -406,8 +420,24 @@ function exit() {
   process.exit(0);
 }
 
-/** Show a numbered list and read a choice. Returns the chosen item, typed text, or null. */
-async function choose(title, items, render, promptText = 'number (Enter to cancel)') {
+/**
+ * Let the user pick from a list: an arrow-key menu on a terminal, a numbered list otherwise.
+ * typeLabel adds a last option to type a value instead. Returns the item, typed text, or null.
+ */
+async function choose(title, items, render, { prompt: promptText = 'number (Enter to cancel)', typeLabel, initial = 0 } = {}) {
+  if (selectMenu) {
+    line();
+    const options = items.map(render);
+    if (typeLabel) options.push(c.grey(typeLabel));
+    const i = await select({ question: c.bold(title), options, initial });
+    if (i < 0) { line(c.grey('  ⎿  Cancelled')); return null; }
+    if (typeLabel && i === items.length) {
+      const a = (await rl.question(c.accent('  ❯ '))).trim();
+      if (!a) { line(c.grey('  ⎿  Cancelled')); return null; }
+      return a;
+    }
+    return items[i];
+  }
   line();
   line(c.bold('  ' + title));
   line();
@@ -434,13 +464,13 @@ async function switchModel(spec) {
 }
 
 async function pickModel() {
-  const recent = listSessions(session.cwd).map((s) => s.model).filter(Boolean);
-  const available = Object.values(session.providers).filter((p) => p.available);
-  const defaults = available.filter((p) => p.defaultModel).map((p) => `${p.id}:${p.defaultModel}`);
-  const pinned = available.filter((p) => !p.auto).flatMap((p) => (p.models ?? []).map((m) => `${p.id}:${m}`));
-  const options = [...new Set([session.modelSpec, ...(settings.models ?? []), ...pinned, ...defaults, ...recent])].slice(0, 20);
-  const pick = await choose('Choose a model', options, (s) => (s === session.modelSpec ? c.accent(s) + c.grey('  (current)') : s),
-    'number, or type provider:model (Enter to cancel; /models to browse)');
+  // Only the pinned models (plus any listed in settings.models); other models: /models all, or /model <spec>.
+  const pinned = Object.values(session.providers).filter((p) => p.available && !p.auto)
+    .flatMap((p) => (p.models ?? []).map((m) => `${p.id}:${m}`));
+  const options = [...new Set([...pinned, ...(settings.models ?? [])])];
+  if (!options.includes(session.modelSpec)) options.unshift(session.modelSpec);
+  const pick = await choose('Choose a model', options, (s) => (s === session.modelSpec ? s + c.grey('  (current)') : s),
+    { prompt: 'number, or type provider:model (Enter to cancel; /models all to browse every model)', typeLabel: 'Type a provider:model…' });
   if (pick) await switchModel(pick);
 }
 
@@ -448,21 +478,24 @@ async function browseModels(args) {
   const pid = session.providers[args[0]] ? args.shift() : session.provider.id;
   const p = session.providers[pid];
   if (!p.available) { line(c.red(`  ⎿  ${p.name} has no API key (set ${p.keyEnv}).`)); return; }
+  const full = args[0] === 'all' && !!args.shift();
   const filter = args.join(' ').toLowerCase();
   let all;
-  try { all = await listModels(p); } catch (e) { line(c.red(`  ⎿  Could not list ${p.name} models: ${e.message}`)); return; }
+  try { all = await modelsFor(p, { all: full }); } catch (e) { line(c.red(`  ⎿  Could not list ${p.name} models: ${e.message}`)); return; }
   const matches = all.filter((m) => !filter || m.id.toLowerCase().includes(filter));
   if (!matches.length) { line(c.grey(`  ⎿  No ${p.name} models match "${filter}".`)); return; }
   const shown = matches.slice(0, 40);
   const pick = await choose(`${p.name} models${filter ? ` matching "${filter}"` : ''} (${matches.length}${matches.length > 40 ? ', first 40 shown: add a filter to narrow' : ''})`,
-    shown, (m) => m.id + (m.owned_by ? c.grey(`  · ${m.owned_by}`) : ''));
+    shown, (m) => m.id + (m.owned_by ? c.grey(`  · ${m.owned_by}`) : ''), { typeLabel: 'Type a provider:model…' });
   if (pick) await switchModel(typeof pick === 'string' ? pick : `${p.id}:${pick.id}`);
 }
 
 async function pickTheme(name) {
   if (!name) {
     const sample = (t) => { const was = currentTheme(); setTheme(t); const s = c.accent('■') + c.light('■') + c.green('■') + c.red('■') + c.grey('■'); setTheme(was); return s; };
-    const pick = await choose('Choose a theme', Object.keys(THEMES), (t) => `${t.padEnd(14)} ${THEMES[t] ? sample(t) : c.grey('(no colour)')}${t === currentTheme() ? c.grey('  (current)') : ''}`);
+    const names = Object.keys(THEMES);
+    const pick = await choose('Choose a theme', names, (t) => `${t.padEnd(14)} ${THEMES[t] ? sample(t) : c.grey('(no colour)')}${t === currentTheme() ? c.grey('  (current)') : ''}`,
+      { initial: Math.max(0, names.indexOf(currentTheme())) });
     if (!pick) return;
     name = pick;
   }
@@ -476,7 +509,8 @@ async function pickMode(name) {
   let mode = name ? normalizeMode(name) : null;
   if (name && !mode) { line(c.red(`  ⎿  Unknown mode "${name}". Modes: ${MODES.join(', ')}`)); return; }
   if (!mode) {
-    const pick = await choose('Permission mode', MODES, (m) => `${modeBadge(m)}${' '.repeat(Math.max(1, 11 - m.length))}${c.grey(MODE_INFO[m])}${m === session.permissions.mode ? c.grey('  (current)') : ''}`);
+    const pick = await choose('Permission mode', MODES, (m) => `${modeBadge(m)}${' '.repeat(Math.max(1, 11 - m.length))}${c.grey(MODE_INFO[m])}${m === session.permissions.mode ? c.grey('  (current)') : ''}`,
+      { initial: Math.max(0, MODES.indexOf(session.permissions.mode)) });
     if (!pick) return;
     mode = normalizeMode(pick);
     if (!mode) { line(c.red(`  ⎿  Unknown mode "${pick}".`)); return; }
@@ -488,9 +522,11 @@ async function pickMode(name) {
     const a = (await rl.question(c.accent('  Type "yes" to switch to UltraCode ❯ '))).trim().toLowerCase();
     if (a !== 'yes') { line(c.grey('  ⎿  Cancelled; still in ') + modeBadge(session.permissions.mode)); return; }
   }
+  if (mode === 'plan' && session.permissions.mode !== 'plan') planReturnMode = session.permissions.mode;
   setPermissionMode(session, mode);
-  saveUserSetting('permissions', { ...(readUserPermissions()), mode });
-  line(c.grey('  ⎿  Permission mode: ') + modeBadge(mode) + c.grey(` · ${MODE_INFO[mode]} · saved as default`));
+  // Plan mode is for one task at a time, so it is never saved as the default.
+  if (mode !== 'plan') saveUserSetting('permissions', { ...(readUserPermissions()), mode });
+  line(c.grey('  ⎿  Permission mode: ') + modeBadge(mode) + c.grey(` · ${MODE_INFO[mode]}${mode === 'plan' ? '' : ' · saved as default'}`));
 }
 
 /** The permissions object in the user settings file (so saving the mode keeps allow/deny). */
@@ -498,12 +534,22 @@ function readUserPermissions() {
   try { return JSON.parse(fs.readFileSync(USER_SETTINGS, 'utf8')).permissions ?? {}; } catch { return {}; }
 }
 
-/** Shift+Tab at the prompt: flip between Auto and Manual (UltraCode only through /mode). */
+/** Shift+Tab at the prompt: Auto → Manual → Plan → Auto (UltraCode only through /mode). The status line shows it. */
 function cycleMode() {
-  const mode = session.permissions.mode === 'auto' ? 'manual' : 'auto';
+  const mode = nextMode(session.permissions.mode);
+  if (mode === 'plan') planReturnMode = session.permissions.mode;
   setPermissionMode(session, mode);
-  out('\r\x1b[2K' + c.grey('  ⎿  Permission mode: ') + modeBadge(mode) + c.grey(` · ${MODE_INFO[mode]}`) + '\n');
-  rl.prompt(true);
+}
+
+/** The mode to go back to when plan mode is turned off with /plan off. */
+let planReturnMode = 'auto';
+
+/** Print the current plan, if there is one. */
+function showPlan() {
+  if (!session.plan) { line(c.grey('  ⎿  Already in plan mode. No plan written yet.')); return; }
+  line(c.grey('  ⎿  Current plan') + (session.plan.file ? c.grey(` · ${session.plan.file}`) : ''));
+  line();
+  for (const r of planRows(session.plan.text, cols() - 6)) line('     ' + r);
 }
 
 // ── Slash commands ──────────────────────────────────────────────────────────
@@ -516,10 +562,11 @@ const HELP = [
   ['/todos', 'show the current task list'],
   [c.bold('Model & look'), ''],
   ['/model [spec]', 'pick or set the model, e.g. /model groq:llama-3.3-70b-versatile'],
-  ['/models [prov] [q]', 'browse a provider\'s models, e.g. /models nvidia llama'],
+  ['/models [prov] [all] [q]', 'browse a provider\'s pinned models; all: every model, e.g. /models nvidia all llama'],
   ['/providers', 'providers and whether their API key is set'],
   ['/theme [name]', 'change the colour theme'],
-  ['/mode [name]', 'permission mode: auto, manual or ultracode (Shift+Tab: auto ↔ manual)'],
+  ['/plan [task|off]', 'plan mode: explore read-only and agree a plan before anything changes'],
+  ['/mode [name]', 'permission mode: auto, manual, plan or ultracode'],
   ['/think', 'toggle showing the model\'s reasoning'],
   [c.bold('Project'), ''],
   ['/init', `analyze the project and write ${MEMORY_FILE}`],
@@ -535,6 +582,7 @@ const HELP = [
   ['', ''],
   [c.bold('Shortcuts'), ''],
   ['@path[#L1-20]', 'attach a file (or lines of it) to your message'],
+  ['Shift+Tab', 'cycle modes: auto → manual → plan'],
   ['Esc / Ctrl+C', 'interrupt the current response'],
   ['\\ at line end', 'continue typing on a new line'],
   ['↑ / ↓', 'previous inputs'],
@@ -575,7 +623,7 @@ async function command(input) {
       resetHistory(session);
       resetPermissions(session);
       console.clear();
-      welcome(session);
+      showHeader();
       line(c.grey('  ⎿  Conversation cleared'));
       return;
     case '/compact': {
@@ -616,6 +664,25 @@ async function command(input) {
     case '/mode':
       await pickMode(rest[0]);
       return;
+    case '/plan': {
+      const sub = argText.toLowerCase();
+      if (['off', 'exit', 'stop', 'done'].includes(sub)) {
+        if (session.permissions.mode !== 'plan') { line(c.grey('  ⎿  Plan mode is not on.')); return; }
+        setPermissionMode(session, planReturnMode === 'plan' ? 'auto' : planReturnMode);
+        line(c.grey('  ⎿  Plan mode off · ') + modeBadge(session.permissions.mode));
+        return;
+      }
+      if (sub === 'show' || sub === 'open') { showPlan(); return; }
+      if (session.permissions.mode !== 'plan') {
+        planReturnMode = session.permissions.mode;
+        setPermissionMode(session, 'plan');
+        line(c.grey('  ⎿  ') + 'Turned on plan mode' + c.grey(argText ? '' : ' · describe the task and I\'ll explore and come back with a plan'));
+        return argText || undefined;
+      }
+      if (argText) return argText;
+      showPlan();
+      return;
+    }
     case '/todos':
       if (!session.todos.length) line(c.grey('  ⎿  No tasks yet. The model creates a list for multi-step work.'));
       else for (const r of renderTodos(session.todos)) line('  ' + r);
@@ -716,7 +783,10 @@ const suggestions = attachSuggestions(rl, {
   getItems: suggestionItems,
   isActive: () => atPrompt && !busy && !asking,
   onShiftTab: cycleMode,
+  // Under the input: a closing rule, then the mode on the left and how full the context is on the right.
+  footer: () => [c.grey('─'.repeat(cols())), statusLine(session.permissions.mode, session.contextTokens ? contextLabel() : '')],
 });
+if (suggestions.capture) selectMenu = createSelect({ capture: suggestions.capture, onInterrupt: interrupt });
 
 async function readInput() {
   let text = '';
@@ -724,7 +794,11 @@ async function readInput() {
   for (;;) {
     atPrompt = !text; // suggestions only on the first line of a message
     let part;
-    try { part = await rl.question(prompt); } finally { atPrompt = false; suggestions.hide(); }
+    try {
+      const answer = rl.question(prompt);
+      suggestions.refresh(); // draw the frame and status line under the prompt
+      part = await answer;
+    } finally { atPrompt = false; suggestions.clear(); }
     if (part.endsWith('\\')) { text += part.slice(0, -1) + '\n'; prompt = c.grey('… '); continue; }
     return text + part;
   }
@@ -753,7 +827,7 @@ async function runPrompt(text) {
   controller = new AbortController();
   const r = createRenderer();
   try {
-    const stats = await runTurn(session, content, { ask, emit: r.emit, pause: r.pause, resume: r.resume }, controller.signal);
+    const stats = await runTurn(session, content, { ask, select: selectMenu ? select : undefined, emit: r.emit, pause: r.pause, resume: r.resume }, controller.signal);
     if (!stats.blocked) footer(stats);
   } catch (e) {
     r.stop();
@@ -771,7 +845,7 @@ async function main() {
   }
   await loadModelInfo();
   console.clear();
-  welcome(session);
+  showHeader();
   for (const w of [...warnings, ...await startSession(session)]) line(c.light('  ⚠ ' + w));
 
   if (flagContinue) {
@@ -792,17 +866,18 @@ async function main() {
   let pending = opts.positional.join(' ').trim() || null;
 
   for (;;) {
-    rule();
     let input;
-    if (pending) { input = pending; pending = null; line(c.grey('> ' + truncate(input, cols() - 4))); }
+    if (pending) { input = pending; pending = null; userEcho(input); }
     else {
+      rule();
       try { input = await readInput(); } catch { exit(); }
+      const t = input.trim();
+      // Replace the input frame with the message on a shaded bar, like a transcript.
+      if (!t) { out('\x1b[2A\r\x1b[J'); continue; }
+      if (!input.includes('\n') && input.length + 2 < cols()) { out('\x1b[2A\r\x1b[J'); userEcho(t); }
     }
     const trimmed = input.trim();
     if (!trimmed) continue;
-
-    // Re-draw the submitted line in grey, like a transcript.
-    if (!trimmed.includes('\n') && trimmed.length + 2 < cols()) out('\x1b[1A\r\x1b[2K' + c.grey('> ' + trimmed) + '\n');
     line();
 
     let prompt = input;

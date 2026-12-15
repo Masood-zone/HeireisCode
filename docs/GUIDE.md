@@ -7,24 +7,25 @@
 
 # HeireisChat CLI (`h-chat`)
 
-An AI coding agent for your terminal. Ask it something in plain language and it reads your project, edits and creates files, and runs commands, asking you before it changes anything. It uses NVIDIA NIM models (default: `qwen/qwen4-35b-a3b`, 1M-token context).
+An AI coding agent for your terminal. Ask it something in plain language and it reads your project, edits and creates files, and runs commands, asking you before it changes anything. It uses NVIDIA NIM models (default: `moonshotai/kimi-k3.1-pro`, 400K-token context; also `nvidia/nemotron-3.5-super-vl-120b-a12b` and `z-ai/glm-5.3-flash`).
 
 ```
-   \\\  █▌╭────╮▐█  ///
-    \\\ █▌══════▐█ ///
-        █▌╰────╯▐█
-        █▌      ▐█
+  ╭─✧─╮     HeireisChat CLI v2.0.0
+ █▌═══▐█    moonshotai/kimi-k3.1-pro · NVIDIA NIM · 400k context
+ █▌   ▐█    C:\Users\you\my-project
 
-╭────────────────────────────────────────────╮
-│ ✧ Welcome to HeireisChat CLI               │
-│   model:    qwen/qwen4-35b-a3b             │
-│   context:  1M tokens · up to 66k per reply│
-╰────────────────────────────────────────────╯
-> add a dark-mode toggle to index.html
+│ /help for commands · @file to attach · shift+tab to cycle modes · esc to interrupt
+
+❯ add a dark-mode toggle to index.html
+
 ⏺ Read(index.html)
   ⎿  Read 240 lines
 ⏺ Update(index.html)
   ⎿  Updated index.html: +18 -2 lines
+────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)        4k/400k context (1%)
 ```
 
 ## Install
@@ -81,10 +82,14 @@ h-chat
 | `/compact [focus]` | Summarize the conversation to free up context; optional text says what the summary should focus on |
 | `/think` | Show or hide the model's reasoning |
 | `/model <name>` | Switch model for this session |
+| `/plan [task]` | Turn on plan mode (and start planning a task); `/plan` again shows the plan, `/plan off` leaves |
 | `/status` | Model, context used, requests used this minute |
 | `/id` | Show this conversation's ID |
 | `Esc` or `Ctrl+C` | Interrupt the current answer; `Ctrl+C` twice at the prompt to quit |
 | `\` at end of line | Continue typing on a new line |
+| `Shift+Tab` | Cycle modes: Auto → Manual → Plan; the line under the input shows the current one |
+
+Menus (permission prompts, plan approval, `/mode`, `/model`, `/theme`, `/resume`) work with the arrow keys: **↑ ↓** to move, **Enter** to pick, a number to pick at once, **Esc** to cancel.
 
 ## What it can do
 
@@ -92,19 +97,33 @@ It reads, lists and searches files; creates, overwrites, appends to and edits fi
 
 ### Permission modes
 
-| | **Auto** (default) | **Manual** | **UltraCode** |
-|---|---|---|---|
-| Read, list, search files | runs | asks | runs, anywhere on disk |
-| Create or edit files in the project | runs | asks | runs, anywhere on disk |
-| Safe commands (`git status`, `npm test`, `ls`, `tsc`…) | runs | asks | runs |
-| Risky or unknown commands (`rm -rf`, `git push`, `npm publish`, `-g` installs, `curl … \| sh`, `sudo`…) | **asks** | asks | runs |
-| Web search and fetch | runs | asks | runs |
-| `.env` files | blocked | blocked | **allowed** |
+| | **Auto** (default) | **Manual** | **Plan** | **UltraCode** |
+|---|---|---|---|---|
+| Read, list, search files | runs | asks | runs | runs, anywhere on disk |
+| Create or edit files in the project | runs | asks | **refused** | runs, anywhere on disk |
+| Safe commands (`git status`, `npm test`, `ls`, `tsc`…) | runs | asks | read-only ones run (`git status/diff/log`, `ls`, `cat`, `grep`…); the rest are refused | runs |
+| Risky or unknown commands (`rm -rf`, `git push`, `npm publish`, `-g` installs, `curl … \| sh`, `sudo`…) | **asks** | asks | refused | runs |
+| Web search and fetch | runs | asks | runs | runs |
+| `.env` files | blocked | blocked | blocked | **allowed** |
 
-- Start in a mode: `h-chat --mode manual` (or `auto`, `ultracode`). `--dangerously-skip-permissions` is the same as `--mode ultracode`.
-- Change it in a session: `/mode` (picker) or `/mode manual`. **Shift+Tab** flips between Auto and Manual. UltraCode is only reachable with `/mode ultracode` or `--mode`, and `/mode` makes you type `yes` first.
-- `/mode` saves your choice as the default (`"permissions": { "mode": "auto" }` in `~/.heireischat/settings.json`). A team can set a default per project in `.heireischat/settings.json`.
-- The current mode is shown in the welcome box, after every answer and in `/status`.
+- Start in a mode: `h-chat --mode manual` (or `auto`, `plan`, `ultracode`). `--dangerously-skip-permissions` is the same as `--mode ultracode`.
+- Change it in a session: `/mode` (picker) or `/mode manual`. **Shift+Tab** cycles Auto → Manual → Plan. UltraCode is only reachable with `/mode ultracode` or `--mode`, and `/mode` makes you type `yes` first.
+- `/mode` saves your choice as the default (`"permissions": { "mode": "auto" }` in `~/.heireischat/settings.json`), except Plan, which is for one task at a time. A team can set a default per project in `.heireischat/settings.json`.
+- The current mode is shown on the status line under the input, after every answer and in `/status`.
+
+### Plan mode
+
+Use it for bigger changes, when you want to agree on the approach before any file is touched.
+
+1. `/plan add a login page` (or Shift+Tab to **⏸ plan mode on**, then describe the task).
+2. HeireisChat explores the project read-only and may ask you questions.
+3. It shows the plan in a box and asks **Would you like to proceed?**
+   - **Yes, and auto-accept edits** switches to Auto and it starts building.
+   - **Yes, and manually approve edits** switches to Manual.
+   - **No, keep planning** lets you say what to change; it revises the plan and asks again.
+4. Plans are saved to `~/.heireischat/plans/`. `/plan` (while in plan mode) or `/plan show` prints the current one; `/plan off` leaves plan mode.
+
+In print mode (`h-chat -p --mode plan "…"`) the plan is printed and nothing is changed. With the SDK, `permissionMode: 'plan'` works the same way; a `canUseTool` that allows `exit_plan_mode` approves the plan and the run continues in Auto.
 
 At each prompt you can choose **yes**, **yes for the rest of this session**, or **no, and tell it what to do instead**.
 
@@ -129,7 +148,7 @@ NVIDIA's free tier allows **40 requests per minute per key**. Every agent step (
 | Setting | How to set | Default |
 |---|---|---|
 | API key | `h-chat login` or `NVIDIA_API_KEY` | — |
-| Model | `h-chat config set model <name>` or `HEIREIS_MODEL` | `qwen/qwen4-35b-a3b` |
+| Model | `h-chat config set model <name>` or `HEIREIS_MODEL` | `moonshotai/kimi-k3.1-pro` |
 | Max tokens per reply | `h-chat config set maxTokens <n>` or `HEIREIS_MAX_TOKENS` | 65536 |
 | Thinking shown | `h-chat config set thinking on/off` | on |
 | Data folder | `HEIREIS_HOME` | `~/.heireischat` |
@@ -142,7 +161,7 @@ Any OpenAI-compatible provider works. Put its key in `.env` (in the project, nex
 
 | Provider | Key variable | Example model spec |
 |---|---|---|
-| NVIDIA NIM (default) | `NVIDIA_API_KEY` | `nvidia:qwen/qwen4-35b-a3b` |
+| NVIDIA NIM (default) | `NVIDIA_API_KEY` | `nvidia:moonshotai/kimi-k3.1-pro` |
 | Extra NVIDIA keys | `NVIDIA_API_KEY_<NAME>` → provider `nvidia-<name>` | `nvidia-work:deepseek-ai/…` |
 | OpenAI / Anthropic | `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | `anthropic:claude-sonnet-5-5` |
 | OpenRouter / Groq / Together | `OPENROUTER_API_KEY` / `GROQ_API_KEY` / `TOGETHER_API_KEY` | `groq:<model>` |
@@ -174,7 +193,7 @@ In print mode nobody can answer permission prompts, so whatever the mode would a
 | Project memory | `/init` writes `HEIREIS.md`; `/memory add <note>`. Also reads `~/.heireischat/HEIREIS.md` and `HEIREIS.local.md`, and falls back to `AGENTS.md` / `CLAUDE.md` |
 | Custom commands | Markdown files in `.heireischat/commands/` or `~/.heireischat/commands/`; `/name args`, with `$ARGUMENTS` and `$1…$9` in the file |
 | Skills | Folders with a `SKILL.md` (see below); `/skills`, `/skills new <name>`, `/skills add <list>`, `/<skill> <task>` |
-| Permission mode | `/mode`, Shift+Tab, `--mode`, or `"permissions": { "mode": … }` in settings |
+| Permission mode | `/mode`, Shift+Tab, `/plan`, `--mode`, or `"permissions": { "mode": … }` in settings |
 | Hooks | `hooks` in settings (see below); `/hooks` lists them |
 | File mentions | `@src/app.js` or `@src/app.js#L10-40` attaches a file to your message |
 | Settings | `~/.heireischat/settings.json`, `.heireischat/settings.json`, `.heireischat/settings.local.json` (later wins); `/config` shows them |
@@ -242,7 +261,7 @@ import { query } from '@heireistech/heireischat-cli';
 for await (const event of query({
   prompt: 'Find unused exports in src/',
   cwd: '/path/to/project',
-  model: 'nvidia:qwen/qwen4-35b-a3b',
+  model: 'nvidia:moonshotai/kimi-k3.1-pro',
   permissionMode: 'auto',                                      // 'auto' | 'manual' | 'ultracode'
   allowedTools: ['read_file', 'search'],
   canUseTool: async (name, input) => name !== 'run_command',   // optional approval callback

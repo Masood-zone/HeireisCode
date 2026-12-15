@@ -2,21 +2,22 @@
 
 const ttyColor = process.stdout.isTTY && !process.env.NO_COLOR;
 
-const rgb = (hex) => {
+const rgb = (hex, layer = 38) => {
   const n = parseInt(hex.slice(1), 16);
-  return `\x1b[38;2;${(n >> 16) & 255};${(n >> 8) & 255};${n & 255}m`;
+  return `\x1b[${layer};2;${(n >> 16) & 255};${(n >> 8) & 255};${n & 255}m`;
 };
 
 // ── Themes ──────────────────────────────────────────────────────────────────
-// Each theme sets five colours. `mono` (null) turns colour off but keeps bold/italic.
+// Each theme sets seven colours: five for text, `plan` for plan mode and `bar`, the background
+// of your echoed messages. `mono` (null) turns colour off but keeps bold/italic.
 export const THEMES = {
   // dark/light use the HeireisChat brand colours: halo gold, ivory and deep navy.
-  dark: { accent: '#E8C468', light: '#F5F1E6', grey: '#8A93A8', green: '#7FB069', red: '#D16969' },
-  light: { accent: '#8A6C22', light: '#14213D', grey: '#5B6478', green: '#3E7A2A', red: '#B03030' },
-  ocean: { accent: '#4FA3D9', light: '#8CC8EE', grey: '#7D8A96', green: '#5FBF9F', red: '#E06C75' },
-  forest: { accent: '#6FAF5B', light: '#A8D69A', grey: '#87907F', green: '#4FC08D', red: '#D16969' },
-  purple: { accent: '#BD93F9', light: '#FF79C6', grey: '#7A80A8', green: '#50FA7B', red: '#FF5555' },
-  'high-contrast': { accent: '#FFB000', light: '#FFFFFF', grey: '#C8C8C8', green: '#00FF66', red: '#FF4040' },
+  dark: { accent: '#E8C468', light: '#F5F1E6', grey: '#8A93A8', green: '#7FB069', red: '#D16969', plan: '#5FB3B3', bar: '#2A2F3A' },
+  light: { accent: '#8A6C22', light: '#14213D', grey: '#5B6478', green: '#3E7A2A', red: '#B03030', plan: '#1F6F6F', bar: '#E4E0D4' },
+  ocean: { accent: '#4FA3D9', light: '#8CC8EE', grey: '#7D8A96', green: '#5FBF9F', red: '#E06C75', plan: '#56C2C2', bar: '#1E2A36' },
+  forest: { accent: '#6FAF5B', light: '#A8D69A', grey: '#87907F', green: '#4FC08D', red: '#D16969', plan: '#5FB3B3', bar: '#232B22' },
+  purple: { accent: '#BD93F9', light: '#FF79C6', grey: '#7A80A8', green: '#50FA7B', red: '#FF5555', plan: '#8BE9FD', bar: '#2B2640' },
+  'high-contrast': { accent: '#FFB000', light: '#FFFFFF', grey: '#C8C8C8', green: '#00FF66', red: '#FF4040', plan: '#00E5FF', bar: '#303030' },
   mono: null,
 };
 let palette = THEMES.dark;
@@ -32,6 +33,7 @@ export const c = {
   grey: paint('grey'),
   green: paint('green'),
   red: paint('red'),
+  plan: paint('plan'),
   bold: style('\x1b[1m', '\x1b[22m'),
   italic: style('\x1b[3m', '\x1b[23m'),
 };
@@ -58,6 +60,8 @@ export function setTheme(name) {
 }
 
 export const stripAnsi = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
+/** Visible width (ANSI codes removed). */
+export const width = (s) => [...stripAnsi(String(s))].length;
 export const cols = () => Math.max(40, Math.min(process.stdout.columns || 100, 120));
 export const out = (s = '') => process.stdout.write(s);
 export const line = (s = '') => process.stdout.write(s + '\n');
@@ -82,52 +86,108 @@ export function box(rows, color = c.accent, width = Math.min(cols() - 2, 76)) {
 /** The brand glyph used inline (welcome, goodbye, thinking). */
 export const MARK = '✧';
 
-/** The halo H: two uprights with a halo threaded through them, and wings. */
-const BANNER = [
-  ['   \\\\\\  ', '█▌', '╭────╮', '▐█', '  ///'],
-  ['    \\\\\\ ', '█▌', '══════', '▐█', ' ///'],
-  ['        ', '█▌', '╰────╯', '▐█', ''],
-  ['        ', '█▌', '      ', '▐█', ''],
+/** The compact halo H mascot: a halo over two uprights joined by a bar. */
+const MASCOT = [
+  [' ╭─', '✧', '─╮ '],
+  ['█▌═══▐█'],
+  ['█▌   ▐█'],
 ];
 
-/** Print the logo banner, only on a colour-capable terminal wide enough for it. */
-export function banner() {
-  if (!process.stdout.isTTY || cols() < 60) return;
-  for (const [wingL, l, halo, r, wingR] of BANNER) {
-    line(c.accent(wingL) + c.light(l) + c.accent(halo) + c.light(r) + c.accent(wingR));
-  }
-}
-
-/** "Auto" / "Manual" / "UltraCode", coloured. */
+/** "Auto" / "Manual" / "Plan" / "UltraCode", coloured. */
 export function modeBadge(mode) {
-  return mode === 'ultracode' ? c.red(c.bold('UltraCode')) : mode === 'manual' ? c.accent('Manual') : c.green('Auto');
+  return mode === 'ultracode' ? c.red(c.bold('UltraCode')) : mode === 'manual' ? c.accent('Manual') : mode === 'plan' ? c.plan('Plan') : c.green('Auto');
 }
 
-export function welcome({ model, provider, cwd, thinking, contextWindow, maxTokens, permissions }) {
-  const inner = Math.min(cols() - 2, 76) - 4;
+/**
+ * The header: the mascot on the left, name and version, model and folder on the right.
+ * info: { version, model, provider, cwd, contextWindow, thinking }
+ */
+export function welcome({ version, modelSpec, model, provider, cwd, contextWindow, thinking }) {
   const k = (n) => (n >= 1_000_000 ? `${+(n / 1_048_576).toFixed(2)}M` : `${Math.round(n / 1000)}k`);
+  const room = cols() - 14;
+  const right = [
+    c.bold('HeireisChat CLI') + (version ? c.grey(` v${version}`) : ''),
+    c.grey(truncate(`${modelSpec || model} · ${provider?.name ?? provider?.id ?? '?'}${contextWindow ? ` · ${k(contextWindow)} context` : ''}${thinking ? '' : ' · thinking off'}`, room)),
+    c.grey(truncate(cwd, room)),
+  ];
   line();
-  banner();
+  MASCOT.forEach((parts, i) => {
+    const art = parts.length === 3 ? c.accent(parts[0]) + c.light(parts[1]) + c.accent(parts[2]) : c.light(parts[0].slice(0, 2)) + c.accent(parts[0].slice(2, 5)) + c.light(parts[0].slice(5));
+    line(' ' + art + '    ' + right[i]);
+  });
   line();
-  box([
-    `${c.accent(MARK)} Welcome to ${c.bold('HeireisChat CLI')}`,
-    '',
-    c.grey(`  provider: `) + truncate(provider?.name ?? provider?.id ?? '?', inner - 12),
-    c.grey(`  model:    `) + truncate(model, inner - 12),
-    c.grey(`  context:  `) + (contextWindow ? `${k(contextWindow)} tokens` : c.grey('unknown')) + c.grey(` · up to ${k(maxTokens)} per reply`),
-    c.grey(`  cwd:      `) + truncate(cwd, inner - 12),
-    c.grey(`  thinking: `) + (thinking ? c.green('on') : c.grey('off')) + c.grey(` · theme: ${themeName}`),
-    c.grey(`  mode:     `) + modeBadge(permissions?.mode) + c.grey(' · Shift+Tab or /mode to change'),
-    '',
-    c.grey(`  /help for commands · Ctrl+C or Esc to interrupt`),
-  ]);
-  line();
-  line(c.grey('  Tip: ask me to read, edit or create files, search the project, or run commands.'));
-  line();
+}
+
+/** A grey side-bar note under the header, e.g. "│ /help for commands · …". */
+export function headerNote(text) {
+  line(c.grey('│ ') + c.grey(text));
 }
 
 export function rule() {
   line(c.grey('─'.repeat(cols())));
+}
+
+/** Your message as it appears in the transcript: on a shaded bar across the screen. */
+export function userEcho(text) {
+  const w = cols();
+  const rows = String(text).split('\n');
+  const bar = ttyColor && palette ? rgb(palette.bar, 48) : '';
+  const fg = ttyColor && palette ? rgb(palette.light) : '';
+  const dim = ttyColor && palette ? rgb(palette.grey) : '';
+  const reset = ttyColor ? '\x1b[0m' : '';
+  rows.forEach((r, i) => {
+    const head = i === 0 ? '❯ ' : '  ';
+    const body = truncate(r, w - 3);
+    const pad = ' '.repeat(Math.max(0, w - 2 - [...body].length));
+    line(bar + dim + head + fg + body + pad + reset);
+  });
+}
+
+/** The status line under the input: mode on the left, extra info (context) on the right. */
+export function statusLine(mode, rightText = '') {
+  const cyc = c.grey(' (shift+tab to cycle)');
+  const left = mode === 'plan' ? c.plan('⏸ plan mode on') + cyc
+    : mode === 'manual' ? c.accent('◉ manual approval on') + cyc
+    : mode === 'ultracode' ? c.red(c.bold('⏵⏵⏵ UltraCode on')) + c.grey(' · nothing asks · /mode to change')
+    : c.green('⏵⏵ auto mode on') + cyc;
+  const gap = cols() - 2 - width(left) - width(rightText);
+  return '  ' + left + (rightText && gap > 1 ? ' '.repeat(gap) + c.grey(rightText) : '');
+}
+
+// ── Plan rendering (inside the approval box) ────────────────────────────────
+function wrapText(text, w) {
+  const out = [];
+  for (const raw of text.split('\n')) {
+    const indent = /^\s*/.exec(raw)[0];
+    const words = raw.trim().split(/\s+/);
+    if (!raw.trim()) { out.push(''); continue; }
+    let cur = indent;
+    for (const word of words) {
+      if (cur.trim() && [...(cur + ' ' + word)].length > w) { out.push(cur); cur = indent + '  ' + word; }
+      else cur = cur.trim() ? cur + ' ' + word : cur + word;
+    }
+    out.push(cur);
+  }
+  return out.map((l) => truncate(l, w));
+}
+
+/** Style one line of Markdown: headings, bullets, **bold** and `code`. */
+function styleMd(l) {
+  const h = /^(#{1,6})\s+(.*)$/.exec(l);
+  if (h) return c.bold(h[1].length <= 2 ? c.accent(h[2]) : c.light(h[2]));
+  let s = l.replace(/^(\s*)[-*]\s+/, '$1• ').replace(/^(\s*)(\d+)\.\s+/, '$1$2. ');
+  let bold = false, code = false, o = '';
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '*' && s[i + 1] === '*') { bold = !bold; i++; o += bold ? (ttyColor ? '\x1b[1m' : '') : (ttyColor ? '\x1b[22m' : ''); continue; }
+    if (s[i] === '`') { code = !code; o += code ? (ttyColor && palette ? rgb(palette.accent) : '') : (ttyColor ? '\x1b[39m' : ''); continue; }
+    o += s[i];
+  }
+  return o + (ttyColor ? '\x1b[0m' : '');
+}
+
+/** A Markdown plan as box rows that fit `w` columns. */
+export function planRows(text, w) {
+  return wrapText(String(text).replace(/\r/g, '').trim(), w).map(styleMd);
 }
 
 // ── Spinner ─────────────────────────────────────────────────────────────────

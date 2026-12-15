@@ -191,6 +191,137 @@ test('normalizeMode accepts aliases', async () => {
   assert.equal(normalizeMode('nope'), null);
 });
 
+// ── Plan mode ───────────────────────────────────────────────────────────────
+test('Plan: reads run without asking, writes and changing commands are refused', async () => {
+  const c = watching('plan');
+  const r = await quiet(() => runTool('read_file', { path: 'auto.txt' }, c));
+  assert.ok(!r.isError, r.result);
+  for (const [tool, args] of [['write_file', { path: 'plan.txt', content: 'x' }], ['edit_file', { path: 'auto.txt', old_text: 'x', new_text: 'y' }],
+    ['move_file', { from: 'auto.txt', to: 'moved.txt' }], ['run_command', { command: 'npm install' }], ['run_command', { command: 'git status > out.txt' }]]) {
+    const w = await quiet(() => runTool(tool, args, c));
+    assert.equal(w.isError, true, tool);
+    assert.match(w.result, /Plan mode is on/, tool);
+  }
+  assert.ok(!fs.existsSync(path.join(project, 'plan.txt')));
+  assert.ok(fs.existsSync(path.join(project, 'auto.txt')));
+  const g = await quiet(() => runTool('run_command', { command: 'git --version' }, c));
+  assert.match(g.result, /Plan mode is on/); // not on the read-only list
+  const ok = await quiet(() => runTool('run_command', { command: 'echo planning' }, c));
+  assert.ok(!ok.isError, ok.result);
+  assert.equal(c.asked, 0);
+});
+
+test('isReadOnlyCommand only lets through commands that cannot change anything', async () => {
+  const { isReadOnlyCommand } = await import('../src/permissions.js');
+  for (const cmd of ['git status', 'git diff HEAD~1 2>&1', 'git log --oneline -5 | head -3', 'ls -la', 'Get-ChildItem -Recurse src | Select-String foo', 'rg TODO src', 'cat a.txt 2>/dev/null']) {
+    assert.equal(isReadOnlyCommand(cmd), true, cmd);
+  }
+  for (const cmd of ['npm install', 'mkdir x', 'node build.js', 'git checkout main', 'git commit -m x', 'echo x > a.txt', 'ls 2>err.txt',
+    'Get-Content a | Set-Content b', 'sed -i s/a/b/ f', 'rm -rf dist', 'find . -delete', 'git branch new', '']) {
+    assert.equal(isReadOnlyCommand(cmd), false, cmd);
+  }
+});
+
+test('Shift+Tab cycles auto → manual → plan; plan has aliases', async () => {
+  const { nextMode, normalizeMode } = await import('../src/permissions.js');
+  assert.deepEqual(['auto', 'manual', 'plan', 'ultracode'].map(nextMode), ['manual', 'plan', 'auto', 'auto']);
+  assert.equal(normalizeMode('Plan'), 'plan');
+  assert.equal(normalizeMode('plan-mode'), 'plan');
+});
+
+test('exit_plan_mode is only offered in plan mode', async () => {
+  const { enabledToolSchemas } = await import('../src/tools.js');
+  const names = (mode) => enabledToolSchemas({ mode, deny: new Set() }).map((t) => t.function.name);
+  assert.ok(names('plan').includes('exit_plan_mode'));
+  assert.ok(!names('auto').includes('exit_plan_mode'));
+  assert.ok(!names('ultracode').includes('exit_plan_mode'));
+  assert.ok(!enabledToolSchemas({ mode: 'plan', deny: new Set(['exit_plan_mode']) }).some((t) => t.function.name === 'exit_plan_mode'));
+});
+
+test('exit_plan_mode: approve switches mode, "keep planning" sends feedback, saves the plan', async () => {
+  const plan = '# Add a dark mode\n\n- Edit `index.html`\n- Verify in the browser';
+  const session = {};
+  const yes = { ...ctx(['2'], 'plan'), session };
+  const r = await quiet(() => runTool('exit_plan_mode', { plan }, yes));
+  assert.equal(r.switchMode, 'manual');
+  assert.match(r.result, /approved your plan/);
+  assert.equal(session.plan.text, plan);
+  assert.ok(session.plan.file && fs.readFileSync(session.plan.file, 'utf8').includes('# Add a dark mode'));
+  assert.match(path.basename(session.plan.file), /add-a-dark-mode\.md$/);
+
+  const no = ctx(['3', 'use CSS variables'], 'plan');
+  const f = await quiet(() => runTool('exit_plan_mode', { plan }, no));
+  assert.equal(f.switchMode, undefined);
+  assert.match(f.result, /use CSS variables/);
+  assert.ok(!f.stopTurn);
+
+  const stop = ctx(['3', ''], 'plan');
+  const s2 = await quiet(() => runTool('exit_plan_mode', { plan }, stop));
+  assert.equal(s2.stopTurn, true);
+
+  const menu = { ...ctx([], 'plan'), select: async () => 0 };
+  assert.equal((await quiet(() => runTool('exit_plan_mode', { plan }, menu))).switchMode, 'auto');
+
+  const notPlan = await runTool('exit_plan_mode', { plan }, ctx([], 'auto'));
+  assert.equal(notPlan.isError, true);
+});
+
+test('exit_plan_mode non-interactive: returns the plan and stops the turn', async () => {
+  const r = await runTool('exit_plan_mode', { plan: '# P\n- step' }, { cwd: project, permissions: { mode: 'plan', allow: new Set(), deny: new Set() } });
+  assert.equal(r.stopTurn, true);
+  assert.equal(r.finalText, '# P\n- step');
+});
+
+test('permission prompt uses the arrow-key menu when there is one', async () => {
+  const picks = [2];
+  const c = { ...ctx([''], 'manual'), select: async () => picks.shift() };
+  const r = await quiet(() => runTool('read_file', { path: 'auto.txt' }, c));
+  assert.equal(r.denied, true);
+  const c2 = { ...ctx([], 'manual'), select: async () => 1 };
+  assert.ok(!(await quiet(() => runTool('read_file', { path: 'auto.txt' }, c2))).isError);
+  assert.ok(!(await quiet(() => runTool('list_dir', { path: '.' }, { ...c2, select: async () => { throw new Error('should not ask again'); } }))).isError);
+});
+
+test('agent: approving a plan switches the mode mid-turn and the model can then edit', async () => {
+  const { runTurn } = await import('../src/agent.js');
+  const http = await import('node:http');
+  const seen = [];
+  const sse = (res, delta) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.end(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
+  };
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => {
+      const p = JSON.parse(body);
+      seen.push(p.tools.map((t) => t.function.name));
+      const call = (id, name, args) => sse(res, { tool_calls: [{ index: 0, id, function: { name, arguments: JSON.stringify(args) } }] });
+      if (seen.length === 1) return call('p1', 'exit_plan_mode', { plan: '# Write hello\n- create hello.txt' });
+      if (seen.length === 2) return call('w1', 'write_file', { path: 'hello.txt', content: 'hi' });
+      sse(res, { content: 'done' });
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const provider = { id: 'test', name: 'Test', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k' };
+  const session = {
+    cwd: project, provider, providers: { test: provider }, settings: {}, model: 'm', maxTokens: 1000,
+    contextWindow: 100_000, todos: [], readRoots: [],
+    permissions: { mode: 'plan', allow: new Set(), deny: new Set(), always: new Set() },
+    messages: [{ role: 'system', content: 'sys' }],
+  };
+  const events = [];
+  try {
+    const stats = await quiet(() => runTurn(session, 'say hello', { emit: (e) => events.push(e), ask: async () => '', select: async () => 0 }));
+    assert.equal(stats.result, 'done');
+    assert.equal(session.permissions.mode, 'auto');
+    assert.ok(seen[0].includes('exit_plan_mode'));
+    assert.ok(!seen[1].includes('exit_plan_mode'));
+    assert.equal(fs.readFileSync(path.join(project, 'hello.txt'), 'utf8'), 'hi');
+    assert.ok(events.some((e) => e.type === 'mode' && e.mode === 'auto'));
+  } finally { server.close(); }
+});
+
 // ── Skill installer ─────────────────────────────────────────────────────────
 test('parseSkillSpec reads a pasted npx line or a bare list', async () => {
   const { parseSkillSpec } = await import('../src/skillinstall.js');

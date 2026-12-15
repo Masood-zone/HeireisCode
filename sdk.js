@@ -24,7 +24,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
  * Run one prompt. Options:
  *   prompt (required), cwd, model ("provider:model"), thinking, maxTurns, appendSystemPrompt,
  *   resume (session ID) or continue (true = latest session in cwd),
- *   permissionMode ('auto' | 'manual' | 'ultracode'), allowedTools [], disallowedTools [],
+ *   permissionMode ('auto' | 'manual' | 'plan' | 'ultracode'), allowedTools [], disallowedTools [],
  *   dangerouslySkipPermissions (same as permissionMode 'ultracode'),
  *   canUseTool(name, input) → true | { behavior: 'allow' } | { behavior: 'deny', message },
  *   settings (merged over the settings files), skills: { paths: [], disabled: [], readClaudeDirs },

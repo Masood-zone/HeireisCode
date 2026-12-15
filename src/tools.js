@@ -3,9 +3,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import axios from 'axios';
-import { c, box, diffLines, truncate, line, cols } from './ui.js';
+import { c, box, diffLines, truncate, line, cols, planRows } from './ui.js';
 import { renderSkill } from './skills.js';
-import { decide, READ_TOOLS } from './permissions.js';
+import { decide, READ_TOOLS, planModeBlock } from './permissions.js';
+import { HOME } from './config.js';
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.pnpm-store', 'dist', 'build', '.next']);
 const MAX_OUTPUT = 20_000;
@@ -76,7 +77,15 @@ export const toolSchemas = [
   fn('use_skill', 'Load a skill (an expert playbook) by name. Its instructions are returned; follow them. Call this before starting a task that matches a listed skill.', {
     name: { type: 'string', description: 'Skill name from the Skills list.' },
   }, ['name']),
+  fn('exit_plan_mode', 'Plan mode only. Present your finished implementation plan to the user for approval. ' +
+    'Call it once you have explored enough to know exactly what to change. If they approve, the mode switches and you implement the plan; ' +
+    'if they ask for changes, revise the plan and call it again. Do not ask for approval in plain text instead.', {
+    plan: { type: 'string', description: 'The plan in Markdown: a short title (# heading), the goal, the files to change and how, the steps in order, and how you will verify the result. Concise.' },
+  }, ['plan']),
 ];
+
+/** Tools only offered in one permission mode. */
+const MODE_ONLY = { exit_plan_mode: 'plan' };
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 class ToolError extends Error {}
@@ -237,6 +246,19 @@ async function permit(ctx, kind, title, previewRows, question) {
   if (!ctx.ask) return { ok: false, nonInteractive: true, mode };
   ctx.pauseSpinner?.();
   line();
+  if (ctx.select) {
+    box([c.bold(c.accent(title)), ...previewRows]);
+    const pick = await ctx.select({
+      question,
+      options: ['Yes', `Yes, and don't ask again for ${kind} this session`, 'No, and tell HeireisChat what to do differently'],
+      escHint: 2,
+    });
+    if (pick === 0) { line(); return { ok: true }; }
+    if (pick === 1) { always.add(kind); line(); return { ok: true }; }
+    const feedback = pick === 2 ? (await ctx.ask(c.grey('  what should it do instead? (Enter to just stop) ❯ '))).trim() : '';
+    line();
+    return { ok: false, feedback };
+  }
   box([c.bold(c.accent(title)), ...previewRows, '', question,
     `${c.accent('❯')} ${c.bold('1.')} Yes`,
     `  ${c.bold('2.')} Yes, and don't ask again for ${kind} this session`,
@@ -474,7 +496,79 @@ const impl = {
     if (!skill) throw new ToolError(`No skill named "${name}". Available: ${[...(skills?.keys() ?? [])].join(', ') || 'none'}.`);
     return { summary: `Loaded skill ${skill.name} (${skill.scope})`, result: renderSkill(skill) };
   },
+
+  async exit_plan_mode({ plan }, ctx) {
+    const text = String(plan ?? '').trim();
+    if (!text) throw new ToolError('Give the plan as Markdown in the "plan" argument.');
+    if (ctx.permissions?.mode !== 'plan') throw new ToolError('Plan mode is not on, so there is nothing to approve. Carry on with the task.');
+    const file = await savePlan(text);
+    if (ctx.session) ctx.session.plan = { text, file };
+    const where = file ? ` · saved to ${file}` : '';
+
+    if (!ctx.select && !ctx.ask) {
+      // SDK / print mode: let canUseTool approve it, otherwise hand the plan back and stop.
+      const r = ctx.permissions?.canUseTool ? await ctx.permissions.canUseTool('exit_plan_mode', { plan: text }) : null;
+      if (r === true || r?.behavior === 'allow') return approved('auto', where);
+      return {
+        summary: `Plan ready${where}`, finalText: text, stopTurn: true,
+        result: 'The plan was saved and handed to the user. HeireisChat is running non-interactively, so stop here and do not implement it.',
+      };
+    }
+
+    ctx.pauseSpinner?.();
+    const width = Math.min(cols() - 2, 100);
+    line();
+    box([c.bold(c.plan('Ready to code?')) + c.grey(where ? `  ${truncate(where.slice(3), width - 22)}` : ''), '', ...planRows(text, width - 4)], c.plan, width);
+    const options = ['Yes, and auto-accept edits', 'Yes, and manually approve edits', 'No, keep planning'];
+    let pick;
+    if (ctx.select) pick = await ctx.select({ question: c.bold('Would you like to proceed?'), options, escHint: 2 });
+    else {
+      line(c.bold('  Would you like to proceed?'));
+      options.forEach((o, i) => line(`  ${c.bold(`${i + 1}.`)} ${o}`));
+      for (;;) {
+        const a = (await ctx.ask(c.accent('  choose 1/2/3 ❯ '))).trim().toLowerCase();
+        if (a === '1' || a === '' || a === 'y' || a === 'yes') { pick = 0; break; }
+        if (a === '2') { pick = 1; break; }
+        if (a === '3' || a === 'n' || a === 'no') { pick = 2; break; }
+      }
+    }
+    if (pick === 0 || pick === 1) { line(); return approved(pick === 0 ? 'auto' : 'manual', where); }
+    const feedback = pick === 2 ? (await ctx.ask(c.grey('  what should change in the plan? (Enter to just stop) ❯ '))).trim() : '';
+    line();
+    if (feedback) {
+      return {
+        summary: `Keep planning: ${truncate(feedback, 80)}`,
+        result: `The user did not approve the plan yet and wants these changes: "${feedback}". Stay in plan mode, revise the plan, and call exit_plan_mode again.`,
+      };
+    }
+    return {
+      summary: 'Plan not approved · still in plan mode', stopTurn: true,
+      result: 'The user did not approve the plan. Stay in plan mode and wait for their next message.',
+    };
+  },
 };
+
+function approved(mode, where = '') {
+  const how = mode === 'auto' ? 'Auto, so edits and safe commands run without asking' : 'Manual, so the user approves each action';
+  return {
+    summary: `Plan approved · ${mode === 'auto' ? 'auto-accepting edits' : 'approving edits manually'}${where}`,
+    result: `The user approved your plan. The permission mode is now ${how}. Implement the plan now: track its steps with todo_write and work through them in order.`,
+    switchMode: mode,
+  };
+}
+
+/** Save a plan as Markdown under ~/.heireischat/plans. Returns the file path, or null. */
+async function savePlan(text) {
+  const title = (/^#+\s+(.+)$/m.exec(text)?.[1] ?? text.split('\n')[0]).toLowerCase();
+  const slug = title.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'plan';
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  const file = path.join(HOME, 'plans', `${stamp}-${slug}.md`);
+  try {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, text + '\n');
+    return file;
+  } catch { return null; }
+}
 
 /** Checklist lines for a todo list, coloured. */
 export function renderTodos(todos) {
@@ -579,6 +673,7 @@ function runShell(command, cwd, signal) {
 export const LABELS = {
   read_file: 'Read', list_dir: 'List', search: 'Search', write_file: 'Write', append_file: 'Append', edit_file: 'Update',
   move_file: 'Move', run_command: 'Bash', web_fetch: 'Fetch', web_search: 'WebSearch', todo_write: 'Todos', use_skill: 'Skill',
+  exit_plan_mode: 'Plan',
 };
 export function describeCall(name, args) {
   const label = LABELS[name] || name;
@@ -588,6 +683,7 @@ export function describeCall(name, args) {
     : name === 'web_search' ? `"${truncate(String(args.query ?? ''), 60)}"`
     : name === 'todo_write' ? `${Array.isArray(args.todos) ? args.todos.length : 0} items`
     : name === 'use_skill' ? String(args.name ?? '')
+    : name === 'exit_plan_mode' ? truncate((/^#+\s+(.+)$/m.exec(String(args.plan ?? ''))?.[1] ?? '').trim(), 60)
     : name === 'move_file' ? `${args.from ?? ''} → ${args.to ?? ''}`
     : args.path ?? (name === 'list_dir' ? '.' : '');
   return { label, arg };
@@ -602,6 +698,10 @@ export async function runTool(name, args, ctx) {
     const msg = `The ${name} tool is disabled by the user's settings. Do not use it.`;
     return { summary: 'Disabled by settings', result: msg, isError: true };
   }
+  if (ctx.permissions?.mode === 'plan') {
+    const why = planModeBlock(name, args);
+    if (why) return { summary: 'Blocked: plan mode is read-only', result: why, isError: true };
+  }
   try {
     return await f(args, { ...ctx, tool: name, args });
   } catch (e) {
@@ -613,8 +713,12 @@ export async function runTool(name, args, ctx) {
 /** Tool schemas minus the ones the settings disable. */
 export function enabledToolSchemas(permissions) {
   const deny = permissions?.deny;
-  if (!deny?.size) return toolSchemas;
-  return toolSchemas.filter((t) => !deny.has(t.function.name) && !deny.has(LABELS[t.function.name]));
+  const mode = permissions?.mode;
+  return toolSchemas.filter((t) => {
+    const name = t.function.name;
+    if (MODE_ONLY[name] && MODE_ONLY[name] !== mode) return false;
+    return !deny?.size || (!deny.has(name) && !deny.has(LABELS[name]));
+  });
 }
 
 /** Forget "don't ask again" answers (e.g. after /clear). */

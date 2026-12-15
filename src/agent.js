@@ -14,6 +14,7 @@
 //   { type: 'retry', seconds, reason }
 //   { type: 'notice', level: 'info'|'warn'|'error', text }
 //   { type: 'compacted', before, after }          older history was replaced by a summary
+//   { type: 'mode', mode }                        the permission mode changed (a plan was approved)
 import { streamChat, isAbort } from './api.js';
 import { enabledToolSchemas, runTool, describeCall, LABELS } from './tools.js';
 import { keysFor } from './providers.js';
@@ -27,6 +28,9 @@ export const DEFAULT_MAX_STEPS = Infinity;
 const MODE_LINE = {
   auto: 'Permission mode: Auto. Reads, edits inside the project, web access and safe commands run without asking; risky commands (deleting, pushing, installing globally, anything outside the project) ask the user first.',
   manual: 'Permission mode: Manual. The user approves every action, reads included, so batch your work and avoid needless tool calls.',
+  plan: 'Permission mode: Plan. You are only planning: explore with read-only tools (read_file, list_dir, search, web_search, web_fetch, read-only commands such as git status/diff/log) and do NOT create, edit or move files or run commands that change anything; those calls are refused. ' +
+    'Investigate until you know exactly what to change, ask the user if something important is unclear, then call exit_plan_mode with a concise Markdown plan: a # title, the goal, the files to change and how, the ordered steps, and how you will verify the result. ' +
+    'Never ask "shall I proceed?" in plain text: exit_plan_mode is how the user approves. When they approve, the mode switches and you implement the plan.',
   ultracode: 'Permission mode: UltraCode. Nothing asks for approval and paths outside the project and .env files are allowed. You are fully responsible: double-check destructive actions (deleting, force-pushing, dropping data) before running them, and never expose secrets you read.',
 };
 
@@ -86,6 +90,7 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
     cwd: session.cwd,
     signal,
     ask: io.ask,
+    select: io.select,
     session,
     permissions: session.permissions,
     readRoots: session.readRoots ?? [],
@@ -93,7 +98,6 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
     resumeSpinner: (label) => io.resume?.(label),
   };
   const maxSteps = Number(session.maxTurns) > 0 ? Number(session.maxTurns) : DEFAULT_MAX_STEPS;
-  const tools = enabledToolSchemas(session.permissions);
   let compactFailed = false;
   const compact = async (why) => {
     emit({ type: 'notice', level: 'info', text: why });
@@ -117,6 +121,8 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
       if (!compactFailed && (await shouldCompact(session))) await compact('Context is nearly full, compacting the conversation…');
       emit({ type: 'request_start', step });
       stats.requests++;
+      // Recomputed every step: approving a plan changes the mode, and with it the tools on offer.
+      const tools = enabledToolSchemas(session.permissions);
       let reply;
       const request = () => streamChat({
           provider: session.provider,
@@ -215,6 +221,12 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
         }
         emit({ type: 'tool_result', id: call.id, name, summary: res.summary, isError: !!res.isError, content: String(res.result) });
         session.messages.push({ role: 'tool', tool_call_id: call.id, content: String(res.result) });
+        if (res.switchMode) {
+          if (session.setMode) session.setMode(res.switchMode);
+          else session.permissions.mode = res.switchMode;
+          emit({ type: 'mode', mode: res.switchMode });
+        }
+        if (res.finalText) stats.result = res.finalText;
         if (res.stopTurn) stop = true;
       }
       save();

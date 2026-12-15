@@ -50,6 +50,7 @@ export function createSession({ cwd = process.cwd(), settings = {}, model, think
     created: null,
   };
   session.persist = () => saveSession(session);
+  session.setMode = (mode) => setPermissionMode(session, mode);
   setModel(session, model || process.env.HEIREIS_MODEL || settings.model);
   reloadContext(session);
   resetHistory(session);
@@ -97,7 +98,7 @@ export function refreshSystemPrompt(session) {
 /** Change the permission mode (auto, manual, ultracode or an alias). Returns the mode set; throws if unknown. */
 export function setPermissionMode(session, mode) {
   const m = normalizeMode(mode);
-  if (!m) throw new Error(`Unknown permission mode "${mode}". Modes: auto, manual, ultracode.`);
+  if (!m) throw new Error(`Unknown permission mode "${mode}". Modes: auto, manual, plan, ultracode.`);
   session.permissions.mode = m;
   session.permissions.always?.clear();
   refreshSystemPrompt(session);
@@ -109,6 +110,7 @@ export function resetHistory(session) {
   session.messages = [{ role: 'system', content: buildSystemPrompt(session) }];
   session.contextTokens = 0;
   session.todos = [];
+  session.plan = null;
   session.lastIdeKey = null;
   session.id = newSessionId();
   session.created = new Date().toISOString();
