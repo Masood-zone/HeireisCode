@@ -1,0 +1,17 @@
+# dependencies
+node_modules/
+
+# secrets: never commit keys
+.env
+.env.*
+
+# local editor / tool settings
+.claude/
+.vscode/
+
+# personal project settings for h-chat
+.heireischat/settings.local.json
+
+# build and logs
+*.tgz
+*.log

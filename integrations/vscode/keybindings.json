@@ -1,0 +1,14 @@
+[
+  {
+    "key": "ctrl+escape",
+    "mac": "cmd+escape",
+    "command": "workbench.action.tasks.runTask",
+    "args": "HeireisChat"
+  },
+  {
+    "key": "ctrl+shift+escape",
+    "mac": "cmd+shift+escape",
+    "command": "workbench.action.tasks.runTask",
+    "args": "HeireisChat: continue"
+  }
+]

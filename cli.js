@@ -1,0 +1,696 @@
+#!/usr/bin/env node
+// HeireisChat CLI: an interactive coding agent in your terminal, for NVIDIA NIM and other providers.
+import readline from 'node:readline/promises';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runTurn } from './src/agent.js';
+import { listSessions, loadSession, ago, findSession } from './src/sessions.js';
+import { describeCall, resetPermissions, renderTodos } from './src/tools.js';
+import { requestsLastMinute, fetchModelInfo, listModels } from './src/api.js';
+import { c, MARK, welcome, line, out, rule, cols, MarkdownStream, toolHeader, truncate, setTheme, THEMES, currentTheme } from './src/ui.js';
+import { loadEnv, loadSettings, saveUserSetting, maskSecrets, HOME, USER_SETTINGS, projectDir, warnings } from './src/config.js';
+import { createSession, setModel, resetHistory, refreshSystemPrompt, resumeInto, startSession, expandSlash, prepareInput } from './src/session.js';
+import { createRenderer } from './src/render.js';
+import { runPrint, FORMATS } from './src/print.js';
+import { selfUpdate } from './src/update.js';
+import { addMemory, MEMORY_FILE } from './src/memory.js';
+import { HOOK_EVENTS } from './src/hooks.js';
+import { getProviders } from './src/providers.js';
+import { SKILL_TEMPLATE } from './src/skills.js';
+import { attachSuggestions } from './src/suggest.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const VERSION = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).version;
+
+const HELP_TEXT = `HeireisChat CLI ${VERSION}
+
+Usage:
+  h-chat [prompt]                     start an interactive session (optionally with a first prompt)
+  h-chat -p "prompt"                  print mode: answer once and exit (good for scripts)
+  cat file | h-chat -p "explain"      pipe input; it is added to the prompt
+  h-chat -c                           continue the most recent conversation here
+  h-chat -r [session-id]              resume a conversation (picker if no ID)
+  h-chat sessions                     list saved conversations
+  h-chat providers                    show providers and whether their API key is set
+  h-chat models [provider] [filter]   list models a provider offers
+  h-chat update                       update HeireisChat
+  h-chat -v, --version                show the version
+
+Options:
+  -m, --model <spec>                  model, e.g. qwen/qwen4-35b-a3b, groq:llama-3.3-70b-versatile, ollama:llama3:8b
+  -p, --print                         non-interactive mode
+  --output-format text|json|stream-json   print-mode output (default text)
+  --include-partial-messages          stream-json: also emit text as it is generated
+  --allowedTools "write_file,run_command"   let these tools run without asking
+  --disallowedTools "web_fetch"       turn these tools off
+  --dangerously-skip-permissions      never ask before tools run
+  --max-turns <n>                     stop after n model requests in a turn
+  --theme <name>                      ${Object.keys(THEMES).join(', ')}
+  --no-thinking                       hide/disable the model's reasoning
+  --append-system-prompt <text>       add instructions to the system prompt
+  --file <path> --lines <a-b>         attach an editor selection to the first prompt (IDE launchers)
+  -h, --help                          show this help
+
+Settings: ${USER_SETTINGS} and <project>/.heireischat/settings.json
+A session ID can be shortened to any unique part of it, e.g. its last 6 characters.`;
+
+// ── Command-line flags ──────────────────────────────────────────────────────
+const VALUE_FLAGS = {
+  '--session': 'session', '--session-id': 'session', '--sessionid': 'session', '--id': 'session', '-s': 'session',
+  '-m': 'model', '--model': 'model', '--output-format': 'outputFormat', '--theme': 'theme',
+  '--allowedtools': 'allowedTools', '--allowed-tools': 'allowedTools', '--disallowedtools': 'disallowedTools', '--disallowed-tools': 'disallowedTools',
+  '--max-turns': 'maxTurns', '--file': 'file', '--lines': 'lines', '--append-system-prompt': 'appendSystemPrompt',
+};
+const COMMANDS = ['resume', 'sessions', 'list', 'update', 'providers', 'models', 'help', 'version'];
+const die = (msg) => { console.error(c.red(msg)); process.exit(1); };
+
+const opts = { positional: [] };
+const flags = new Set();
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a === '--') { opts.positional.push(...argv.slice(i + 1)); break; }
+  const eq = a.startsWith('--') ? a.indexOf('=') : -1;
+  const name = (eq > 0 ? a.slice(0, eq) : a).toLowerCase();
+  if (VALUE_FLAGS[name]) {
+    const v = eq > 0 ? a.slice(eq + 1) : argv[++i];
+    if (v === undefined) die(`${name} needs a value.`);
+    opts[VALUE_FLAGS[name]] = v;
+    continue;
+  }
+  if (name === '-r' || name === '--resume') {
+    flags.add('resume');
+    const next = argv[i + 1];
+    if (next && /^[\w-]{3,40}$/.test(next) && !COMMANDS.includes(next)) { opts.session = next; i++; }
+    continue;
+  }
+  if (a.startsWith('-') && a.length > 1) { flags.add(name); continue; }
+  opts.positional.push(a);
+}
+
+const has = (...names) => names.some((n) => flags.has(n));
+let cmd = COMMANDS.includes(opts.positional[0]) ? opts.positional.shift() : null;
+if (has('-h', '--help') || cmd === 'help') { console.log(HELP_TEXT); process.exit(0); }
+if (has('-v', '--version') || cmd === 'version') { console.log(VERSION); process.exit(0); }
+if (cmd === 'update') process.exit(selfUpdate(here));
+if (cmd === 'resume') { flags.add('resume'); if (!opts.session && opts.positional[0]) opts.session = opts.positional.shift(); cmd = null; }
+const known = new Set(['-p', '--print', '-c', '--continue', 'resume', '--include-partial-messages', '--dangerously-skip-permissions', '--skip-permissions', '--no-thinking', '--thinking', '--verbose']);
+for (const f of flags) if (!known.has(f)) die(`Unknown option ${f}. Run "h-chat --help" for the list.`);
+if (opts.outputFormat && !FORMATS.includes(opts.outputFormat)) die(`--output-format must be one of: ${FORMATS.join(', ')}`);
+
+const flagContinue = has('-c', '--continue');
+const flagResume = flags.has('resume') || opts.session != null;
+
+// ── Config ──────────────────────────────────────────────────────────────────
+loadEnv([process.cwd(), here, HOME]);
+const settings = loadSettings(process.cwd());
+if (opts.theme && !setTheme(opts.theme)) die(`Unknown theme "${opts.theme}". Themes: ${Object.keys(THEMES).join(', ')}`);
+if (!opts.theme) setTheme(settings.theme || 'dark');
+
+// `h-chat sessions`: print the list and exit (no API key needed).
+if (cmd === 'sessions' || cmd === 'list') {
+  const all = listSessions(process.cwd());
+  if (!all.length) console.log(c.grey('No saved conversations in this folder yet.'));
+  else {
+    console.log(c.bold('Saved conversations') + c.grey(` in ${process.cwd()}\n`));
+    for (const x of all) {
+      console.log(`  ${c.accent(x.id)}  ${truncate(x.title, Math.max(20, cols() - 60))}` + c.grey(`  · ${ago(x.updated)} · ${x.messageCount} msgs`));
+    }
+    console.log(c.grey(`\nContinue one with: `) + c.light(`h-chat resume <id>`) + c.grey(` (the last 6 characters are enough)`));
+  }
+  process.exit(0);
+}
+
+/** Lines describing every provider and whether it can be used. */
+function providerLines(providers, currentId) {
+  const rows = [];
+  for (const p of Object.values(providers)) {
+    const status = p.local ? c.grey('local, no key needed') : p.apiKey ? c.green('✓ key set') : c.grey(`✗ set ${p.keyEnv}`);
+    const mark = p.id === currentId ? c.accent('● ') : '  ';
+    rows.push(`${mark}${c.bold(p.id.padEnd(18))} ${truncate(p.name, 22).padEnd(22)} ${status}` +
+      (p.defaultModel ? c.grey(` · default ${p.defaultModel}`) : '') + (p.models?.length ? c.grey(` · ${p.models.length} pinned models`) : ''));
+  }
+  return rows;
+}
+
+if (cmd === 'providers') {
+  console.log(c.bold('Providers') + c.grey(' (add more NVIDIA keys as NVIDIA_API_KEY_<NAME> in .env)\n'));
+  for (const r of providerLines(getProviders(settings))) console.log(r);
+  console.log(c.grey(`\nUse one with: h-chat -m <provider>:<model>   ·   list models: h-chat models <provider>`));
+  process.exit(0);
+}
+
+if (cmd === 'models') {
+  const providers = getProviders(settings);
+  const pid = providers[opts.positional[0]] ? opts.positional.shift() : (settings.provider || 'nvidia');
+  const p = providers[pid];
+  const filter = opts.positional.join(' ').toLowerCase();
+  if (!p.available) die(`${p.name} has no API key. Set ${p.keyEnv} in your .env file.`);
+  try {
+    const all = (await listModels(p)).filter((m) => !filter || m.id.toLowerCase().includes(filter));
+    console.log(c.bold(`${p.name} models`) + c.grey(`${filter ? ` matching "${filter}"` : ''} (${all.length})\n`));
+    for (const m of all) console.log(`  ${p.id}:${m.id}` + (m.owned_by ? c.grey(`  · ${m.owned_by}`) : ''));
+  } catch (e) { die(`Could not list ${p.name} models: ${e.message}`); }
+  process.exit(0);
+}
+
+// ── Session ─────────────────────────────────────────────────────────────────
+const printMode = has('-p', '--print') || !process.stdin.isTTY;
+let session;
+try {
+  session = createSession({
+    cwd: process.cwd(),
+    settings,
+    model: opts.model,
+    thinking: has('--no-thinking') ? false : has('--thinking') ? true : undefined,
+    maxTurns: opts.maxTurns ? Number(opts.maxTurns) : undefined,
+    appendSystemPrompt: opts.appendSystemPrompt,
+    permissions: {
+      skip: has('--dangerously-skip-permissions', '--skip-permissions'),
+      allow: opts.allowedTools ? [opts.allowedTools] : [],
+      deny: opts.disallowedTools ? [opts.disallowedTools] : [],
+    },
+  });
+} catch (e) { die(e.message); }
+
+function requireKey() {
+  const p = session.provider;
+  if (p.available) return;
+  const others = Object.values(session.providers).filter((x) => x.available && !x.local).map((x) => x.id);
+  die(`${p.name} has no API key. Put ${p.keyEnv}=... in a .env file (here, in ${here}, or in ${HOME}).` +
+    (others.length ? `\nProviders with keys: ${others.join(', ')}. Choose one with -m <provider>:<model>.` : ''));
+}
+requireKey();
+
+const fmtK = (n) => (n >= 1_000_000 ? `${+(n / 1_048_576).toFixed(2)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+async function loadModelInfo() {
+  const info = await fetchModelInfo(session.provider, session.model);
+  session.contextWindow = info?.context_window ?? info?.context_length ?? null;
+  return info;
+}
+function contextLabel() {
+  if (!session.contextWindow) return `${fmtK(session.contextTokens)} context`;
+  const pct = (session.contextTokens / session.contextWindow) * 100;
+  const txt = `${fmtK(session.contextTokens)}/${fmtK(session.contextWindow)} context (${pct < 1 && pct > 0 ? '<1' : Math.round(pct)}%)`;
+  return pct >= 80 ? c.red(txt) : txt;
+}
+
+/** Move to another project folder (a resumed session may belong to one). */
+function switchFolder(dir) {
+  process.chdir(dir);
+  session.cwd = dir;
+  refreshSystemPrompt(session);
+}
+
+// ── Print mode ──────────────────────────────────────────────────────────────
+async function readStdin(hasPrompt) {
+  if (process.stdin.isTTY) return '';
+  return new Promise((resolve) => {
+    let data = '';
+    let timer = hasPrompt ? setTimeout(() => resolve(data), 300) : null; // nothing piped in: don't wait forever
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (d) => { if (timer) { clearTimeout(timer); timer = null; } data += d; });
+    process.stdin.on('end', () => { if (timer) clearTimeout(timer); resolve(data); });
+    process.stdin.on('error', () => resolve(data));
+  });
+}
+
+if (printMode) {
+  if (flagContinue) {
+    const last = listSessions(session.cwd)[0];
+    if (last) resumeInto(session, loadSession(session.cwd, last.id));
+  } else if (opts.session) {
+    const found = findSession(opts.session, session.cwd);
+    if (found.error) die(found.error);
+    if (path.resolve(found.cwd).toLowerCase() !== path.resolve(session.cwd).toLowerCase()) switchFolder(found.cwd);
+    resumeInto(session, loadSession(found.cwd, found.id));
+  }
+  const argPrompt = opts.positional.join(' ');
+  const piped = await readStdin(!!argPrompt);
+  let text = [argPrompt, piped.trim() && (argPrompt ? `<stdin>\n${piped.trim()}\n</stdin>` : piped.trim())].filter(Boolean).join('\n\n');
+  if (!text.trim()) die('No prompt given. Usage: h-chat -p "your question"   or   echo text | h-chat -p "what is this?"');
+  text = expandSlash(session, text)?.text ?? text;
+  for (const w of [...warnings, ...await startSession(session)]) process.stderr.write(`[warn] ${w}\n`);
+  const { content } = prepareInput(session, text, { file: opts.file, lines: opts.lines });
+  process.exit(await runPrint(session, content, { format: opts.outputFormat || 'text', partial: has('--include-partial-messages') }));
+}
+
+// ── Interactive mode ────────────────────────────────────────────────────────
+/** Load a saved conversation into the current session and show its last few exchanges. */
+function resumeSession(id) {
+  const d = loadSession(session.cwd, id);
+  resumeInto(session, d);
+  replay(d);
+}
+
+/** Print the tail of a saved conversation so you can see where you left off. */
+function replay(d) {
+  const msgs = d.messages;
+  let start = msgs.length;
+  let turns = 0;
+  while (start > 0 && turns < 3) { start--; if (msgs[start].role === 'user') turns++; }
+  line();
+  line(c.grey(`  ── Resumed "${truncate(d.title, 50)}" · ${ago(d.updated)}${start ? ` · ${start} earlier messages hidden` : ''} ──`));
+  line();
+  for (const m of msgs.slice(start)) {
+    if (m.role === 'user') {
+      const lines = String(m.content).split('\n');
+      line(c.grey('> ' + truncate(lines[0], cols() - 4) + (lines.length > 1 ? ` (+${lines.length - 1} lines)` : '')));
+      line();
+    } else if (m.role === 'assistant') {
+      if (m.content) {
+        const md = new MarkdownStream();
+        const lines = m.content.trim().split('\n');
+        md.write(lines.slice(0, 12).join('\n') + (lines.length > 12 ? `\n… (${lines.length - 12} more lines)` : ''));
+        md.end();
+      }
+      for (const tc of m.tool_calls ?? []) {
+        let args = {};
+        try { args = JSON.parse(tc.function.arguments); } catch { /* cut-off call */ }
+        const { label, arg } = describeCall(tc.function.name, args);
+        toolHeader(label, arg);
+      }
+      if (m.content || m.tool_calls) line();
+    }
+  }
+  const last = msgs[msgs.length - 1];
+  const unfinished = last && (last.role !== 'assistant' || last.tool_calls || /\[interrupted by user\]$/.test(last.content || ''));
+  if (unfinished) line(c.light('  ⎿  The last task was stopped before it finished. Type ') + c.bold('continue') + c.light(' to pick it up.'));
+  else line(c.grey('  ⎿  Ready to continue.'));
+  line();
+}
+
+/** Show saved conversations for this folder and let the user choose one. Returns true if resumed. */
+async function pickSession() {
+  const all = listSessions(session.cwd).filter((x) => x.id !== session.id);
+  if (!all.length) { line(c.grey('  ⎿  No saved conversations in this folder yet.')); return false; }
+  const shown = all.slice(0, 15);
+  line();
+  line(c.bold('  Resume a conversation') + c.grey(` (${session.cwd})`));
+  line();
+  shown.forEach((x, i) => line(
+    '  ' + c.accent(String(i + 1).padStart(2) + '.') + ' ' + truncate(x.title, cols() - 52) +
+    c.grey(`  · ${ago(x.updated)} · ${x.messageCount} msgs · `) + c.light(x.id.slice(-6))));
+  line();
+  const a = (await rl.question(c.accent('  number or session ID to resume (Enter to cancel) ❯ '))).trim();
+  if (!a) { line(c.grey('  ⎿  Cancelled')); return false; }
+  const n = Number(a);
+  if (Number.isInteger(n) && n >= 1 && n <= shown.length) { resumeSession(shown[n - 1].id); return true; }
+  return resumeById(a);
+}
+
+/** Resume by full or partial session ID. If it belongs to another folder, switch to that folder. */
+function resumeById(query) {
+  const found = findSession(query, session.cwd);
+  if (found.error) { line(c.red('  ⎿  ' + found.error)); return false; }
+  if (path.resolve(found.cwd).toLowerCase() !== path.resolve(session.cwd).toLowerCase()) {
+    try { switchFolder(found.cwd); } catch { line(c.red(`  ⎿  That session's folder no longer exists: ${found.cwd}`)); return false; }
+    line(c.light(`  ⎿  That session belongs to another folder; switched to ${found.cwd}`));
+  }
+  resumeSession(found.id);
+  return true;
+}
+
+// ── Terminal input ──────────────────────────────────────────────────────────
+const rl = readline.createInterface({ input: process.stdin, output: process.stdout, historySize: 200, terminal: true });
+const PROMPT = () => c.accent('> ');
+
+let busy = false;
+let controller = null;
+let lastCtrlC = 0;
+
+const interrupt = () => {
+  if (busy && controller && !controller.signal.aborted) {
+    controller.abort();
+    out('\r\x1b[2K');
+    line(c.red('  ⎿  Interrupted') + c.grey(' · what should HeireisChat do instead?'));
+  }
+};
+
+rl.on('SIGINT', () => {
+  if (busy) return interrupt();
+  if (rl.line) { rl.write(null, { ctrl: true, name: 'u' }); return; }
+  if (Date.now() - lastCtrlC < 2000) exit();
+  lastCtrlC = Date.now();
+  out('\n' + c.grey('  Press Ctrl+C again to exit') + '\n');
+  rl.prompt();
+});
+
+process.stdin.on('keypress', (_s, key) => {
+  if (busy && key?.name === 'escape' && !asking) interrupt();
+});
+
+let asking = false;
+async function ask(question) {
+  asking = true;
+  try {
+    rl.write(null, { ctrl: true, name: 'u' }); // clear anything typed while busy
+    // Ctrl+C during a permission prompt aborts the question too (it throws, never answers "yes").
+    return await rl.question(question, controller ? { signal: controller.signal } : undefined);
+  } finally { asking = false; }
+}
+
+function exit() {
+  try { session.persist(); } catch { /* ignore */ }
+  line();
+  if (session.messages.some((m) => m.role === 'user')) {
+    line(c.grey('  Resume this conversation with: ') + c.light(`h-chat resume ${session.id.slice(-6)}`) + c.grey(`  (full ID ${session.id})`));
+  }
+  line(c.grey('  Goodbye! ') + c.accent(MARK));
+  rl.close();
+  process.exit(0);
+}
+
+/** Show a numbered list and read a choice. Returns the chosen item, typed text, or null. */
+async function choose(title, items, render, promptText = 'number (Enter to cancel)') {
+  line();
+  line(c.bold('  ' + title));
+  line();
+  items.forEach((x, i) => line('  ' + c.accent(String(i + 1).padStart(3) + '.') + ' ' + render(x)));
+  line();
+  const a = (await rl.question(c.accent(`  ${promptText} ❯ `))).trim();
+  if (!a) { line(c.grey('  ⎿  Cancelled')); return null; }
+  const n = Number(a);
+  if (Number.isInteger(n) && n >= 1 && n <= items.length) return items[n - 1];
+  return a;
+}
+
+// ── Model, theme, provider pickers ──────────────────────────────────────────
+async function switchModel(spec) {
+  try { setModel(session, spec); } catch (e) { line(c.red('  ⎿  ' + e.message)); return; }
+  const p = session.provider;
+  if (!p.available) line(c.red(`  ⎿  Warning: ${p.name} has no API key (set ${p.keyEnv}). Requests will fail.`));
+  const info = await loadModelInfo();
+  refreshSystemPrompt(session);
+  saveUserSetting('model', session.modelSpec);
+  line(c.grey('  ⎿  Model set to ') + c.light(session.modelSpec) +
+    (info ? c.grey(session.contextWindow ? ` · ${fmtK(session.contextWindow)} context` : '') + (info.supports_tools === false ? c.red(' · no tool support!') : '')
+      : info === null ? c.red(` · not in ${p.name}'s model list`) : '') + c.grey(' · saved as default'));
+}
+
+async function pickModel() {
+  const recent = listSessions(session.cwd).map((s) => s.model).filter(Boolean);
+  const defaults = Object.values(session.providers).filter((p) => p.available && p.defaultModel).map((p) => `${p.id}:${p.defaultModel}`);
+  const options = [...new Set([session.modelSpec, ...(settings.models ?? []), ...defaults, ...recent])].slice(0, 20);
+  const pick = await choose('Choose a model', options, (s) => (s === session.modelSpec ? c.accent(s) + c.grey('  (current)') : s),
+    'number, or type provider:model (Enter to cancel; /models to browse)');
+  if (pick) await switchModel(pick);
+}
+
+async function browseModels(args) {
+  const pid = session.providers[args[0]] ? args.shift() : session.provider.id;
+  const p = session.providers[pid];
+  if (!p.available) { line(c.red(`  ⎿  ${p.name} has no API key (set ${p.keyEnv}).`)); return; }
+  const filter = args.join(' ').toLowerCase();
+  let all;
+  try { all = await listModels(p); } catch (e) { line(c.red(`  ⎿  Could not list ${p.name} models: ${e.message}`)); return; }
+  const matches = all.filter((m) => !filter || m.id.toLowerCase().includes(filter));
+  if (!matches.length) { line(c.grey(`  ⎿  No ${p.name} models match "${filter}".`)); return; }
+  const shown = matches.slice(0, 40);
+  const pick = await choose(`${p.name} models${filter ? ` matching "${filter}"` : ''} (${matches.length}${matches.length > 40 ? ', first 40 shown: add a filter to narrow' : ''})`,
+    shown, (m) => m.id + (m.owned_by ? c.grey(`  · ${m.owned_by}`) : ''));
+  if (pick) await switchModel(typeof pick === 'string' ? pick : `${p.id}:${pick.id}`);
+}
+
+async function pickTheme(name) {
+  if (!name) {
+    const sample = (t) => { const was = currentTheme(); setTheme(t); const s = c.accent('■') + c.light('■') + c.green('■') + c.red('■') + c.grey('■'); setTheme(was); return s; };
+    const pick = await choose('Choose a theme', Object.keys(THEMES), (t) => `${t.padEnd(14)} ${THEMES[t] ? sample(t) : c.grey('(no colour)')}${t === currentTheme() ? c.grey('  (current)') : ''}`);
+    if (!pick) return;
+    name = pick;
+  }
+  if (!setTheme(name)) { line(c.red(`  ⎿  Unknown theme "${name}". Themes: ${Object.keys(THEMES).join(', ')}`)); return; }
+  saveUserSetting('theme', name);
+  line(c.accent('  ⎿  ') + `Theme set to ${c.bold(name)}` + c.grey(' · saved'));
+}
+
+// ── Slash commands ──────────────────────────────────────────────────────────
+const HELP = [
+  [c.bold('Conversation'), ''],
+  ['/clear', 'start a new conversation (the old one stays saved)'],
+  ['/resume [id]', 'continue an earlier conversation (lists them if no ID given)'],
+  ['/id', 'show this conversation\'s session ID'],
+  ['/todos', 'show the current task list'],
+  [c.bold('Model & look'), ''],
+  ['/model [spec]', 'pick or set the model, e.g. /model groq:llama-3.3-70b-versatile'],
+  ['/models [prov] [q]', 'browse a provider\'s models, e.g. /models nvidia llama'],
+  ['/providers', 'providers and whether their API key is set'],
+  ['/theme [name]', 'change the colour theme'],
+  ['/think', 'toggle showing the model\'s reasoning'],
+  [c.bold('Project'), ''],
+  ['/init', `analyze the project and write ${MEMORY_FILE}`],
+  ['/memory [add …]', `show memory files, or add a note to ${MEMORY_FILE}`],
+  ['/skills [new n]', 'list skills, or create one in .heireischat/skills'],
+  ['/<skill> [task]', 'run a skill directly, e.g. /frontend-design landing page'],
+  ['/commands', 'list custom commands (.heireischat/commands/*.md)'],
+  ['/hooks', 'list configured hooks'],
+  ['/config', 'show settings files and values'],
+  ['/status', 'model, provider, context and rate usage'],
+  ['/exit', 'quit (or Ctrl+C twice)'],
+  ['', ''],
+  [c.bold('Shortcuts'), ''],
+  ['@path[#L1-20]', 'attach a file (or lines of it) to your message'],
+  ['Esc / Ctrl+C', 'interrupt the current response'],
+  ['\\ at line end', 'continue typing on a new line'],
+  ['↑ / ↓', 'previous inputs'],
+];
+
+/** Everything the "/" suggestion list can offer: built-ins, then custom commands and skills. */
+function suggestionItems() {
+  const items = [{ name: 'help', args: '', desc: 'all commands and shortcuts', kind: 'builtin' }];
+  for (const [k, v] of HELP) {
+    if (!k.startsWith('/') || k.startsWith('/<')) continue;
+    const [name, ...args] = k.slice(1).split(' ');
+    items.push({ name, args: args.join(' '), desc: v, kind: 'builtin' });
+  }
+  const seen = new Set(items.map((i) => i.name));
+  for (const x of session.commands?.values() ?? []) if (!seen.has(x.name)) { items.push({ name: x.name, args: '', desc: x.description, kind: 'command' }); seen.add(x.name); }
+  for (const x of session.skills?.values() ?? []) if (!seen.has(x.name)) { items.push({ name: x.name, args: '<task>', desc: x.description, kind: 'skill' }); seen.add(x.name); }
+  return items;
+}
+
+/** Returns a prompt string to send to the model, or nothing. */
+async function command(input) {
+  const [name, ...rest] = input.trim().split(/\s+/);
+  const argText = input.trim().slice(name.length).trim();
+  switch (name.toLowerCase()) {
+    case '/help': case '?':
+      line();
+      for (const [k, v] of HELP) line('  ' + c.accent(k.padEnd(20)) + c.grey(v));
+      if (session.commands.size) line('\n  ' + c.grey(`Custom commands: ${[...session.commands.keys()].map((k) => '/' + k).join(' ')}`));
+      line();
+      return;
+    case '/resume': case '/continue':
+      if (await (rest[0] ? Promise.resolve(resumeById(rest[0])) : pickSession())) await loadModelInfo();
+      return;
+    case '/id':
+      line(c.grey('  ⎿  Session ID ') + c.light(session.id) + c.grey(' · resume later with ') + c.light(`h-chat resume ${session.id.slice(-6)}`));
+      return;
+    case '/clear':
+      resetHistory(session);
+      resetPermissions(session);
+      console.clear();
+      welcome(session);
+      line(c.grey('  ⎿  Conversation cleared'));
+      return;
+    case '/think':
+      session.thinking = !session.thinking;
+      line(c.grey('  ⎿  Thinking ') + (session.thinking ? c.green('on') : c.grey('off')));
+      return;
+    case '/model':
+      if (rest[0]) await switchModel(rest[0]);
+      else await pickModel();
+      return;
+    case '/models':
+      await browseModels(rest);
+      return;
+    case '/providers':
+      line();
+      for (const r of providerLines(session.providers, session.provider.id)) line('  ' + r);
+      line(c.grey('\n  Add NVIDIA keys as NVIDIA_API_KEY_<NAME> in .env; other providers use the variable shown.'));
+      return;
+    case '/theme':
+      await pickTheme(rest[0]);
+      return;
+    case '/todos':
+      if (!session.todos.length) line(c.grey('  ⎿  No tasks yet. The model creates a list for multi-step work.'));
+      else for (const r of renderTodos(session.todos)) line('  ' + r);
+      return;
+    case '/memory':
+      if (rest[0] === 'add' && rest.length > 1) {
+        const f = addMemory(session.cwd, argText.slice(3));
+        refreshSystemPrompt(session);
+        line(c.grey('  ⎿  Added to ') + c.light(f));
+        return;
+      }
+      if (!session.memory.length) line(c.grey(`  ⎿  No memory files. Run /init to create ${MEMORY_FILE}, or /memory add <note>.`));
+      for (const m of session.memory) line(c.grey(`  ⎿  ${m.scope.padEnd(8)} `) + c.light(m.file) + c.grey(` · ${m.content.split('\n').length} lines`));
+      return;
+    case '/skills': {
+      if (rest[0] === 'new') {
+        const n = (rest[1] || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '');
+        if (!n) { line(c.red('  ⎿  Usage: /skills new <name>')); return; }
+        const dir = path.join(projectDir(session.cwd), 'skills', n);
+        const file = path.join(dir, 'SKILL.md');
+        if (fs.existsSync(file)) { line(c.red(`  ⎿  ${file} already exists.`)); return; }
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(file, SKILL_TEMPLATE(n));
+        refreshSystemPrompt(session);
+        line(c.grey('  ⎿  Created ') + c.light(file) + c.grey('. Edit it, or ask me to fill it in using the skill-creator skill.'));
+        return;
+      }
+      if (!session.skills.size) { line(c.grey('  ⎿  No skills found.')); return; }
+      line();
+      for (const s of session.skills.values()) {
+        line('  ' + c.accent(('/' + s.name).padEnd(24)) + c.grey(`[${s.scope}] `) + truncate(s.description, cols() - 42));
+      }
+      line(c.grey('\n  The model loads a skill by itself when a task matches; /<skill> [task] runs one directly.'));
+      return;
+    }
+    case '/commands':
+      if (!session.commands.size) { line(c.grey(`  ⎿  No custom commands. Add Markdown files to ${path.join(projectDir(session.cwd), 'commands')} or ${path.join(HOME, 'commands')}.`)); return; }
+      for (const x of session.commands.values()) line('  ' + c.accent(('/' + x.name).padEnd(24)) + c.grey(`[${x.scope}] `) + truncate(x.description, cols() - 42));
+      return;
+    case '/hooks': {
+      const hooks = settings.hooks ?? {};
+      let any = false;
+      for (const ev of HOOK_EVENTS) for (const h of hooks[ev] ?? []) {
+        any = true;
+        line('  ' + c.accent(ev.padEnd(18)) + c.grey(h.matcher ? `[${h.matcher}] ` : '') + truncate(h.command ?? h.hooks?.map((x) => x.command).join(' && ') ?? '', cols() - 40));
+      }
+      if (!any) line(c.grey('  ⎿  No hooks configured. Add a "hooks" section to settings.json (see README).'));
+      return;
+    }
+    case '/config':
+      line(c.grey('  ⎿  Settings files: ') + (settings._sources.length ? settings._sources.map((s) => c.light(s)).join(c.grey(', ')) : c.grey(`none yet (${USER_SETTINGS})`)));
+      for (const l of JSON.stringify(maskSecrets(settings), null, 2).split('\n')) line('     ' + c.grey(l));
+      return;
+    case '/status':
+      line(c.grey('  ⎿  ') + `provider ${c.light(session.provider.name)} · model ${c.light(session.model)} · thinking ${session.thinking ? 'on' : 'off'} · ` +
+        `${session.messages.length - 1} messages · ${contextLabel()} · max ${fmtK(session.maxTokens)} tokens/reply` +
+        (session.provider.rpm ? ` · ${requestsLastMinute(session.provider)}/${session.provider.rpm} requests this minute` : '') +
+        ` · ${session.skills.size} skills · ${session.memory.length} memory files`);
+      return;
+    case '/exit': case '/quit':
+      exit();
+      return;
+    default: {
+      const expanded = expandSlash(session, input);
+      if (expanded) {
+        if (expanded.kind === 'skill') line(c.grey(`  ⎿  Using skill ${name.slice(1)}`));
+        return expanded.text;
+      }
+      line(c.red(`  Unknown command ${name}.`) + c.grey(' Type /help for the list.'));
+    }
+  }
+}
+
+// ── Main loop ───────────────────────────────────────────────────────────────
+let atPrompt = false;
+const suggestions = attachSuggestions(rl, {
+  getItems: suggestionItems,
+  isActive: () => atPrompt && !busy && !asking,
+});
+
+async function readInput() {
+  let text = '';
+  let prompt = PROMPT();
+  for (;;) {
+    atPrompt = !text; // suggestions only on the first line of a message
+    let part;
+    try { part = await rl.question(prompt); } finally { atPrompt = false; suggestions.hide(); }
+    if (part.endsWith('\\')) { text += part.slice(0, -1) + '\n'; prompt = c.grey('… '); continue; }
+    return text + part;
+  }
+}
+
+function footer(stats) {
+  const secs = (stats.ms / 1000).toFixed(1);
+  const p = session.provider;
+  let rpm = '';
+  if (p.rpm) {
+    const used = requestsLastMinute(p);
+    rpm = ' · ' + (used >= p.rpm * 0.8 ? c.red(`${used}/${p.rpm} req/min`) : `${used}/${p.rpm} req/min`);
+  }
+  const tokens = stats.inTokens || stats.outTokens ? `↑ ${stats.inTokens.toLocaleString()} ↓ ${stats.outTokens.toLocaleString()} tokens · ` : '';
+  line(c.grey(`  ${tokens}${secs}s · ${stats.requests} request${stats.requests === 1 ? '' : 's'}`) + c.grey(rpm) + c.grey(' · ') + c.grey(contextLabel()));
+}
+
+let ideSelection = opts.file ? { file: opts.file, lines: opts.lines } : null;
+
+async function runPrompt(text) {
+  const { content, notes } = prepareInput(session, text, ideSelection ?? {});
+  ideSelection = null; // only for the first prompt
+  for (const n of notes) line(c.grey('  ⧉ ' + n));
+  if (notes.length) line();
+  busy = true;
+  controller = new AbortController();
+  const r = createRenderer();
+  try {
+    const stats = await runTurn(session, content, { ask, emit: r.emit, pause: r.pause, resume: r.resume }, controller.signal);
+    if (!stats.blocked) footer(stats);
+  } catch (e) {
+    r.stop();
+    line(c.red('  ⎿  Error: ') + c.red(String(e.message).slice(0, 800)));
+  } finally {
+    busy = false;
+    controller = null;
+  }
+}
+
+async function main() {
+  const saved = listSessions(session.cwd);
+  if (flagContinue && saved.length && !opts.model) {
+    try { setModel(session, loadSession(session.cwd, saved[0].id).model || session.modelSpec); } catch { /* keep current */ }
+  }
+  await loadModelInfo();
+  console.clear();
+  welcome(session);
+  for (const w of [...warnings, ...await startSession(session)]) line(c.light('  ⚠ ' + w));
+
+  if (flagContinue) {
+    if (saved.length) resumeSession(saved[0].id);
+    else line(c.grey('  ⎿  No earlier conversation in this folder; starting a new one.\n'));
+  } else if (flagResume && opts.session) {
+    if (resumeById(opts.session)) await loadModelInfo();
+    else line(c.grey('  ⎿  Starting a new conversation instead.\n'));
+  } else if (flagResume) {
+    if (await pickSession()) await loadModelInfo();
+    line();
+  } else if (saved.length) {
+    line(c.grey(`  Last conversation: "${truncate(saved[0].title, 50)}" (${ago(saved[0].updated)}). Type `) + c.light('/resume') + c.grey(' to continue it.'));
+    line();
+  }
+
+  // A prompt given on the command line (h-chat "fix the tests") runs first.
+  let pending = opts.positional.join(' ').trim() || null;
+
+  for (;;) {
+    rule();
+    let input;
+    if (pending) { input = pending; pending = null; line(c.grey('> ' + truncate(input, cols() - 4))); }
+    else {
+      try { input = await readInput(); } catch { exit(); }
+    }
+    const trimmed = input.trim();
+    if (!trimmed) continue;
+
+    // Re-draw the submitted line in grey, like a transcript.
+    if (!trimmed.includes('\n') && trimmed.length + 2 < cols()) out('\x1b[1A\r\x1b[2K' + c.grey('> ' + trimmed) + '\n');
+    line();
+
+    let prompt = input;
+    if (trimmed.startsWith('/') || trimmed === '?') {
+      prompt = await command(trimmed);
+      if (!prompt) { line(); continue; }
+      line();
+    }
+    const isInit = /^\/init\b/i.test(trimmed);
+    await runPrompt(prompt);
+    if (isInit) { refreshSystemPrompt(session); line(c.grey(`  ⎿  Memory reloaded (${session.memory.length} file${session.memory.length === 1 ? '' : 's'})`)); }
+    line();
+  }
+}
+
+main();

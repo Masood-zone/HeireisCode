@@ -1,0 +1,479 @@
+// Tool definitions (sent to the model) and their local implementations.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import axios from 'axios';
+import { c, box, diffLines, truncate, line, cols } from './ui.js';
+import { renderSkill } from './skills.js';
+
+const SKIP_DIRS = new Set(['node_modules', '.git', '.pnpm-store', 'dist', 'build', '.next']);
+const MAX_OUTPUT = 20_000;
+const isWin = process.platform === 'win32';
+
+// ── Schemas sent to the model ───────────────────────────────────────────────
+const fn = (name, description, properties, required = []) => ({
+  type: 'function',
+  function: { name, description, parameters: { type: 'object', properties, required } },
+});
+
+export const toolSchemas = [
+  fn('read_file', 'Read a text file in the project. Returns numbered lines. Use offset/limit for large files.', {
+    path: { type: 'string', description: 'File path, relative to the project root.' },
+    offset: { type: 'integer', description: 'First line to read (1-based). Optional.' },
+    limit: { type: 'integer', description: 'Number of lines to read. Optional, default 2000.' },
+  }, ['path']),
+  fn('list_dir', 'List files and folders in a directory of the project.', {
+    path: { type: 'string', description: 'Directory path relative to the project root. Default ".".' },
+  }),
+  fn('search', 'Search file contents in the project with a regular expression. Returns file:line: text matches.', {
+    pattern: { type: 'string', description: 'JavaScript regular expression.' },
+    path: { type: 'string', description: 'Directory or file to search. Default ".".' },
+    glob: { type: 'string', description: 'Only search files whose name matches, e.g. "*.js". Optional.' },
+  }, ['pattern']),
+  fn('write_file', 'Create a new file or completely overwrite an existing one. Prefer edit_file for changes to existing files.', {
+    path: { type: 'string', description: 'File path relative to the project root.' },
+    content: { type: 'string', description: 'The full file content.' },
+  }, ['path', 'content']),
+  fn('append_file', 'Add text to the end of an existing file. Use this to write a large file in several parts after write_file created the first part.', {
+    path: { type: 'string', description: 'File path relative to the project root.' },
+    content: { type: 'string', description: 'Text to add to the end of the file.' },
+  }, ['path', 'content']),
+  fn('edit_file', 'Replace one exact occurrence of old_text with new_text in a file. Read the file first; old_text must match exactly once, including whitespace.', {
+    path: { type: 'string', description: 'File path relative to the project root.' },
+    old_text: { type: 'string', description: 'Exact text to replace. Must be unique in the file.' },
+    new_text: { type: 'string', description: 'Replacement text.' },
+  }, ['path', 'old_text', 'new_text']),
+  fn('run_command', `Run a shell command in the project folder (${isWin ? 'Windows PowerShell' : 'bash'}). Returns stdout, stderr and exit code. 2 minute timeout.`, {
+    command: { type: 'string', description: 'The command to run.' },
+  }, ['command']),
+  fn('web_fetch', 'Fetch a web page or API URL and return its text (HTML is converted to plain text). Use for documentation, references, or checking a URL.', {
+    url: { type: 'string', description: 'Full http(s) URL.' },
+  }, ['url']),
+  fn('web_search', 'Search the web. Returns titles, URLs and snippets. Follow up with web_fetch to read a result.', {
+    query: { type: 'string', description: 'Search query.' },
+    max_results: { type: 'integer', description: 'Number of results, 1-10. Default 8.' },
+  }, ['query']),
+  fn('todo_write', 'Create or update your task list for the current work. Send the WHOLE list every time. Use it for any task with 3+ steps: plan first, keep exactly one item in_progress, mark items completed as soon as they are done.', {
+    todos: {
+      type: 'array',
+      description: 'The full task list.',
+      items: {
+        type: 'object',
+        properties: {
+          content: { type: 'string', description: 'What to do, in imperative form.' },
+          status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
+        },
+        required: ['content', 'status'],
+      },
+    },
+  }, ['todos']),
+  fn('use_skill', 'Load a skill (an expert playbook) by name. Its instructions are returned; follow them. Call this before starting a task that matches a listed skill.', {
+    name: { type: 'string', description: 'Skill name from the Skills list.' },
+  }, ['name']),
+];
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+class ToolError extends Error {}
+
+const inside = (root, full) => {
+  const r = path.relative(root, full);
+  return !r.startsWith('..') && !path.isAbsolute(r);
+};
+
+/** Resolve a path inside the project. readRoots: extra folders allowed for READ tools (skill folders). */
+function resolveSafe(cwd, p = '.', readRoots = []) {
+  const full = path.resolve(cwd, p);
+  if (inside(cwd, full)) return full;
+  if (readRoots.some((r) => inside(r, full))) return full;
+  throw new ToolError(`Refused: ${p} is outside the project folder.`);
+}
+
+function guardSecret(full) {
+  const base = path.basename(full).toLowerCase();
+  if (base === '.env' || base.startsWith('.env.')) throw new ToolError('Refused: .env files hold secrets and are off limits.');
+}
+
+const rel = (cwd, full) => path.relative(cwd, full) || '.';
+
+function globToRegex(glob) {
+  const esc = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+  return new RegExp(`^${esc}$`, 'i');
+}
+
+async function* walk(dir) {
+  let entries;
+  try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch { return; }
+  for (const e of entries) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) yield* walk(full); }
+    else if (e.isFile()) yield full;
+  }
+}
+
+const cap = (s) => (s.length > MAX_OUTPUT ? s.slice(0, MAX_OUTPUT) + `\n… [truncated ${s.length - MAX_OUTPUT} chars]` : s);
+
+// ── Permission prompt ───────────────────────────────────────────────────────
+/**
+ * Ask the user to approve an action. Returns { ok: true } or { ok: false, feedback }.
+ * ctx.permissions: { skip, allow: Set, always: Set, canUseTool(name, args) } decides first;
+ * otherwise `ctx.ask(question)` reads one line from the terminal. With no ask (print mode,
+ * SDK) the action is refused and the model is told how the user can allow it.
+ */
+async function permit(ctx, kind, title, previewRows, question) {
+  const perms = ctx.permissions ?? {};
+  const always = (perms.always ??= new Set());
+  const label = LABELS[ctx.tool];
+  if (perms.skip || always.has(kind) || perms.allow?.has(ctx.tool) || (label && perms.allow?.has(label))) return { ok: true };
+  if (perms.canUseTool) {
+    const r = await perms.canUseTool(ctx.tool, ctx.args);
+    if (r === true || r?.behavior === 'allow') return { ok: true };
+    return { ok: false, feedback: r?.message ?? '', external: true };
+  }
+  if (!ctx.ask) return { ok: false, nonInteractive: true };
+  ctx.pauseSpinner?.();
+  line();
+  box([c.bold(c.accent(title)), ...previewRows, '', question,
+    `${c.accent('❯')} ${c.bold('1.')} Yes`,
+    `  ${c.bold('2.')} Yes, and don't ask again for ${kind} this session`,
+    `  ${c.bold('3.')} No, and tell the model what to do instead`]);
+  for (;;) {
+    const a = (await ctx.ask(c.accent('  choose 1/2/3 ❯ '))).trim().toLowerCase();
+    if (a === '1' || a === 'y' || a === 'yes' || a === '') { line(); return { ok: true }; }
+    if (a === '2' || a === 'a') { always.add(kind); line(); return { ok: true }; }
+    if (a === '3' || a === 'n' || a === 'no') {
+      const feedback = (await ctx.ask(c.grey('  what should it do instead? (Enter to just stop) ❯ '))).trim();
+      line();
+      return { ok: false, feedback };
+    }
+  }
+}
+
+// ── Implementations ─────────────────────────────────────────────────────────
+// Each returns { summary, result } — summary is shown to the user, result goes to the model.
+const impl = {
+  async read_file({ path: p, offset = 1, limit = 2000 }, ctx) {
+    const full = resolveSafe(ctx.cwd, p, ctx.readRoots);
+    guardSecret(full);
+    const text = await fs.readFile(full, 'utf8');
+    const all = text.split(/\r?\n/);
+    const start = Math.max(1, offset);
+    const slice = all.slice(start - 1, start - 1 + Math.min(limit, 2000));
+    const body = slice.map((l, i) => `${String(start + i).padStart(5)}\t${l}`).join('\n');
+    const more = start - 1 + slice.length < all.length ? `\n… (${all.length} lines total; use offset to read more)` : '';
+    return { summary: `Read ${slice.length} lines`, result: cap(body + more) || '(empty file)' };
+  },
+
+  async list_dir({ path: p = '.' }, ctx) {
+    const full = resolveSafe(ctx.cwd, p, ctx.readRoots);
+    const entries = await fs.readdir(full, { withFileTypes: true });
+    const rows = entries
+      .sort((a, b) => (b.isDirectory() - a.isDirectory()) || a.name.localeCompare(b.name))
+      .map((e) => (e.isDirectory() ? `${e.name}/${SKIP_DIRS.has(e.name) ? '  (skipped in searches)' : ''}` : e.name));
+    return { summary: `Listed ${rows.length} entries`, result: rows.join('\n') || '(empty directory)' };
+  },
+
+  async search({ pattern, path: p = '.', glob }, ctx) {
+    let re;
+    try { re = new RegExp(pattern); } catch (e) { throw new ToolError(`Invalid regex: ${e.message}`); }
+    const full = resolveSafe(ctx.cwd, p, ctx.readRoots);
+    const nameRe = glob ? globToRegex(glob) : null;
+    const stat = await fs.stat(full);
+    const files = stat.isFile() ? [full] : walk(full);
+    const hits = [];
+    for await (const f of files) {
+      if (nameRe && !nameRe.test(path.basename(f))) continue;
+      const base = path.basename(f).toLowerCase();
+      if (base === '.env' || base.startsWith('.env.')) continue;
+      let text;
+      try {
+        const st = await fs.stat(f);
+        if (st.size > 2_000_000) continue;
+        text = await fs.readFile(f, 'utf8');
+      } catch { continue; }
+      if (text.includes('\u0000')) continue; // binary
+      const lines = text.split(/\r?\n/);
+      for (let i = 0; i < lines.length && hits.length < 200; i++) {
+        if (re.test(lines[i])) hits.push(`${rel(ctx.cwd, f)}:${i + 1}: ${truncate(lines[i].trim(), 200)}`);
+      }
+      if (hits.length >= 200) break;
+    }
+    return { summary: `Found ${hits.length}${hits.length >= 200 ? '+' : ''} matches`, result: hits.join('\n') || 'No matches.' };
+  },
+
+  async write_file({ path: p, content }, ctx) {
+    const full = resolveSafe(ctx.cwd, p);
+    guardSecret(full);
+    const exists = await fs.stat(full).then(() => true, () => false);
+    const lines = content.split('\n');
+    const w = Math.min(cols() - 2, 76) - 4;
+    const preview = lines.slice(0, 12).map((l, i) => c.grey(String(i + 1).padStart(4)) + ' ' + c.green(truncate(l, w - 6)));
+    if (lines.length > 12) preview.push(c.grey(`     … ${lines.length - 12} more lines`));
+    const ok = await permit(ctx, 'file writes', `${exists ? 'Overwrite' : 'Create'} file`, [c.light(rel(ctx.cwd, full)), '', ...preview], `Do you want to ${exists ? 'overwrite' : 'create'} ${c.bold(path.basename(full))}?`);
+    if (!ok.ok) return denied(ok, ctx);
+    await fs.mkdir(path.dirname(full), { recursive: true });
+    await fs.writeFile(full, content, 'utf8');
+    return { summary: `Wrote ${lines.length} lines to ${rel(ctx.cwd, full)}`, result: `Wrote ${lines.length} lines to ${rel(ctx.cwd, full)}.` };
+  },
+
+  async append_file({ path: p, content }, ctx) {
+    const full = resolveSafe(ctx.cwd, p);
+    guardSecret(full);
+    const before = await fs.readFile(full, 'utf8').catch(() => { throw new ToolError(`${p} does not exist yet. Create it with write_file first.`); });
+    const startLine = before.split('\n').length + (before.endsWith('\n') ? 0 : 1);
+    const lines = content.split('\n');
+    const w = Math.min(cols() - 2, 76) - 4;
+    const preview = lines.slice(0, 8).map((l, i) => c.grey(String(startLine + i).padStart(4)) + ' ' + c.green('+ ' + truncate(l, w - 8)));
+    if (lines.length > 8) preview.push(c.grey(`     … ${lines.length - 8} more lines`));
+    const ok = await permit(ctx, 'file writes', 'Append to file', [c.light(rel(ctx.cwd, full)), '', ...preview], `Add ${lines.length} lines to ${c.bold(path.basename(full))}?`);
+    if (!ok.ok) return denied(ok, ctx);
+    const sep = before && !before.endsWith('\n') && !content.startsWith('\n') ? '\n' : '';
+    await fs.appendFile(full, sep + content, 'utf8');
+    return { summary: `Added ${lines.length} lines to ${rel(ctx.cwd, full)}`, result: `Appended ${lines.length} lines to ${rel(ctx.cwd, full)} (now about ${startLine + lines.length - 1} lines).` };
+  },
+
+  async edit_file({ path: p, old_text, new_text }, ctx) {
+    const full = resolveSafe(ctx.cwd, p);
+    guardSecret(full);
+    let text = await fs.readFile(full, 'utf8');
+    const crlf = text.includes('\r\n');
+    if (crlf) text = text.replace(/\r\n/g, '\n');
+    const oldN = old_text.replace(/\r\n/g, '\n');
+    const newN = new_text.replace(/\r\n/g, '\n');
+    const first = text.indexOf(oldN);
+    if (!oldN || first === -1) throw new ToolError('old_text was not found in the file. Read the file again and copy the text exactly.');
+    if (text.indexOf(oldN, first + 1) !== -1) throw new ToolError('old_text matches more than once. Include more surrounding text to make it unique.');
+    const startLine = text.slice(0, first).split('\n').length;
+    const w = Math.min(cols() - 2, 76) - 4;
+    const ok = await permit(ctx, 'file edits', 'Edit file', [c.light(rel(ctx.cwd, full)), '', ...diffLines(startLine, oldN, newN, w)], `Do you want to make this edit to ${c.bold(path.basename(full))}?`);
+    if (!ok.ok) return denied(ok, ctx);
+    let updated = text.slice(0, first) + newN + text.slice(first + oldN.length);
+    if (crlf) updated = updated.replace(/\n/g, '\r\n');
+    await fs.writeFile(full, updated, 'utf8');
+    const added = newN.split('\n').length, removed = oldN.split('\n').length;
+    return { summary: `Updated ${rel(ctx.cwd, full)}: ${c.green('+' + added)} ${c.red('-' + removed)} lines`, result: `Edited ${rel(ctx.cwd, full)} at line ${startLine}.` };
+  },
+
+  async run_command({ command }, ctx) {
+    const w = Math.min(cols() - 2, 76) - 4;
+    const shown = command.split('\n').slice(0, 10).map((l) => c.light(truncate(l, w)));
+    const ok = await permit(ctx, 'commands', 'Run command', shown, 'Do you want to run this command?');
+    if (!ok.ok) return denied(ok, ctx);
+    ctx.resumeSpinner?.('Running');
+    const { code, output } = await runShell(command, ctx.cwd, ctx.signal);
+    ctx.pauseSpinner?.();
+    const lines = output.trim().split('\n').filter(Boolean);
+    const preview = lines.slice(0, 4).map((l) => truncate(l, cols() - 10)).join('\n') + (lines.length > 4 ? `\n… +${lines.length - 4} lines` : '');
+    return {
+      summary: (preview || '(no output)') + (code ? `\nexit code ${code}` : ''),
+      isError: code !== 0,
+      result: cap(`exit code: ${code}\n${output || '(no output)'}`),
+    };
+  },
+
+  async web_fetch({ url }, ctx) {
+    let u;
+    try { u = new URL(String(url)); } catch { throw new ToolError(`Invalid URL: ${url}`); }
+    if (!/^https?:$/.test(u.protocol)) throw new ToolError('Only http(s) URLs can be fetched.');
+    const w = Math.min(cols() - 2, 76) - 4;
+    const ok = await permit(ctx, `fetches from ${u.hostname}`, 'Fetch web page', [c.light(truncate(u.href, w))], `Allow fetching from ${c.bold(u.hostname)}?`);
+    if (!ok.ok) return denied(ok, ctx);
+    ctx.resumeSpinner?.('Fetching');
+    let r;
+    try {
+      r = await axios.get(u.href, {
+        timeout: 20_000, maxContentLength: 5_000_000, maxRedirects: 5, responseType: 'arraybuffer', signal: ctx.signal,
+        validateStatus: () => true,
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; HeireisChat-CLI)', Accept: 'text/html,application/json,text/plain;q=0.9,*/*;q=0.5' },
+      });
+    } catch (e) {
+      throw new ToolError(`Could not fetch ${u.href}: ${e.message}`);
+    } finally { ctx.pauseSpinner?.(); }
+    const type = String(r.headers['content-type'] || '');
+    if (!/text|json|xml|javascript|html/.test(type) && type) {
+      return { summary: `${r.status} · ${type} (not text)`, result: `Fetched ${u.href} (status ${r.status}) but its content type is ${type}, which isn't text.`, isError: true };
+    }
+    let text = Buffer.from(r.data).toString('utf8');
+    if (/html/.test(type) || /^\s*<(!doctype|html)/i.test(text)) text = htmlToText(text);
+    return {
+      summary: `${r.status} · ${(text.length / 1000).toFixed(1)}k chars of text`,
+      isError: r.status >= 400,
+      result: cap(`URL: ${u.href}\nStatus: ${r.status}\n\n${text.trim() || '(empty page)'}`),
+    };
+  },
+
+  async web_search({ query, max_results = 8 }, ctx) {
+    if (!String(query ?? '').trim()) throw new ToolError('query is empty.');
+    const n = Math.max(1, Math.min(10, Number(max_results) || 8));
+    ctx.resumeSpinner?.('Searching the web');
+    let results, engine;
+    try { ({ results, engine } = await webSearch(String(query), n, ctx.signal)); }
+    catch (e) { throw new ToolError(`Web search failed: ${e.message}`); }
+    finally { ctx.pauseSpinner?.(); }
+    const body = results.map((x, i) => `${i + 1}. ${x.title}\n   ${x.url}${x.snippet ? '\n   ' + x.snippet : ''}`).join('\n\n');
+    return { summary: `${results.length} results (${engine})`, result: body || 'No results.' };
+  },
+
+  async todo_write({ todos }, ctx) {
+    if (!Array.isArray(todos)) throw new ToolError('todos must be an array of { content, status }.');
+    const clean = todos.map((t) => ({
+      content: String(t?.content ?? '').trim(),
+      status: ['pending', 'in_progress', 'completed'].includes(t?.status) ? t.status : 'pending',
+    })).filter((t) => t.content);
+    if (ctx.session) ctx.session.todos = clean;
+    const done = clean.filter((t) => t.status === 'completed').length;
+    return {
+      summary: renderTodos(clean).join('\n') || '(empty list)',
+      result: `Todo list updated: ${done}/${clean.length} completed.` + (clean.some((t) => t.status === 'in_progress') || done === clean.length ? '' : ' Mark the item you are working on as in_progress.'),
+    };
+  },
+
+  async use_skill({ name }, ctx) {
+    const skills = ctx.session?.skills;
+    const key = String(name ?? '').toLowerCase().trim();
+    const skill = skills?.get(key);
+    if (!skill) throw new ToolError(`No skill named "${name}". Available: ${[...(skills?.keys() ?? [])].join(', ') || 'none'}.`);
+    return { summary: `Loaded skill ${skill.name} (${skill.scope})`, result: renderSkill(skill) };
+  },
+};
+
+/** Checklist lines for a todo list, coloured. */
+export function renderTodos(todos) {
+  return todos.map((t) => t.status === 'completed' ? c.grey('☒ \x1b[9m' + t.content + '\x1b[29m')
+    : t.status === 'in_progress' ? c.accent('◼ ') + c.bold(t.content)
+    : '☐ ' + t.content);
+}
+
+// ── Web helpers ─────────────────────────────────────────────────────────────
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', mdash: '—', ndash: '–', hellip: '…', copy: '©', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“' };
+const decode = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => {
+  if (e[0] === '#') { const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1)); return Number.isFinite(n) ? String.fromCodePoint(n) : m; }
+  return ENTITIES[e.toLowerCase()] ?? m;
+});
+
+export function htmlToText(html) {
+  const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1];
+  let s = html
+    .replace(/<(script|style|noscript|svg|head|template|iframe)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(nav|footer)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<h([1-6])[^>]*>/gi, (_m, n) => '\n\n' + '#'.repeat(Number(n)) + ' ')
+    .replace(/<li[^>]*>/gi, '\n- ')
+    .replace(/<(pre)[^>]*>/gi, '\n```\n').replace(/<\/pre>/gi, '\n```\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|section|article|tr|h[1-6]|ul|ol|table|blockquote)>/gi, '\n\n')
+    .replace(/<[^>]+>/g, '');
+  s = decode(s).replace(/[ \t\f\v]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n');
+  return (title ? `Title: ${decode(title).trim()}\n\n` : '') + s.trim();
+}
+
+/** Brave (BRAVE_API_KEY), Tavily (TAVILY_API_KEY), or DuckDuckGo's HTML page (no key). */
+async function webSearch(query, n, signal) {
+  if (process.env.BRAVE_API_KEY) {
+    const r = await axios.get('https://api.search.brave.com/res/v1/web/search', {
+      params: { q: query, count: n }, signal, timeout: 15_000,
+      headers: { 'X-Subscription-Token': process.env.BRAVE_API_KEY, Accept: 'application/json' },
+    });
+    return { engine: 'Brave', results: (r.data?.web?.results ?? []).slice(0, n).map((x) => ({ title: x.title, url: x.url, snippet: htmlToText(x.description ?? '') })) };
+  }
+  if (process.env.TAVILY_API_KEY) {
+    const r = await axios.post('https://api.tavily.com/search', { query, max_results: n }, {
+      signal, timeout: 20_000, headers: { Authorization: `Bearer ${process.env.TAVILY_API_KEY}` },
+    });
+    return { engine: 'Tavily', results: (r.data?.results ?? []).map((x) => ({ title: x.title, url: x.url, snippet: truncate(x.content ?? '', 300) })) };
+  }
+  const r = await axios.get('https://html.duckduckgo.com/html/', {
+    params: { q: query }, signal, timeout: 15_000, responseType: 'text',
+    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36' },
+  });
+  const html = String(r.data);
+  const anchors = [...html.matchAll(/<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
+  const results = [];
+  anchors.forEach((m, i) => {
+    if (results.length >= n) return;
+    const segment = html.slice(m.index, anchors[i + 1]?.index ?? m.index + 4000);
+    const snippet = /class="result__snippet"[^>]*>([\s\S]*?)<\/a>/.exec(segment)?.[1] ?? '';
+    let url = decode(m[1]);
+    const uddg = /[?&]uddg=([^&]+)/.exec(url)?.[1];
+    if (uddg) url = decodeURIComponent(uddg);
+    if (url.startsWith('//')) url = 'https:' + url;
+    if (/duckduckgo\.com\/y\.js/.test(url)) return; // ads
+    results.push({ title: decode(m[2].replace(/<[^>]+>/g, '')).trim(), url, snippet: decode(snippet.replace(/<[^>]+>/g, '')).trim() });
+  });
+  if (!results.length && /anomaly|captcha/i.test(html)) throw new Error('DuckDuckGo refused the automated request. Set BRAVE_API_KEY or TAVILY_API_KEY for reliable search.');
+  return { engine: 'DuckDuckGo', results };
+}
+
+function denied({ feedback, nonInteractive, external }, ctx) {
+  if (nonInteractive) {
+    const tool = ctx?.tool ?? 'this tool';
+    const msg = `Permission to use ${tool} was not granted: HeireisChat is running non-interactively and nobody can approve it. ` +
+      `Do not retry it. Finish what you can without it and tell the user they can allow it with --allowedTools ${tool} (or --dangerously-skip-permissions).`;
+    return { summary: `Not allowed (non-interactive). Allow with --allowedTools ${tool}`, result: msg, denied: true, isError: true };
+  }
+  const msg = feedback
+    ? `The user denied this action and said: "${feedback}". Follow their instruction.`
+    : external ? 'Permission for this action was denied. Do not retry it.' : 'The user denied this action. Stop and wait for their next instruction.';
+  return { summary: 'Denied by user', result: msg, denied: true, stopTurn: !feedback && !external, isError: true };
+}
+
+function runShell(command, cwd, signal) {
+  return new Promise((resolve) => {
+    const [cmd, args] = isWin
+      ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[Text.Encoding]::UTF8; ${command}`]]
+      : ['bash', ['-lc', command]];
+    const child = spawn(cmd, args, { cwd, windowsHide: true, env: process.env });
+    let output = '';
+    const add = (d) => { if (output.length < MAX_OUTPUT * 2) output += d.toString(); };
+    child.stdout.on('data', add);
+    child.stderr.on('data', add);
+    const kill = () => { try { isWin ? spawn('taskkill', ['/pid', String(child.pid), '/T', '/F']) : child.kill('SIGTERM'); } catch { /* ignore */ } };
+    const timer = setTimeout(() => { output += '\n[timed out after 120s]'; kill(); }, 120_000);
+    signal?.addEventListener('abort', () => { output += '\n[interrupted by user]'; kill(); }, { once: true });
+    child.on('error', (e) => { clearTimeout(timer); resolve({ code: 1, output: `Failed to start: ${e.message}` }); });
+    child.on('close', (code) => { clearTimeout(timer); resolve({ code: code ?? 1, output }); });
+  });
+}
+
+// ── Display label for a call, e.g. Read(src/api.js) ─────────────────────────
+export const LABELS = {
+  read_file: 'Read', list_dir: 'List', search: 'Search', write_file: 'Write', append_file: 'Append', edit_file: 'Update',
+  run_command: 'Bash', web_fetch: 'Fetch', web_search: 'WebSearch', todo_write: 'Todos', use_skill: 'Skill',
+};
+export function describeCall(name, args) {
+  const label = LABELS[name] || name;
+  const arg = name === 'run_command' ? truncate(String(args.command ?? '').split('\n')[0], 60)
+    : name === 'search' ? `"${truncate(args.pattern ?? '', 40)}"${args.path ? ' in ' + args.path : ''}`
+    : name === 'web_fetch' ? truncate(String(args.url ?? ''), 70)
+    : name === 'web_search' ? `"${truncate(String(args.query ?? ''), 60)}"`
+    : name === 'todo_write' ? `${Array.isArray(args.todos) ? args.todos.length : 0} items`
+    : name === 'use_skill' ? String(args.name ?? '')
+    : args.path ?? (name === 'list_dir' ? '.' : '');
+  return { label, arg };
+}
+
+/** Run one tool call. Never throws: errors become the tool result. */
+export async function runTool(name, args, ctx) {
+  const f = impl[name];
+  if (!f) return { summary: `Unknown tool ${name}`, result: `Error: unknown tool "${name}".`, isError: true };
+  const deny = ctx.permissions?.deny;
+  if (deny?.has(name) || (LABELS[name] && deny?.has(LABELS[name]))) {
+    const msg = `The ${name} tool is disabled by the user's settings. Do not use it.`;
+    return { summary: 'Disabled by settings', result: msg, isError: true };
+  }
+  try {
+    return await f(args, { ...ctx, tool: name, args });
+  } catch (e) {
+    const msg = e instanceof ToolError ? e.message : e.code === 'ENOENT' ? `File or folder not found: ${args.path ?? ''}` : `Error: ${e.message}`;
+    return { summary: msg, result: msg, isError: true };
+  }
+}
+
+/** Tool schemas minus the ones the settings disable. */
+export function enabledToolSchemas(permissions) {
+  const deny = permissions?.deny;
+  if (!deny?.size) return toolSchemas;
+  return toolSchemas.filter((t) => !deny.has(t.function.name) && !deny.has(LABELS[t.function.name]));
+}
+
+/** Forget "don't ask again" answers (e.g. after /clear). */
+export function resetPermissions(session) { session?.permissions?.always?.clear(); }

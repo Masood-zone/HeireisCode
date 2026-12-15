@@ -1,0 +1,217 @@
+// The agent loop: ask the model, run any tools it calls, feed results back, repeat.
+// It prints nothing itself. Everything that happens is reported through io.emit(event), so the
+// same loop drives the interactive terminal (render.js), print/JSON mode (print.js) and the SDK.
+//
+// Events:
+//   { type: 'request_start', step }               a model request is starting
+//   { type: 'thinking_delta', text }              reasoning text (only when thinking is on)
+//   { type: 'text_delta', text }                  answer text
+//   { type: 'tool_delta', name, path, chars }     a tool call is being streamed
+//   { type: 'reply_end' }                         the streamed reply is over (or was aborted)
+//   { type: 'assistant', content, tool_calls, usage, finishReason }
+//   { type: 'tool_use', id, name, input }
+//   { type: 'tool_result', id, name, summary, isError, content }
+//   { type: 'retry', seconds, reason }
+//   { type: 'notice', level: 'info'|'warn'|'error', text }
+import { streamChat, isAbort } from './api.js';
+import { enabledToolSchemas, runTool, describeCall, LABELS } from './tools.js';
+import { keysFor } from './providers.js';
+import { runHooks } from './hooks.js';
+
+export const DEFAULT_MAX_STEPS = 25;
+
+export function systemPrompt(cwd) {
+  const os = process.platform === 'win32' ? 'Windows (shell: PowerShell)' : process.platform;
+  return `You are HeireisChat, an interactive CLI coding assistant running in the user's terminal.
+
+Environment:
+- Working directory (project root): ${cwd}
+- OS: ${os}
+- Date: ${new Date().toISOString().slice(0, 10)}
+
+You can use tools to read, search, create and edit files, run shell commands, fetch web pages, search the web, track tasks, and load skills.
+Rules:
+- Use tools to look at the project instead of guessing. Read a file before editing it.
+- Prefer edit_file for changes to existing files; use write_file for new files.
+- Your output per reply is limited. For a file longer than about 250 lines, write_file the first part, then add the rest with append_file in later calls.
+- When building something with several files (e.g. index.html, styles.css, script.js), create every file the others reference.
+- For a task with 3 or more steps, plan it with todo_write first and keep the list up to date as you work.
+- Use web_search and web_fetch for documentation or facts you aren't sure about; don't invent APIs.
+- File-changing tools, commands and web fetches may ask the user for permission. If the user denies an action, respect it.
+- Paths are relative to the project root. .env files are off limits.
+- Keep answers short and direct. Use Markdown sparingly (short lists, \`code\`, fenced code blocks).
+- When the task is done, give a one or two sentence summary of what you did.`;
+}
+
+const hookCtx = (session, names) => ({ settings: session.settings, cwd: session.cwd, sessionId: session.id, names });
+
+/**
+ * Run one user turn. Mutates `session.messages`.
+ * io: { emit(event), ask(question) → Promise<string> (interactive only), pause(), resume(label) }
+ * Returns stats { requests, inTokens, outTokens, ms, interrupted, blocked, result }.
+ */
+export async function runTurn(session, userText, io = {}, signal = new AbortController().signal) {
+  const emit = io.emit ?? (() => {});
+  const stats = { requests: 0, inTokens: 0, outTokens: 0, ms: 0, interrupted: false, blocked: false, result: '' };
+  const t0 = Date.now();
+  const save = () => { try { session.persist?.(); } catch { /* saving must never break a turn */ } };
+  const warn = (list) => list.forEach((text) => emit({ type: 'notice', level: 'warn', text }));
+
+  // UserPromptSubmit hooks may block the prompt or add context to it.
+  const pre = await runHooks('UserPromptSubmit', { prompt: userText }, hookCtx(session));
+  warn(pre.warnings);
+  if (pre.blocked) {
+    emit({ type: 'notice', level: 'error', text: `Prompt blocked by hook: ${pre.messages.join('; ')}` });
+    stats.blocked = true;
+    stats.ms = Date.now() - t0;
+    return stats;
+  }
+  const content = pre.context.length ? `${userText}\n\n<hook_context>\n${pre.context.join('\n')}\n</hook_context>` : userText;
+  session.messages.push({ role: 'user', content });
+  save();
+
+  const ctx = {
+    cwd: session.cwd,
+    signal,
+    ask: io.ask,
+    session,
+    permissions: session.permissions,
+    readRoots: session.readRoots ?? [],
+    pauseSpinner: () => io.pause?.(),
+    resumeSpinner: (label) => io.resume?.(label),
+  };
+  const maxSteps = session.maxTurns || DEFAULT_MAX_STEPS;
+  const tools = enabledToolSchemas(session.permissions);
+
+  try {
+    for (let step = 0; step < maxSteps; step++) {
+      emit({ type: 'request_start', step });
+      stats.requests++;
+      let reply;
+      try {
+        reply = await streamChat({
+          provider: session.provider,
+          keys: keysFor(session.provider, session.providers, session.settings),
+          model: session.model,
+          messages: session.messages,
+          tools,
+          thinking: session.thinking,
+          maxTokens: session.maxTokens,
+          signal,
+          on: {
+            onRetry: (seconds, reason) => emit({ type: 'retry', seconds, reason }),
+            // Models may still emit some reasoning when thinking is off: hide it then.
+            onReasoning: (text) => { if (session.thinking) emit({ type: 'thinking_delta', text }); },
+            onContent: (text) => emit({ type: 'text_delta', text }),
+            onToolDelta: (name, args) => emit({ type: 'tool_delta', name, path: /"path"\s*:\s*"([^"]+)"/.exec(args)?.[1], chars: args.length }),
+          },
+        });
+      } catch (e) {
+        emit({ type: 'reply_end' });
+        if (isAbort(e) && e.partial) session.messages.push({ role: 'assistant', content: e.partial + '\n[interrupted by user]' });
+        throw e;
+      }
+      emit({ type: 'reply_end' });
+
+      if (reply.usage) {
+        stats.inTokens += reply.usage.prompt_tokens ?? 0;
+        stats.outTokens += reply.usage.completion_tokens ?? 0;
+        // Size of the conversation as of this reply = how full the context window is.
+        session.contextTokens = (reply.usage.prompt_tokens ?? 0) + (reply.usage.completion_tokens ?? 0);
+      }
+
+      const assistant = { role: 'assistant', content: reply.content || '' };
+      if (reply.toolCalls.length) assistant.tool_calls = reply.toolCalls;
+      session.messages.push(assistant);
+      if (reply.content) stats.result = reply.content;
+      emit({ type: 'assistant', content: assistant.content, tool_calls: assistant.tool_calls, usage: reply.usage, finishReason: reply.finishReason });
+
+      if (reply.finishReason === 'length' && !reply.toolCalls.length) {
+        emit({ type: 'notice', level: 'info', text: '(reply cut off at the max token limit)' });
+      }
+      if (!reply.toolCalls.length) break;
+
+      // Run each tool call in order. Every call must get a tool message back.
+      let stop = false;
+      for (const call of reply.toolCalls) {
+        const name = call.function.name;
+        if (stop || signal.aborted) {
+          session.messages.push({ role: 'tool', tool_call_id: call.id, content: 'Skipped: the turn was stopped.' });
+          continue;
+        }
+        let args;
+        try { args = JSON.parse(call.function.arguments || '{}'); } catch (e) {
+          // Usually the reply hit the output token limit partway through the arguments.
+          // (api.js replaces these broken arguments with {} before the next request.)
+          const cutOff = reply.finishReason === 'length';
+          emit({ type: 'tool_use', id: call.id, name, input: { path: /"path"\s*:\s*"([^"]+)"/.exec(call.function.arguments)?.[1] }, malformed: true });
+          const content = cutOff
+            ? `Error: your reply was cut off at the output token limit while writing the arguments for ${name}, so nothing was done. ` +
+              'Split large content into parts: call write_file with the first part (about 200 lines), then append_file for each further part, one call per reply.'
+            : `Error: arguments were not valid JSON (${e.message}). Send the call again with valid JSON.`;
+          emit({
+            type: 'tool_result', id: call.id, name, isError: true, content,
+            summary: cutOff ? `Reply hit the ${session.maxTokens.toLocaleString()}-token output limit mid-call; asking the model to split it up.`
+              : 'The model sent malformed arguments; asking it to retry.',
+          });
+          session.messages.push({ role: 'tool', tool_call_id: call.id, content });
+          continue;
+        }
+
+        emit({ type: 'tool_use', id: call.id, name, input: args });
+        const names = [name, LABELS[name]];
+        const preHook = await runHooks('PreToolUse', { tool_name: name, tool_input: args }, hookCtx(session, names));
+        warn(preHook.warnings);
+        let res;
+        if (preHook.blocked) {
+          const why = preHook.messages.join('; ');
+          res = { summary: `Blocked by hook: ${why}`, result: `This tool call was blocked by a PreToolUse hook: ${why}`, isError: true };
+        } else {
+          res = await runTool(name, args, ctx);
+          const postHook = await runHooks('PostToolUse', { tool_name: name, tool_input: args, tool_response: String(res.result).slice(0, 20_000) }, hookCtx(session, names));
+          warn(postHook.warnings);
+          if (postHook.blocked) res = { ...res, result: `${res.result}\n\nFeedback from a PostToolUse hook: ${postHook.messages.join('; ')}` };
+        }
+        emit({ type: 'tool_result', id: call.id, name, summary: res.summary, isError: !!res.isError, content: String(res.result) });
+        session.messages.push({ role: 'tool', tool_call_id: call.id, content: String(res.result) });
+        if (res.stopTurn) stop = true;
+      }
+      save();
+      if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      if (stop) break;
+      if (step === maxSteps - 1) emit({ type: 'notice', level: 'info', text: `stopped after ${maxSteps} steps; say "continue" to keep going` });
+    }
+  } catch (e) {
+    if (isAbort(e)) {
+      stats.interrupted = true;
+      // Ensure every tool call in the last assistant message has a result.
+      fixDanglingToolCalls(session.messages);
+    } else {
+      throw e;
+    }
+  } finally {
+    stats.ms = Date.now() - t0;
+    save();
+  }
+
+  const stopHook = await runHooks('Stop', { stats: { ...stats, result: undefined } }, hookCtx(session));
+  warn(stopHook.warnings);
+  return stats;
+}
+
+export function fixDanglingToolCalls(messages) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role === 'assistant' && m.tool_calls) {
+      const answered = new Set(messages.slice(i + 1).filter((x) => x.role === 'tool').map((x) => x.tool_call_id));
+      for (const tc of m.tool_calls) {
+        if (!answered.has(tc.id)) messages.push({ role: 'tool', tool_call_id: tc.id, content: 'Interrupted by user.' });
+      }
+      return;
+    }
+    if (m.role === 'user') return;
+  }
+}
+
+// Re-exported for the renderer.
+export { describeCall };
