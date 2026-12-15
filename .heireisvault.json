@@ -1,0 +1,5 @@
+{
+  "project": "heireiscode",
+  "env": "development",
+  "file": ".env"
+}

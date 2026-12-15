@@ -29,11 +29,20 @@ pnpm install
 pnpm add -g "link:$(pwd)"
 ```
 
-**4. Add your API key.** Get a free one at <https://build.nvidia.com> (sign in → open any model → **Get API Key**). Then create the file `~/.heireischat/.env` (on Windows: `C:\Users\<you>\.heireischat\.env`) containing:
+**4. Get your keys from HeireisVault** (still inside the `HeireisCode` folder):
 
+```bash
+npm install -g heireisvault-cli
+hvault login        # paste your HeireisVault API token
+hvault pull
 ```
-NVIDIA_API_KEY=nvapi-your-key-here
-```
+
+This downloads the keys into `.env` in this folder (never committed).
+
+<details><summary>No HeireisVault access?</summary>
+
+Get a free key at <https://build.nvidia.com> (sign in → open any model → **Get API Key**) and create a `.env` file in this folder containing `NVIDIA_API_KEY=nvapi-your-key-here`.
+</details>
 
 **5. Run it** inside any project:
 
@@ -58,6 +67,9 @@ h-chat
 cd HeireisCode
 git pull
 pnpm install
+hvault pull         # if your keys changed
 ```
+
+To change a key for every machine: `hvault set NVIDIA_API_KEY=nvapi-...`, then `hvault pull` on each machine.
 
 The full guide (providers, skills, hooks, scripting) is in [docs/GUIDE.md](docs/GUIDE.md).
