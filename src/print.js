@@ -38,6 +38,7 @@ export function streamEvent(session, e, partial) {
     case 'assistant': return { type: 'assistant', session_id: sid, message: { role: 'assistant', content: e.content, tool_calls: e.tool_calls ?? [] }, usage: e.usage ?? null };
     case 'tool_result': return { type: 'tool_result', session_id: sid, tool_use_id: e.id, name: e.name, is_error: e.isError, content: e.content };
     case 'notice': return { type: 'system', subtype: 'notice', session_id: sid, level: e.level, text: e.text };
+    case 'compacted': return { type: 'system', subtype: 'compact', session_id: sid, tokens_before: e.before, tokens_after: e.after };
     case 'retry': return { type: 'system', subtype: 'retry', session_id: sid, seconds: e.seconds, reason: e.reason };
     case 'text_delta': case 'thinking_delta': return partial ? { type: 'stream_event', session_id: sid, event: e } : null;
     default: return null;

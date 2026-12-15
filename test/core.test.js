@@ -234,3 +234,95 @@ test('parseFrontmatter reads YAML block and folded descriptions', async () => {
   assert.equal(parseFrontmatter('---\ndescription: |\n  line one\n  line two\n---\n').meta.description, 'line one\nline two');
   assert.equal(parseFrontmatter('---\nname: "quoted"\n---\n').meta.name, 'quoted');
 });
+
+test('compaction: split point never starts the kept tail on a tool message', async () => {
+  const { splitPoint } = await import('../src/compact.js');
+  const big = 'x'.repeat(400); // ~100 tokens each
+  const msgs = [
+    { role: 'system', content: 's' },
+    { role: 'user', content: big },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'a', function: { name: 'read_file', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'a', content: big },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'b', function: { name: 'read_file', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'b', content: big },
+  ];
+  const i = splitPoint(msgs, 250);
+  assert.equal(msgs[i].role, 'assistant');
+  assert.ok(i >= 2);
+  assert.equal(splitPoint(msgs, 10), msgs.length); // nothing small enough to keep
+});
+
+test('compaction: replaces older history with a summary and keeps recent messages', async () => {
+  const { compactHistory } = await import('../src/compact.js');
+  const http = await import('node:http');
+  const server = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'SUMMARY: built the page' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const provider = { id: 'test', name: 'Test', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k' };
+  const filler = 'y'.repeat(4000);
+  const session = {
+    provider, providers: { test: provider }, settings: {}, model: 'm', maxTokens: 1000, contextWindow: 10_000, todos: [],
+    messages: [
+      { role: 'system', content: 'sys' },
+      { role: 'user', content: 'build a page' },
+      { role: 'assistant', content: filler },
+      { role: 'user', content: 'more ' + filler },
+      { role: 'assistant', content: 'recent reply' },
+      { role: 'user', content: 'latest question' },
+    ],
+  };
+  try {
+    const r = await compactHistory(session);
+    assert.ok(r && r.after < r.before);
+    assert.equal(session.messages[0].content, 'sys');
+    assert.match(session.messages[1].content, /SUMMARY: built the page/);
+    assert.equal(session.messages.at(-1).content, 'latest question');
+    for (let k = 1; k < session.messages.length; k++) assert.notEqual(session.messages[k].role === 'user' && session.messages[k - 1].role === 'user', true);
+  } finally { server.close(); }
+});
+
+test('agent: runs past 25 steps and auto-compacts when the context fills up', async () => {
+  const { runTurn } = await import('../src/agent.js');
+  const http = await import('node:http');
+  let toolSteps = 0, summaries = 0;
+  const sse = (res, delta) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.end(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
+  };
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => {
+      const p = JSON.parse(body);
+      if (!p.tools) { summaries++; return sse(res, { content: 'summary of work so far' }); }
+      if (toolSteps < 30) {
+        toolSteps++;
+        return sse(res, { tool_calls: [{ index: 0, id: `c${toolSteps}`, function: { name: 'read_file', arguments: JSON.stringify({ path: 'big.txt' }) } }] });
+      }
+      sse(res, { content: 'all done' });
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  fs.writeFileSync(path.join(project, 'big.txt'), 'line of text\n'.repeat(300));
+  const provider = { id: 'test', name: 'Test', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k' };
+  const session = {
+    cwd: project, provider, providers: { test: provider }, settings: {}, model: 'm', maxTokens: 1000,
+    contextWindow: 20_000, todos: [], readRoots: [],
+    permissions: { mode: 'auto', allow: new Set(), deny: new Set(), always: new Set() },
+    messages: [{ role: 'system', content: 'sys' }],
+  };
+  const events = [];
+  try {
+    const stats = await quiet(() => runTurn(session, 'read big.txt many times', { emit: (e) => events.push(e) }));
+    assert.equal(toolSteps, 30);
+    assert.equal(stats.result, 'all done');
+    assert.ok(summaries >= 1, 'expected at least one compaction');
+    assert.ok(events.some((e) => e.type === 'compacted'));
+    assert.ok(!events.some((e) => e.type === 'notice' && /stopped after/.test(e.text)));
+  } finally { server.close(); }
+});

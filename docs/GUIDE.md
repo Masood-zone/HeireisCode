@@ -78,6 +78,7 @@ h-chat
 | `/help` | All commands and shortcuts |
 | `/resume [id]` | Switch to an earlier conversation |
 | `/clear` | Start a new conversation (the old one stays saved) |
+| `/compact [focus]` | Summarize the conversation to free up context; optional text says what the summary should focus on |
 | `/think` | Show or hide the model's reasoning |
 | `/model <name>` | Switch model for this session |
 | `/status` | Model, context used, requests used this minute |
@@ -177,6 +178,8 @@ In print mode nobody can answer permission prompts, so whatever the mode would a
 | Hooks | `hooks` in settings (see below); `/hooks` lists them |
 | File mentions | `@src/app.js` or `@src/app.js#L10-40` attaches a file to your message |
 | Settings | `~/.heireischat/settings.json`, `.heireischat/settings.json`, `.heireischat/settings.local.json` (later wins); `/config` shows them |
+| Long tasks | No limit on steps per task: the agent keeps going until it's done (Esc / Ctrl+C stops it). `--max-turns <n>` or `"maxTurns"` in settings sets a cap |
+| Auto-compact | When the conversation reaches 80% of the model's context window, the older part is summarized so the task can continue. Turn off with `"autoCompact": false` (or `HEIREIS_AUTO_COMPACT=0`); tune with `"autoCompactThreshold": 0.8` and `"contextWindow"` for models whose provider doesn't report one (default 128k) |
 
 Built-in tools: read/list/search files, write/append/edit files, run commands, **web_fetch**, **web_search** (uses Brave with `BRAVE_API_KEY`, Tavily with `TAVILY_API_KEY`, otherwise DuckDuckGo, which often rejects automated requests), **todo_write** (task list; `/todos`) and **use_skill**.
 

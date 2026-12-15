@@ -67,6 +67,7 @@ export function setModel(session, spec) {
   // NVIDIA keeps the old default (HEIREIS_MAX_TOKENS or 64k); other providers use their own safe limit.
   session.maxTokens = session.settings.maxTokens ?? (provider.type === 'nvidia' ? DEFAULT_MAX_TOKENS : provider.maxTokens ?? 8192);
   session.contextWindow = null;
+  session._windowLookedUp = false;
   return session;
 }
 

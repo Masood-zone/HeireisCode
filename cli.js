@@ -5,9 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runTurn } from './src/agent.js';
+import { compactHistory } from './src/compact.js';
 import { listSessions, loadSession, ago, findSession } from './src/sessions.js';
 import { describeCall, resetPermissions, renderTodos } from './src/tools.js';
-import { requestsLastMinute, fetchModelInfo, listModels } from './src/api.js';
+import { requestsLastMinute, fetchModelInfo, listModels, isAbort } from './src/api.js';
 import { c, MARK, welcome, line, out, rule, cols, MarkdownStream, toolHeader, truncate, setTheme, THEMES, currentTheme, modeBadge } from './src/ui.js';
 import { loadEnv, loadSettings, saveUserSetting, maskSecrets, HOME, USER_SETTINGS, projectDir, warnings } from './src/config.js';
 import { createSession, setModel, resetHistory, refreshSystemPrompt, resumeInto, startSession, expandSlash, prepareInput, setPermissionMode } from './src/session.js';
@@ -52,7 +53,7 @@ Options:
                                         auto: safe actions run, risky commands ask · manual: everything asks
                                         ultracode: nothing asks, any path and .env files allowed
   --dangerously-skip-permissions      same as --mode ultracode
-  --max-turns <n>                     stop after n model requests in a turn
+  --max-turns <n>                     stop after n model requests in a turn (default: no limit)
   --theme <name>                      ${Object.keys(THEMES).join(', ')}
   --no-thinking                       hide/disable the model's reasoning
   --append-system-prompt <text>       add instructions to the system prompt
@@ -507,6 +508,7 @@ function cycleMode() {
 const HELP = [
   [c.bold('Conversation'), ''],
   ['/clear', 'start a new conversation (the old one stays saved)'],
+  ['/compact [focus]', 'summarize the conversation to free up context (also automatic near the limit)'],
   ['/resume [id]', 'continue an earlier conversation (lists them if no ID given)'],
   ['/id', 'show this conversation\'s session ID'],
   ['/todos', 'show the current task list'],
@@ -574,6 +576,22 @@ async function command(input) {
       welcome(session);
       line(c.grey('  ⎿  Conversation cleared'));
       return;
+    case '/compact': {
+      if (session.messages.length < 3) { line(c.grey('  ⎿  Nothing to compact yet.')); return; }
+      busy = true;
+      controller = new AbortController();
+      const r = createRenderer();
+      try {
+        const res = await compactHistory(session, { signal: controller.signal, instructions: argText, resume: r.resume, pause: r.pause });
+        session.persist?.();
+        line(res ? c.grey(`  ⎿  Conversation compacted: ~${res.before.toLocaleString()} → ~${res.after.toLocaleString()} tokens · `) + c.grey(contextLabel())
+          : c.grey('  ⎿  Nothing to compact yet.'));
+      } catch (e) {
+        r.stop();
+        line(isAbort(e) ? c.grey('  ⎿  Compacting stopped.') : c.red('  ⎿  Could not compact: ' + String(e.message).slice(0, 800)));
+      } finally { busy = false; controller = null; }
+      return;
+    }
     case '/think':
       session.thinking = !session.thinking;
       line(c.grey('  ⎿  Thinking ') + (session.thinking ? c.green('on') : c.grey('off')));

@@ -13,12 +13,16 @@
 //   { type: 'tool_result', id, name, summary, isError, content }
 //   { type: 'retry', seconds, reason }
 //   { type: 'notice', level: 'info'|'warn'|'error', text }
+//   { type: 'compacted', before, after }          older history was replaced by a summary
 import { streamChat, isAbort } from './api.js';
 import { enabledToolSchemas, runTool, describeCall, LABELS } from './tools.js';
 import { keysFor } from './providers.js';
 import { runHooks } from './hooks.js';
+import { shouldCompact, compactHistory, isContextOverflow } from './compact.js';
 
-export const DEFAULT_MAX_STEPS = 25;
+// No limit on model requests per turn by default: the agent works until the task is done
+// (Esc / Ctrl+C interrupts). --max-turns <n> or "maxTurns" in settings sets a cap.
+export const DEFAULT_MAX_STEPS = Infinity;
 
 const MODE_LINE = {
   auto: 'Permission mode: Auto. Reads, edits inside the project, web access and safe commands run without asking; risky commands (deleting, pushing, installing globally, anything outside the project) ask the user first.',
@@ -86,16 +90,33 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
     pauseSpinner: () => io.pause?.(),
     resumeSpinner: (label) => io.resume?.(label),
   };
-  const maxSteps = session.maxTurns || DEFAULT_MAX_STEPS;
+  const maxSteps = Number(session.maxTurns) > 0 ? Number(session.maxTurns) : DEFAULT_MAX_STEPS;
   const tools = enabledToolSchemas(session.permissions);
+  let compactFailed = false;
+  const compact = async (why) => {
+    emit({ type: 'notice', level: 'info', text: why });
+    try {
+      const r = await compactHistory(session, { signal, emit, resume: io.resume, pause: io.pause });
+      if (r) {
+        emit({ type: 'notice', level: 'info', text: `Conversation compacted: ~${r.before.toLocaleString()} → ~${r.after.toLocaleString()} tokens` });
+        save();
+        return true;
+      }
+    } catch (e) {
+      if (isAbort(e)) throw e;
+      emit({ type: 'notice', level: 'warn', text: `Could not compact the conversation: ${String(e.message).slice(0, 300)}` });
+    }
+    compactFailed = true;
+    return false;
+  };
 
   try {
     for (let step = 0; step < maxSteps; step++) {
+      if (!compactFailed && (await shouldCompact(session))) await compact('Context is nearly full, compacting the conversation…');
       emit({ type: 'request_start', step });
       stats.requests++;
       let reply;
-      try {
-        reply = await streamChat({
+      const request = () => streamChat({
           provider: session.provider,
           keys: keysFor(session.provider, session.providers, session.settings),
           model: session.model,
@@ -112,6 +133,18 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
             onToolDelta: (name, args) => emit({ type: 'tool_delta', name, path: /"path"\s*:\s*"([^"]+)"/.exec(args)?.[1], chars: args.length }),
           },
         });
+      try {
+        try {
+          reply = await request();
+        } catch (e) {
+          // The provider refused the request because the history is too long: compact and try once more.
+          if (isAbort(e) || !isContextOverflow(e) || compactFailed) throw e;
+          emit({ type: 'reply_end' });
+          if (!(await compact('The conversation no longer fits the model\'s context, compacting…'))) throw e;
+          emit({ type: 'request_start', step });
+          stats.requests++;
+          reply = await request();
+        }
       } catch (e) {
         emit({ type: 'reply_end' });
         if (isAbort(e) && e.partial) session.messages.push({ role: 'assistant', content: e.partial + '\n[interrupted by user]' });
@@ -185,7 +218,7 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
       save();
       if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
       if (stop) break;
-      if (step === maxSteps - 1) emit({ type: 'notice', level: 'info', text: `stopped after ${maxSteps} steps; say "continue" to keep going` });
+      if (step === maxSteps - 1) emit({ type: 'notice', level: 'info', text: `stopped after ${maxSteps} steps (--max-turns); say "continue" to keep going` });
     }
   } catch (e) {
     if (isAbort(e)) {
