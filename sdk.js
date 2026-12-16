@@ -17,8 +17,15 @@ import { loadSession, listSessions, findSession } from './src/sessions.js';
 import { initEvent, streamEvent, resultEvent } from './src/print.js';
 import { getProviders } from './src/providers.js';
 import { listModels } from './src/api.js';
+import { applyCredentials, isDevCheckout } from './src/auth.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+
+/** Keys saved by `h-chat login` (plus .env files when running from a git checkout). */
+function loadSecrets(cwd) {
+  if (isDevCheckout(here)) loadEnv([cwd, here, HOME]);
+  applyCredentials();
+}
 
 /**
  * Run one prompt. Options:
@@ -35,7 +42,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
  */
 export async function* query(options = {}) {
   const cwd = path.resolve(options.cwd ?? process.cwd());
-  loadEnv([cwd, here, HOME]);
+  loadSecrets(cwd);
   let settings = loadSettings(cwd);
   if (options.settings) settings = merge(settings, options.settings);
   if (options.skills) settings = merge(settings, { skills: options.skills });
@@ -87,7 +94,7 @@ export async function run(options) {
 
 /** Providers with their key status (never the key itself). */
 export function providers(cwd = process.cwd()) {
-  loadEnv([cwd, here, HOME]);
+  loadSecrets(cwd);
   return Object.values(getProviders(loadSettings(cwd))).map(({ apiKey, ...p }) => ({ ...p, hasKey: !!apiKey }));
 }
 

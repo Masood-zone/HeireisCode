@@ -29,19 +29,17 @@ pnpm install
 pnpm add -g "link:$(pwd)"
 ```
 
-**4. Get your keys from HeireisVault** (still inside the `HeireisCode` folder):
+**4. Log in** with your API key:
 
 ```bash
-npm install -g heireisvault-cli
-hvault login        # paste your HeireisVault API token
-hvault pull
+h-chat login        # paste your NVIDIA API key (starts with nvapi-)
 ```
 
-This downloads the keys into `.env` in this folder (never committed).
+No key yet? Get a free one at <https://build.nvidia.com> (sign in → open any model → **Get API Key**). The key is checked and saved to `~/.heireischat/config.json`, readable only by you. `h-chat whoami` shows where you are logged in; `h-chat logout` forgets the key.
 
-<details><summary>No HeireisVault access?</summary>
+<details><summary>Working on HeireisChat itself?</summary>
 
-Get a free key at <https://build.nvidia.com> (sign in → open any model → **Get API Key**) and create a `.env` file in this folder containing `NVIDIA_API_KEY=nvapi-your-key-here`.
+A git checkout also reads `.env` files, so `hvault pull` in this folder (after `npm install -g heireisvault-cli` and `hvault login`) still works. The published package ignores `.env` files: there, `h-chat login` is the only way in (or a real `NVIDIA_API_KEY` environment variable on CI).
 </details>
 
 **5. Run it** inside any project:

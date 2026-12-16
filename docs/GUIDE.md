@@ -52,7 +52,9 @@ Every developer uses their own free NVIDIA key:
 h-chat login
 ```
 
-The key is checked and saved to `~/.heireischat/config.json`, readable only by you. It is never stored in your projects. On CI or in containers, set the `NVIDIA_API_KEY` environment variable instead; it overrides the saved key.
+The key is checked and saved to `~/.heireischat/config.json`, readable only by you. It is never stored in your projects. On CI or in containers, set the `NVIDIA_API_KEY` environment variable instead; it overrides the saved key. `h-chat whoami` shows which providers you are logged in to, and `echo $KEY | h-chat login` or `h-chat login --token <key>` work without a prompt.
+
+Other providers and web search log in the same way: `h-chat login groq`, `h-chat login tavily`, `h-chat login nvidia-work` (an extra NVIDIA key).
 
 ## Use it
 
@@ -162,7 +164,7 @@ The model must support tool calling. `/model <name>` warns you if it doesn't.
 
 ## Providers and models (2.0)
 
-Any OpenAI-compatible provider works. Put its key in `.env` (in the project, next to `cli.js`, or in `~/.heireischat/.env`):
+Any OpenAI-compatible provider works. Log in to it with `h-chat login <provider>` (for example `h-chat login groq`), or set its key variable in the environment:
 
 | Provider | Key variable | Example model spec |
 |---|---|---|
@@ -292,7 +294,7 @@ pnpm test          # offline tests
 node cli.js        # run from source
 ```
 
-During development, a `.env` file next to `cli.js` containing `NVIDIA_API_KEY=...` is picked up automatically. It is never included in the published package.
+During development (running from a git checkout), a `.env` file next to `cli.js` containing `NVIDIA_API_KEY=...` is picked up automatically. The published package never reads `.env` files: users log in with `h-chat login`. `.env` files are never included in the published package.
 
 ## License
 

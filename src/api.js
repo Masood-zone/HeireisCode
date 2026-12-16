@@ -70,6 +70,24 @@ export async function listModels(provider) {
 }
 
 /**
+ * Check that the provider accepts an API key (for `h-chat login`). Throws the request's error;
+ * a 401 or 403 status means the key was refused. Some model lists are public (NVIDIA, OpenRouter),
+ * so those providers get a request that needs a valid key.
+ */
+export async function verifyKey(provider, key) {
+  const headers = headersFor(provider, key);
+  if (provider.type === 'nvidia' && provider.defaultModel) {
+    await axios.post(base(provider) + '/chat/completions',
+      { model: provider.defaultModel, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1, stream: false },
+      { headers, timeout: 30000 });
+  } else if (provider.type === 'openrouter') {
+    await axios.get(base(provider) + '/key', { headers, timeout: 10000 });
+  } else {
+    await axios.get(base(provider) + '/models', { headers, timeout: 10000 });
+  }
+}
+
+/**
  * The models to offer for a provider: its pinned `models` when it has some, otherwise (or with
  * all = true) everything GET /models returns. Throws only when the full list is needed and fails.
  */

@@ -561,3 +561,42 @@ test('models saved in settings.models join their provider\'s list', async () => 
   assert.equal(resolveModel('meta/llama-4-maverick', ps).provider.id, 'nvidia');
   assert.equal(getProviders({}).nvidia.models.includes('meta/llama-4-maverick'), false); // nothing leaks between calls
 });
+
+test('login: saves, applies, masks and removes keys', async () => {
+  const auth = await import('../src/auth.js');
+  const { getProviders } = await import('../src/providers.js');
+  assert.ok(auth.CREDENTIALS_FILE.startsWith(path.join(tmp, 'home')));
+  assert.deepEqual(auth.loadCredentials(), {});
+
+  auth.saveKey('NVIDIA_API_KEY_TESTLOGIN', 'nvapi-1234567890abcd');
+  auth.saveKey('TAVILY_API_KEY_TESTLOGIN', 'tvly-xyz');
+  assert.equal(auth.loadCredentials().NVIDIA_API_KEY_TESTLOGIN, 'nvapi-1234567890abcd');
+  if (process.platform !== 'win32') assert.equal(fs.statSync(auth.CREDENTIALS_FILE).mode & 0o777, 0o600);
+
+  process.env.TAVILY_API_KEY_TESTLOGIN = 'from-env';
+  auth.applyCredentials();
+  assert.equal(process.env.NVIDIA_API_KEY_TESTLOGIN, 'nvapi-1234567890abcd');
+  assert.equal(process.env.TAVILY_API_KEY_TESTLOGIN, 'from-env', 'real environment variables win');
+  assert.ok(getProviders({})['nvidia-testlogin']?.available, 'a saved extra NVIDIA key becomes a provider');
+
+  assert.equal(auth.maskKey('nvapi-1234567890abcd'), 'nvapi-…abcd');
+  assert.equal(auth.maskKey('short'), '••••');
+
+  assert.deepEqual(auth.removeKeys('TAVILY_API_KEY_TESTLOGIN'), ['TAVILY_API_KEY_TESTLOGIN']);
+  assert.deepEqual(auth.removeKeys(), ['NVIDIA_API_KEY_TESTLOGIN']);
+  assert.ok(!fs.existsSync(auth.CREDENTIALS_FILE), 'logging out of everything deletes the file');
+  delete process.env.NVIDIA_API_KEY_TESTLOGIN;
+  delete process.env.TAVILY_API_KEY_TESTLOGIN;
+});
+
+test('login: targets', async () => {
+  const { loginTarget } = await import('../src/auth.js');
+  const { getProviders } = await import('../src/providers.js');
+  const p = getProviders({});
+  assert.equal(loginTarget(undefined, p).keyEnv, 'NVIDIA_API_KEY');
+  assert.equal(loginTarget('groq', p).keyEnv, 'GROQ_API_KEY');
+  assert.equal(loginTarget('nvidia-work-2', p).keyEnv, 'NVIDIA_API_KEY_WORK_2');
+  assert.equal(loginTarget('tavily', p).keyEnv, 'TAVILY_API_KEY');
+  assert.equal(loginTarget('ollama', p), null, 'local providers need no login');
+  assert.equal(loginTarget('nope', p), null);
+});

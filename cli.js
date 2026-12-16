@@ -8,7 +8,8 @@ import { runTurn } from './src/agent.js';
 import { compactHistory } from './src/compact.js';
 import { listSessions, loadSession, ago, findSession } from './src/sessions.js';
 import { describeCall, resetPermissions, renderTodos } from './src/tools.js';
-import { requestsLastMinute, fetchModelInfo, modelsFor, isAbort } from './src/api.js';
+import { requestsLastMinute, fetchModelInfo, modelsFor, verifyKey, isAbort } from './src/api.js';
+import { applyCredentials, isDevCheckout, loadCredentials, saveKey, removeKeys, maskKey, loginTarget, askHidden, readPiped, EXTRA_LOGINS, CREDENTIALS_FILE } from './src/auth.js';
 import { c, MARK, welcome, headerNote, userEcho, statusLine, planRows, rightAligned, line, out, rule, cols, MarkdownStream, toolHeader, truncate, setTheme, THEMES, currentTheme, modeBadge, Spinner } from './src/ui.js';
 import { loadEnv, loadSettings, saveUserSetting, addUserSettingItem, maskSecrets, HOME, USER_SETTINGS, projectDir, warnings } from './src/config.js';
 import { createSession, setModel, resetHistory, refreshSystemPrompt, resumeInto, startSession, expandSlash, prepareInput, setPermissionMode } from './src/session.js';
@@ -32,6 +33,9 @@ const VERSION = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf
 const HELP_TEXT = `HeireisChat CLI ${VERSION}
 
 Usage:
+  h-chat login [provider] [--token KEY]  log in: paste your API key (default provider: nvidia)
+  h-chat logout [provider]            forget saved keys (all of them if no provider is named)
+  h-chat whoami                       show which providers you are logged in to
   h-chat [prompt]                     start an interactive session (optionally with a first prompt)
   h-chat -p "prompt"                  print mode: answer once and exit (good for scripts)
   cat file | h-chat -p "explain"      pipe input; it is added to the prompt
@@ -73,8 +77,9 @@ const VALUE_FLAGS = {
   '-m': 'model', '--model': 'model', '--output-format': 'outputFormat', '--theme': 'theme',
   '--allowedtools': 'allowedTools', '--allowed-tools': 'allowedTools', '--disallowedtools': 'disallowedTools', '--disallowed-tools': 'disallowedTools',
   '--max-turns': 'maxTurns', '--mode': 'mode', '--permission-mode': 'mode', '--file': 'file', '--lines': 'lines', '--append-system-prompt': 'appendSystemPrompt',
+  '--token': 'token',
 };
-const COMMANDS = ['resume', 'sessions', 'list', 'update', 'providers', 'models', 'skills', 'help', 'version'];
+const COMMANDS = ['login', 'logout', 'whoami', 'resume', 'sessions', 'list', 'update', 'providers', 'models', 'skills', 'help', 'version'];
 const die = (msg) => { console.error(c.red(msg)); process.exit(1); };
 
 const opts = { positional: [] };
@@ -117,8 +122,67 @@ const flagContinue = has('-c', '--continue');
 const flagResume = flags.has('resume') || opts.session != null;
 
 // ── Config ──────────────────────────────────────────────────────────────────
-loadEnv([process.cwd(), here, HOME]);
+// The installed package uses only the keys saved by `h-chat login` (and real environment variables).
+// A git checkout also reads .env files, for development.
+const DEV = isDevCheckout(here);
+if (DEV) loadEnv([process.cwd(), here, HOME]);
+applyCredentials();
 const settings = loadSettings(process.cwd());
+const loginHint = (id) => `Run "h-chat login${id && id !== 'nvidia' ? ' ' + id : ''}" and paste your API key.`;
+
+// `h-chat login | logout | whoami`
+if (cmd === 'login') {
+  const providers = getProviders(settings);
+  const target = loginTarget(opts.positional[0] || settings.provider, providers);
+  if (!target) {
+    const ids = [...Object.values(providers).filter((p) => p.keyEnv && !p.local && !p.auto).map((p) => p.id), ...Object.keys(EXTRA_LOGINS)];
+    die(`Can't log in to "${opts.positional[0]}". Choose one of: ${ids.join(', ')} (or nvidia-<name> for an extra NVIDIA key).`);
+  }
+  let key = opts.token;
+  try {
+    if (!key && process.stdin.isTTY) {
+      if (target.site) console.log(c.grey(`Get a ${target.name} API key at ${target.site}`));
+      key = await askHidden(`${target.name} API key: `);
+    } else if (!key) key = await readPiped();
+  } catch (e) { die(e.message); }
+  key = String(key ?? '').trim();
+  if (!key) die('An API key is required.');
+  if (!EXTRA_LOGINS[target.id]) {
+    process.stdout.write(c.grey(`Checking the key with ${target.name}… `));
+    try {
+      await verifyKey(target, key);
+      console.log(c.green('ok'));
+    } catch (e) {
+      console.log('');
+      const status = e.response?.status;
+      die(status === 401 || status === 403 ? `${target.name} refused that key (${status}). Check it and try again.`
+        : `Could not check the key with ${target.name}: ${e.message}`);
+    }
+  }
+  const file = saveKey(target.keyEnv, key);
+  console.log(c.green(`✓ Logged in to ${target.name}`) + c.grey(` with key ${maskKey(key)} (saved to ${file})`));
+  process.exit(0);
+}
+
+if (cmd === 'logout') {
+  const id = opts.positional[0];
+  const target = id ? loginTarget(id, getProviders(settings)) : null;
+  if (id && !target) die(`Unknown provider "${id}".`);
+  const removed = removeKeys(target?.keyEnv);
+  console.log(removed.length ? c.green(`✓ Logged out`) + c.grey(` (removed ${removed.join(', ')})`) : c.grey(id ? `You were not logged in to ${target.name}.` : 'You were not logged in.'));
+  process.exit(0);
+}
+
+if (cmd === 'whoami') {
+  const saved = loadCredentials();
+  const all = [...Object.values(getProviders(settings)), ...Object.values(EXTRA_LOGINS)];
+  const rows = all.filter((p) => p.keyEnv && process.env[p.keyEnv]).map((p) =>
+    `  ${c.bold(p.id.padEnd(18))} ${maskKey(process.env[p.keyEnv])}` + c.grey(saved[p.keyEnv] === process.env[p.keyEnv] ? '  · logged in' : '  · from the environment'));
+  if (!rows.length) die(`Not logged in. ${loginHint()}`);
+  console.log(c.bold('Logged in') + c.grey(` (${CREDENTIALS_FILE})\n`));
+  for (const r of rows) console.log(r);
+  process.exit(0);
+}
 if (opts.theme && !setTheme(opts.theme)) die(`Unknown theme "${opts.theme}". Themes: ${Object.keys(THEMES).join(', ')}`);
 if (!opts.theme) setTheme(settings.theme || 'dark');
 
@@ -140,7 +204,7 @@ if (cmd === 'sessions' || cmd === 'list') {
 function providerLines(providers, currentId) {
   const rows = [];
   for (const p of Object.values(providers)) {
-    const status = p.local ? c.grey('local, no key needed') : p.apiKey ? c.green('✓ key set') : c.grey(`✗ set ${p.keyEnv}`);
+    const status = p.local ? c.grey('local, no key needed') : p.apiKey ? c.green('✓ key set') : c.grey(`✗ h-chat login ${p.id}`);
     const mark = p.id === currentId ? c.accent('● ') : '  ';
     rows.push(`${mark}${c.bold(p.id.padEnd(18))} ${truncate(p.name, 22).padEnd(22)} ${status}` +
       (p.defaultModel ? c.grey(` · default ${p.defaultModel}`) : '') + (p.models?.length ? c.grey(` · ${p.models.length} pinned models`) : ''));
@@ -149,7 +213,7 @@ function providerLines(providers, currentId) {
 }
 
 if (cmd === 'providers') {
-  console.log(c.bold('Providers') + c.grey(' (add more NVIDIA keys as NVIDIA_API_KEY_<NAME> in .env)\n'));
+  console.log(c.bold('Providers') + c.grey(' (log in with h-chat login <provider>; extra NVIDIA keys: h-chat login nvidia-<name>)\n'));
   for (const r of providerLines(getProviders(settings))) console.log(r);
   console.log(c.grey(`\nUse one with: h-chat -m <provider>:<model>   ·   list models: h-chat models <provider>`));
   process.exit(0);
@@ -161,7 +225,7 @@ if (cmd === 'models') {
   const p = providers[pid];
   const full = opts.positional[0] === 'all' && !!opts.positional.shift();
   const filter = opts.positional.join(' ').toLowerCase();
-  if (!p.available) die(`${p.name} has no API key. Set ${p.keyEnv} in your .env file.`);
+  if (!p.available) die(`You are not logged in to ${p.name}. ${loginHint(p.id)}`);
   try {
     const all = (await modelsFor(p, { all: full })).filter((m) => !filter || m.id.toLowerCase().includes(filter));
     console.log(c.bold(`${p.name} models`) + c.grey(`${filter ? ` matching "${filter}"` : ''} (${all.length})\n`));
@@ -227,7 +291,9 @@ function requireKey() {
   const p = session.provider;
   if (p.available) return;
   const others = Object.values(session.providers).filter((x) => x.available && !x.local).map((x) => x.id);
-  die(`${p.name} has no API key. Put ${p.keyEnv}=... in a .env file (here, in ${here}, or in ${HOME}).` +
+  const anyLogin = Object.values(session.providers).some((x) => x.available && !x.local);
+  die((anyLogin ? `You are not logged in to ${p.name}. ` : 'You are not logged in. ') + loginHint(p.id) +
+    (DEV ? `\n(Development checkout: ${p.keyEnv}=... in a .env file here, in ${here} or in ${HOME} works too.)` : '') +
     (others.length ? `\nProviders with keys: ${others.join(', ')}. Choose one with -m <provider>:<model>.` : ''));
 }
 requireKey();
@@ -741,7 +807,7 @@ async function command(input) {
     case '/providers':
       line();
       for (const r of providerLines(session.providers, session.provider.id)) line('  ' + r);
-      line(c.grey('\n  Add NVIDIA keys as NVIDIA_API_KEY_<NAME> in .env; other providers use the variable shown.'));
+      line(c.grey('\n  Log in to a provider with: h-chat login <provider>  (extra NVIDIA keys: h-chat login nvidia-<name>)'));
       return;
     case '/theme':
       await pickTheme(rest[0]);
