@@ -52,7 +52,8 @@ test('tui: the wordmark fits a 100-column terminal and has a narrow size', () =>
   assert.ok(wordmarkGrid('HEIREIS', 'CHAT', 1).width <= 60);
 });
 
-test('tui: /clear goes back to the home screen with an empty transcript', async () => {
+/** A full-screen app with stdout captured; run(fn) gets { tui, screen, send } and cleans up. */
+async function withTui(fn) {
   const { createTui } = await import('../src/tui/app.js');
   const { stripAnsi } = await import('../src/ui.js');
   const written = [];
@@ -60,24 +61,38 @@ test('tui: /clear goes back to the home screen with an empty transcript', async 
   const tick = () => new Promise((r) => setTimeout(r, 40));
   process.stdout.write = (s) => { written.push(String(s)); return true; };
   const tui = createTui({ getState: () => ({ mode: 'auto', model: 'm', busy: false, todos: [], files: [], cwd: '~', version: 'x', tip: '' }), getItems: () => [], getCwd: () => process.cwd() });
+  const send = async (text) => { const p = tui.readInput(); process.stdin.emit('data', text + '\r'); return p; };
+  // Everything drawn since the last call (the first call: since start), after the next frame.
+  const screen = async () => { tui.redraw(); await tick(); const s = stripAnsi(written.join('')); written.length = 0; return s; };
   try {
     tui.start();
-    const first = tui.readInput();
-    process.stdin.emit('data', 'hello there\r');
-    assert.equal(await first, 'hello there');
-    tui.transcript.write('OLD-TRANSCRIPT-LINE\n');
-    tui.redraw();
-    await tick();
-    assert.match(stripAnsi(written.join('')), /OLD-TRANSCRIPT-LINE/); // the session view shows it
-    tui.goHome({ clear: true });
-    written.length = 0;
-    await tick();
-    const screen = stripAnsi(written.join(''));
-    assert.doesNotMatch(screen, /OLD-TRANSCRIPT-LINE/);
-    assert.match(screen, /Type your message/);
-    assert.equal(tui.transcript.text().trim(), '');
+    await fn({ tui, send, screen });
   } finally {
     tui.stop();
     process.stdout.write = realWrite;
   }
+}
+
+test('tui: /clear empties the chat pane and stays in the session view', async () => {
+  await withTui(async ({ tui, send, screen }) => {
+    assert.equal(await send('hello there'), 'hello there');
+    tui.transcript.write('OLD-TRANSCRIPT-LINE\n');
+    assert.match(await screen(), /OLD-TRANSCRIPT-LINE/);
+    assert.equal(await send('/clear'), '/clear');
+    tui.clearSession();
+    const s = await screen();
+    assert.doesNotMatch(s, /OLD-TRANSCRIPT-LINE/);
+    assert.doesNotMatch(s, /HeireisTechCompany/); // not the home screen
+    assert.match(s, /Conversation cleared/);
+    assert.equal(tui.transcript.text().trim(), '');
+  });
+});
+
+test('tui: /clear typed on the home screen stays on the home screen', async () => {
+  await withTui(async ({ tui, send, screen }) => {
+    assert.match(await screen(), /HeireisTechCompany/);
+    await send('/clear');
+    tui.clearSession();
+    assert.match(await screen(), /HeireisTechCompany/);
+  });
 });

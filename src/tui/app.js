@@ -50,6 +50,7 @@ export function createTui(opts) {
     frame: [],
     timer: null,
     started: false,
+    fromHome: false,     // the last message was sent from the home screen
   };
 
   const size = () => ({ cols: process.stdout.columns || 100, rows: process.stdout.rows || 30 });
@@ -319,6 +320,7 @@ export function createTui(opts) {
       st.input = null;
       if (text.trim()) {
         if (!st.title && !text.trim().startsWith('/')) st.title = text.trim().split('\n')[0].slice(0, 120);
+        st.fromHome = st.view === 'home';
         if (st.view === 'home') { st.view = 'session'; transcript.setWidth(paneWidth()); st.frame = []; }
       }
       st.scroll = 0;
@@ -456,7 +458,20 @@ export function createTui(opts) {
     /** Move to the session view (e.g. after /resume printed a conversation). */
     showSession() { if (st.view !== 'session') { st.view = 'session'; transcript.setWidth(paneWidth()); st.frame = []; schedule(); } },
     setTitle(t) { st.title = t; schedule(); },
-    /** Back to the home screen (/home). clear: also empty the transcript and title, for a new conversation (/clear). */
+    /** Empty the chat pane and the title for a new conversation (/clear). The view stays where it
+     *  was: the session view stays open, and /clear typed on the home screen stays home. */
+    clearSession() {
+      if (st.fromHome) st.view = 'home';
+      transcript.lines = [[]];
+      transcript.row = 0;
+      transcript.col = 0;
+      st.title = '';
+      st.scroll = 0;
+      st.list = null;
+      st.frame = [];
+      flash('Conversation cleared');
+    },
+    /** Back to the home screen (/home). clear: also empty the transcript and title. */
     goHome({ clear = false } = {}) {
       if (clear) {
         transcript.lines = [[]];

@@ -914,7 +914,7 @@ async function command(input) {
     case '/clear':
       resetHistory(session);
       resetPermissions(session);
-      if (tui) { tui.goHome({ clear: true }); return; } // a new conversation starts on the home screen
+      if (tui) { tui.clearSession(); return; } // empty the chat pane; stay in the session view (/home goes home)
       console.clear();
       showHeader();
       line(c.grey('  Conversation cleared'));
