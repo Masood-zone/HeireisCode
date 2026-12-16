@@ -221,7 +221,15 @@ export function rule() {
 /** Your message as it appears in the transcript: on a shaded bar across the screen. */
 export function userEcho(text) {
   const w = cols();
-  const rows = String(text).split('\n');
+  // Long lines wrap onto more rows of the bar, so the whole message stays visible.
+  const rows = String(text).split('\n').flatMap((r) => {
+    const a = [...r];
+    const n = Math.max(1, w - 3);
+    if (a.length <= n) return [r];
+    const out = [];
+    for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n).join(''));
+    return out;
+  });
   const bar = ttyColor && palette ? rgb(palette.bar, 48) : '';
   const fg = ttyColor && palette ? rgb(palette.light) : '';
   const dim = ttyColor && palette ? rgb(palette.grey) : '';

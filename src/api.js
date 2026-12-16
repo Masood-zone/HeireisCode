@@ -1,5 +1,6 @@
 // Streaming chat-completions client for any OpenAI-compatible provider (see providers.js).
 import axios from 'axios';
+import { contentWithImages, supportsVision } from './attachments.js';
 
 const sleep = (ms, signal) =>
   new Promise((resolve, reject) => {
@@ -130,13 +131,19 @@ export function isJsonObject(s) {
  * The server rejects the whole request if any earlier tool call in the history has
  * invalid JSON arguments (e.g. a reply that was cut off mid-file). Send a cleaned copy.
  */
-export function sanitize(messages, { keepReasoning = false } = {}) {
+export function sanitize(messages, { keepReasoning = false, vision = false } = {}) {
   // Reasoning goes back only for the current turn's tool loop (after the last user message), and
   // only to models that want it (modelOptions.keepReasoning); fields only the Anthropic client
   // understands never go to OpenAI-compatible servers.
   let lastUser = -1;
   for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === 'user') { lastUser = i; break; }
   return messages.map((m, i) => {
+    // Pasted images are kept as file paths in the history and sent as content parts (or a note
+    // when the model can't read images).
+    if (m.role === 'user' && m.images) {
+      const { images, ...rest } = m;
+      return { ...rest, content: contentWithImages(m.content, images, { vision }) };
+    }
     if (m.role !== 'assistant') return m;
     let out = m;
     if ('reasoning_content' in m || 'anthropic_content' in m || 'reasoning_signature' in m) {
@@ -178,12 +185,12 @@ export async function streamChat(opts) {
   return streamOpenAI(opts);
 }
 
-async function streamOpenAI({ provider, keys, model, messages, tools, thinking, effort, maxTokens = DEFAULT_MAX_TOKENS, signal, on = {}, idleMs = DEFAULT_IDLE_MS, busyRetries }) {
+async function streamOpenAI({ provider, keys, model, messages, tools, thinking, effort, maxTokens = DEFAULT_MAX_TOKENS, signal, on = {}, idleMs = DEFAULT_IDLE_MS, busyRetries, settings = {} }) {
   const isNvidia = provider.type === 'nvidia';
   const mo = provider.modelOptions?.[model] ?? {};
   const payload = {
     model,
-    messages: sanitize(messages, { keepReasoning: !!mo.keepReasoning }),
+    messages: sanitize(messages, { keepReasoning: !!mo.keepReasoning, vision: supportsVision(provider, model, settings) }),
     [provider.maxTokensParam || 'max_tokens']: maxTokens,
     stream: true,
     ...(provider.streamUsage === false ? {} : { stream_options: { include_usage: true } }),

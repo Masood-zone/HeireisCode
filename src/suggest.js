@@ -2,12 +2,17 @@
 // live slash-command suggestions that narrow as you type.
 //   ↑ ↓   move the selection        Tab    complete the selected command
 //   Enter run the selected command  Esc    hide the list
+// A "/" later in the message (after a space, or on a later line) lists skills and custom commands:
+// Tab or Enter puts "/name " in place, so you can name a skill in the middle of a request.
 // Typing "@" anywhere in the line lists the files and folders of the current directory instead:
 // Tab or Enter inserts the highlighted one (a folder opens it, so you can keep going down).
+// Pastes arrive as one piece (bracketed paste): onPaste decides what goes in the line (dropped files
+// and long pastes become chips). Alt+V / Ctrl+V reads the clipboard (onClipboard). Esc twice on an
+// empty prompt calls onDoubleEscape.
 // It also lets a menu (select.js) take over the keyboard for a while: see `capture`.
 import fs from 'node:fs';
 import path from 'node:path';
-import { c, out, cols, truncate } from './ui.js';
+import { c, out, cols, truncate, width } from './ui.js';
 
 const MAX_ROWS = 8;
 
@@ -80,43 +85,91 @@ export function isNewlineKey(s, k = {}) {
 /** The "@…" word that ends at the cursor, or null. */
 const mentionAt = (line, cursor) => /(?:^|\s)@([^\s@]*)$/.exec(line.slice(0, cursor))?.[1] ?? null;
 
+/** The "/…" word that ends at the cursor (after a space or at the start), or null. */
+export const slashAt = (line, cursor) => /(?:^|\s)\/([\w.:-]*)$/.exec(line.slice(0, cursor))?.[1] ?? null;
+
+/**
+ * How many screen rows a prompt plus its text takes, and the row the cursor is on (0-based),
+ * for a terminal `columns` wide. Readline wraps long input; this is how far it reaches.
+ */
+export function inputRows(promptWidth, text, cursor, columns) {
+  const w = Math.max(1, columns);
+  const end = Math.floor((promptWidth + width(text)) / w);
+  const at = Math.floor((promptWidth + width(text.slice(0, cursor))) / w);
+  return { rows: end + 1, cursorRow: at };
+}
+
 /**
  * Attach suggestions to a readline interface.
  *   getItems(): [{ name, args?, desc, kind? }]   (name without the slash)
  *   isActive(): true while the main prompt is waiting for input
  *   footer(): rows to show under the prompt while no suggestions are open
  *   getCwd(): the folder "@" mentions list (default: process.cwd())
- * Returns { hide, clear, refresh, capture, takeNewline }:
+ *   isFirstLine(): true on the first line of a message (commands run only from there)
+ *   onPaste(text): what to put in the line for a paste (null: the text itself, newlines as spaces)
+ *   onClipboard(): Promise of text to insert for Alt+V / Ctrl+V (a chip), or null
+ *   onDoubleEscape(): text to submit when Esc is pressed twice on an empty prompt, or null
+ * Returns { hide, clear, refresh, capture, takeNewline, insert }:
  *   clear()    remove everything under the prompt (before printing)
  *   refresh()  redraw the footer or suggestions (after a mode change)
  *   capture(h) send every key to h(str, key) instead of readline; capture(null) stops
  *   takeNewline() true once if the line just ended with Shift+Enter (keep reading the message)
+ *   insert(text) type text at the cursor
  */
-export function attachSuggestions(rl, { getItems, isActive, onShiftTab, footer = () => [], getCwd = () => process.cwd() }) {
+export function attachSuggestions(rl, { getItems, isActive, onShiftTab, footer = () => [], getCwd = () => process.cwd(),
+  isFirstLine = () => true, onPaste, onClipboard, onDoubleEscape }) {
   const key = ttyWriteKey(rl);
-  if (!key || !process.stdout.isTTY) return { hide() {}, clear() {}, refresh() {}, capture: null, takeNewline: () => false }; // no live area on this Node/terminal
+  if (!key || !process.stdout.isTTY) return { hide() {}, clear() {}, refresh() {}, capture: null, takeNewline: () => false, insert() {} }; // no live area on this Node/terminal
   const original = rl[key].bind(rl);
 
-  // mode: 'slash' (commands) or 'file' (an "@" mention; mention is the text typed after the @).
-  const state = { items: [], sel: 0, shown: 0, dismissed: null, busy: false, captured: null, mode: 'slash', mention: '', newline: false, modified: null };
+  // mode: 'slash' (commands), 'inline' (a "/skill" later in the message) or 'file' (an "@"
+  // mention); mention is the text typed after the @ or /.
+  const state = { items: [], sel: 0, shown: 0, dismissed: null, busy: false, captured: null, mode: 'slash', mention: '', newline: false, modified: null,
+    paste: null, pasteCaptured: false, lastEsc: 0 };
 
-  /** Draw rows under the prompt line and put the cursor back where it was. */
+  /** Rows of the input below the cursor's row (long input wraps over several rows). */
+  const rowsBelowCursor = () => {
+    try {
+      const { rows, cursorRow } = inputRows(width(rl.getPrompt?.() ?? ''), rl.line ?? '', rl.cursor ?? 0, process.stdout.columns || 80);
+      return Math.max(0, rows - 1 - cursorRow);
+    } catch { return 0; }
+  };
+
+  /** Draw rows under the input (below its last wrapped row) and put the cursor back where it was. */
   const drawBelow = (rows) => {
     if (!rows.length) return clear();
-    // Make room below the prompt first (this scrolls if the prompt is on the last line).
-    const n = rows.length;
+    // Make room below the input first (this scrolls if the input reaches the last line).
+    const d = rowsBelowCursor();
+    const n = rows.length + d;
     const col = rl.getCursorPos().cols + 1;
     out('\n'.repeat(n) + `\x1b[${n}A\x1b[${col}G`);
     // Rows are joined with \r\n, not "next line" (ESC[1E): after a full-width row some terminals
     // treat ESC[1E as a soft wrap and glue the next row onto it. The room made above means no scrolling.
-    out('\x1b7\x1b[1E\x1b[J' + rows.join('\r\n') + '\x1b8');
-    state.shown = n;
+    out('\x1b7' + (d ? `\x1b[${d}B` : '') + '\x1b[1E\x1b[J' + rows.join('\r\n') + '\x1b8');
+    state.shown = rows.length;
   };
 
   const clear = () => {
-    if (state.shown) out('\x1b7\x1b[1E\x1b[J\x1b8'); // save cursor, go below, clear the rest of the screen, restore
+    // Save cursor, go below the input, clear the rest of the screen, restore.
+    if (state.shown) { const d = rowsBelowCursor(); out('\x1b7' + (d ? `\x1b[${d}B` : '') + '\x1b[1E\x1b[J\x1b8'); }
     state.shown = 0;
     state.items = [];
+  };
+
+  /** Type text at the cursor without opening suggestions for each character. */
+  const insert = (text) => {
+    if (!text) return;
+    state.busy = true;
+    try { for (const ch of text) original(ch, { name: ch, sequence: ch }); } finally { state.busy = false; }
+    update();
+  };
+
+  /** A finished paste: let onPaste turn files and long text into chips; otherwise type it. */
+  const finishPaste = (text) => {
+    let put = null;
+    try { put = onPaste?.(text) ?? null; } catch { put = null; }
+    if (put === null) put = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').replace(/\n/g, ' ');
+    insert(put.replace(/[\t\n]/g, ' ').replace(/[\x00-\x1f\x7f]/g, ''));
   };
 
   /** Close the suggestion list: back to the footer at the prompt, nothing elsewhere. */
@@ -132,7 +185,7 @@ export function attachSuggestions(rl, { getItems, isActive, onShiftTab, footer =
     const view = state.items.slice(start, start + MAX_ROWS);
     const width = cols();
     if (state.mode === 'file') return renderFiles(view, start, total, width);
-    const label = (it) => '/' + it.name + (it.args ? ' ' + it.args : '');
+    const label = (it) => '/' + it.name + (it.args && state.mode === 'slash' ? ' ' + it.args : '');
     const nameW = Math.min(30, Math.max(...view.map((it) => label(it).length)) + 2);
 
     const rows = view.map((it, k) => {
@@ -140,14 +193,14 @@ export function attachSuggestions(rl, { getItems, isActive, onShiftTab, footer =
       const tag = it.kind && it.kind !== 'builtin' ? c.grey(` (${it.kind})`) : '';
       const descW = Math.max(10, width - nameW - 8 - (it.kind && it.kind !== 'builtin' ? it.kind.length + 3 : 0));
       const name = '/' + it.name;
-      const args = it.args ? ' ' + it.args : '';
+      const args = it.args && state.mode === 'slash' ? ' ' + it.args : '';
       const pad = ' '.repeat(Math.max(1, nameW - label(it).length));
       return selected
         ? c.accent('❯ ') + c.bold(c.accent(name)) + c.light(args) + pad + truncate(it.desc || '', descW) + tag
         : '  ' + c.light(name) + c.grey(args) + pad + c.grey(truncate(it.desc || '', descW)) + tag;
     });
     const more = total > MAX_ROWS ? ` · ${state.sel + 1}/${total}` : '';
-    rows.push(c.grey(`  ↑↓ select · Tab complete · Enter run · Esc close${more}`));
+    rows.push(c.grey(state.mode === 'inline' ? `  ↑↓ select · Tab/Enter insert · Esc close${more}` : `  ↑↓ select · Tab complete · Enter run · Esc close${more}`));
     drawBelow([c.grey('─'.repeat(width)), ...rows]);
   };
 
@@ -194,12 +247,26 @@ export function attachSuggestions(rl, { getItems, isActive, onShiftTab, footer =
     const lineText = rl.line;
     if (isActive() && updateFiles()) return;
     state.mode = 'slash';
-    if (!isActive() || !lineText.startsWith('/') || /\s/.test(lineText) || lineText === state.dismissed) return hide();
-    state.dismissed = null;
-    const items = rankSuggestions(getItems(), lineText.slice(1));
+    if (!isActive() || lineText === state.dismissed) return hide();
+    // "/command" alone on the first line: every command, Enter runs it.
+    if (isFirstLine() && lineText.startsWith('/') && !/\s/.test(lineText)) {
+      state.dismissed = null;
+      const items = rankSuggestions(getItems(), lineText.slice(1));
+      if (!items.length) return hide();
+      state.items = items;
+      state.sel = 0; // typing always highlights the best match
+      return render();
+    }
+    // "/" later in the message: skills and custom commands, inserted where you are typing.
+    const q = slashAt(lineText, rl.cursor);
+    if (q === null) return hide();
+    const items = rankSuggestions(getItems().filter((it) => it.kind && it.kind !== 'builtin'), q);
     if (!items.length) return hide();
+    state.dismissed = null;
+    state.mode = 'inline';
+    state.mention = q;
     state.items = items;
-    state.sel = 0; // typing always highlights the best match
+    state.sel = 0;
     render();
   };
 
@@ -227,7 +294,43 @@ export function attachSuggestions(rl, { getItems, isActive, onShiftTab, footer =
       }
     }
     if (/^\x1b\[27;\d+;$/.test(k?.sequence ?? '')) { state.modified = ''; return; }
-    if (state.captured) { state.captured(s, k); return; }
+    // Bracketed paste: collect everything between the markers, then handle it as one piece.
+    if (k?.name === 'paste-start') {
+      if (state.captured) state.pasteCaptured = true;
+      else state.paste = '';
+      return;
+    }
+    if (k?.name === 'paste-end') {
+      state.pasteCaptured = false;
+      if (state.paste !== null) { const t = state.paste; state.paste = null; if (isActive()) finishPaste(t); else insert(t.replace(/\s+/g, ' ')); }
+      return;
+    }
+    if (state.paste !== null) {
+      state.paste += k?.name === 'return' || k?.name === 'enter' ? '\n' : k?.name === 'tab' ? '\t' : (s ?? '');
+      return;
+    }
+    if (state.captured) {
+      // A paste while a reply runs: its line breaks become new lines in the draft, not "send".
+      if (state.pasteCaptured && (k?.name === 'return' || k?.name === 'enter')) { state.captured('\n', { name: 'enter', sequence: '\n' }); return; }
+      state.captured(s, k);
+      return;
+    }
+    // Alt+V (and Ctrl+V where the terminal passes it through): attach what the clipboard holds.
+    if (onClipboard && isActive() && k?.name === 'v' && (k.meta || k.ctrl) && !k.shift) {
+      Promise.resolve(onClipboard()).then((text) => { if (text && isActive()) insert(text); }, () => {});
+      return;
+    }
+    // Esc twice on an empty prompt (no list open).
+    if (k?.name === 'escape' && onDoubleEscape && isActive() && !rl.line && !(state.items.length && state.shown)) {
+      const now = Date.now();
+      // Two quick presses can also arrive as one key ("ESC ESC", reported as meta+escape).
+      if (k.meta || now - state.lastEsc < 700) {
+        state.lastEsc = 0;
+        const text = onDoubleEscape();
+        if (text) { clear(); setLine(text); original('\r', { name: 'return', sequence: '\r' }); }
+      } else state.lastEsc = now;
+      return;
+    }
     if (k?.name === 'tab' && k.shift && onShiftTab && isActive()) { onShiftTab(); update(); return; }
     // Shift+Enter (and the other new-line keys): end this line and keep writing the same message.
     if (isNewlineKey(s, k) && rl.line !== undefined) {
@@ -247,6 +350,11 @@ export function attachSuggestions(rl, { getItems, isActive, onShiftTab, footer =
       }
       if (name === 'escape') {
         state.dismissed = rl.line;
+        hide();
+        return;
+      }
+      if (state.mode === 'inline' && (name === 'tab' || name === 'return' || name === 'enter')) {
+        insertMention(state.items[state.sel].name + ' ');
         hide();
         return;
       }
@@ -283,5 +391,6 @@ export function attachSuggestions(rl, { getItems, isActive, onShiftTab, footer =
     refresh: () => { if (isActive()) update(); },
     capture: (handler) => { state.captured = handler; },
     takeNewline: () => { const n = state.newline; state.newline = false; return n; },
+    insert,
   };
 }
