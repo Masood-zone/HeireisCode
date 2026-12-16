@@ -10,7 +10,7 @@ import { listSessions, loadSession, ago, findSession } from './src/sessions.js';
 import { describeCall, resetPermissions, renderTodos } from './src/tools.js';
 import { requestsLastMinute, fetchModelInfo, modelsFor, verifyKey, isAbort, effortFields } from './src/api.js';
 import { applyCredentials, isDevCheckout, loadCredentials, saveKey, removeKeys, maskKey, loginTarget, askHidden, readPiped, EXTRA_LOGINS, CREDENTIALS_FILE } from './src/auth.js';
-import { c, MARK, welcome, headerNote, userEcho, statusLine, planRows, rightAligned, line, out, rule, cols, MarkdownStream, toolHeader, truncate, setTheme, THEMES, currentTheme, modeBadge, Spinner } from './src/ui.js';
+import { c, MARK, welcome, headerNote, userEcho, statusLine, planRows, rightAligned, line, out, rule, cols, termCols, width, MarkdownStream, toolHeader, truncate, setTheme, THEMES, currentTheme, modeBadge, Spinner } from './src/ui.js';
 import { loadEnv, loadSettings, saveUserSetting, addUserSettingItem, maskSecrets, HOME, USER_SETTINGS, projectDir, warnings } from './src/config.js';
 import { createSession, setModel, resetHistory, refreshSystemPrompt, resumeInto, startSession, expandSlash, prepareInput, setPermissionMode } from './src/session.js';
 import { createRenderer } from './src/render.js';
@@ -21,7 +21,9 @@ import { HOOK_EVENTS } from './src/hooks.js';
 import { getProviders, pinnedContextWindow } from './src/providers.js';
 import { SKILL_TEMPLATE, loadSkills } from './src/skills.js';
 import { installSkills, removeSkill } from './src/skillinstall.js';
-import { attachSuggestions } from './src/suggest.js';
+import { attachSuggestions, inputRows } from './src/suggest.js';
+import { pastedFiles, fileAttachment, chipLabel, expandChips, readClipboard, imageMime, supportsVision, PASTE_CHIP_LINES, PASTE_CHIP_CHARS } from './src/attachments.js';
+import { listTurns, undoFrom, conflictsFrom } from './src/checkpoint.js';
 import { MODES, MODE_INFO, normalizeMode, nextMode } from './src/permissions.js';
 import { createSelect } from './src/select.js';
 import { createTypeahead, wrap } from './src/typeahead.js';
@@ -660,6 +662,101 @@ function showPlan() {
   for (const r of planRows(session.plan.text, cols() - 6)) line('     ' + r);
 }
 
+// ── Undo / rewind (checkpoints) ─────────────────────────────────────────────
+/**
+ * /undo: put back the files the newest reply changed. /rewind (or Esc Esc): choose a message and
+ * put back everything changed from it on. "force" skips the check for files you edited since.
+ */
+async function undoCommand(pick, arg) {
+  const turns = listTurns(session);
+  if (!turns.length) {
+    line(c.grey('  ⎿  Nothing to undo: HeireisChat has not changed any files in this session. (Changes made by shell commands are not tracked.)'));
+    return;
+  }
+  const relPath = (f) => path.relative(session.cwd, f) || f;
+  let target = turns[0];
+  if (pick) {
+    const count = (t) => t.files.length + t.moves.length;
+    const chosen = await choose('Put files back to how they were before…', turns,
+      (t) => truncate(t.label || '(no message)', cols() - 44) + c.grey(`  · ${ago(t.at)} · ${count(t)} file${count(t) === 1 ? '' : 's'}`),
+      { prompt: 'number (Enter to cancel)' });
+    if (!chosen) return;
+    if (typeof chosen !== 'object') { line(c.grey('  ⎿  Cancelled')); return; }
+    target = chosen;
+  }
+  let r = undoFrom(session, target.id, { force: /\bforce\b/.test(arg) });
+  if (r.conflicts.length) {
+    line(c.light('  ⎿  These files were changed after HeireisChat wrote them:'));
+    for (const f of r.conflicts) line('     ' + c.light(relPath(f)));
+    const question = 'Undo anyway? Your later changes to these files will be lost.';
+    const yes = selectMenu
+      ? (await select({ question: c.bold(question), options: ['Undo anyway', 'Cancel'], initial: 1 })) === 0
+      : /^y/i.test((await rl.question(c.accent(`  ${question} (y/N) ❯ `))).trim());
+    if (!yes) { line(c.grey('  ⎿  Nothing changed.')); return; }
+    r = undoFrom(session, target.id, { force: true });
+  }
+  const rows = [
+    ...r.restored.map((f) => c.green('  ↺ ') + c.light(relPath(f))),
+    ...r.deleted.map((f) => c.red('  ✕ ') + c.light(relPath(f)) + c.grey(' (created by HeireisChat, removed)')),
+    ...r.moved.map((m) => c.green('  ↺ ') + c.light(m.split(' → ').map(relPath).join(' → '))),
+    ...r.skipped.map((s) => c.grey('  · skipped ' + s)),
+  ];
+  line(c.grey(`  ⎿  Undid the file changes of ${r.turns} repl${r.turns === 1 ? 'y' : 'ies'}`) + c.grey(target.label ? ` (from "${truncate(target.label, 50)}")` : ''));
+  for (const row of rows) line('   ' + row);
+  line(c.grey('     Shell command effects are not undone.'));
+  const changed = [...r.restored, ...r.deleted].map(relPath);
+  session.pendingNotes = [...(session.pendingNotes ?? []),
+    `The user undid your file changes from ${r.turns} earlier turn${r.turns === 1 ? '' : 's'}${target.label ? ` (starting with "${truncate(target.label, 80)}")` : ''}. ` +
+    `These files are back to how they were before: ${changed.join(', ') || '(none)'}${r.moved.length ? `; moves reversed: ${r.moved.map((m) => m.split(' → ').map(relPath).join(' → ')).join(', ')}` : ''}. ` +
+    'Read them again before editing; do not redo those changes unless asked.'];
+}
+
+// ── Paste, drag and drop, clipboard ─────────────────────────────────────────
+let pasted = []; // attachments of the message being typed; their chips are [Image #1] etc.
+let promptNote = ''; // one line shown under the prompt (e.g. why a paste was not attached)
+
+/** Turn a paste into chips: dropped files, or long text. null: insert the text as typed. */
+function onPaste(text) {
+  promptNote = '';
+  const files = pastedFiles(text, session.cwd);
+  if (files) {
+    const chips = [];
+    for (const f of files) {
+      const r = path.relative(session.cwd, f);
+      // A text file inside the project: an @mention, the same as typing it.
+      if (!imageMime(f) && !r.startsWith('..') && !path.isAbsolute(r)) { chips.push('@' + r.replace(/\\/g, '/')); continue; }
+      const a = fileAttachment(f);
+      if (a.error) { promptNote = a.error; continue; }
+      pasted.push(a);
+      chips.push(chipLabel(a, pasted.length));
+    }
+    if (pasted.some((a) => a.kind === 'image') && !supportsVision(session.provider, session.model, settings)) {
+      promptNote = `${session.model} can't read images; it will only be told an image was attached. Pick a vision model with /model.`;
+    }
+    return chips.length ? chips.join(' ') + ' ' : '';
+  }
+  const t = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  if (t.split('\n').length >= PASTE_CHIP_LINES || t.length >= PASTE_CHIP_CHARS) {
+    pasted.push({ kind: 'paste', text: t });
+    return chipLabel(pasted.at(-1), pasted.length) + ' ';
+  }
+  return null;
+}
+
+/** Alt+V / Ctrl+V: attach the clipboard's image (or copied files). */
+async function onClipboard() {
+  promptNote = 'Reading the clipboard…';
+  suggestions.refresh();
+  let r = {};
+  try { r = await readClipboard(); } catch { /* treated as empty */ }
+  promptNote = '';
+  if (r.files?.length) return onPaste(r.files.map((f) => `"${f}"`).join(' ')) ?? '';
+  if (r.images?.length) return onPaste(`"${r.images[0]}"`) ?? '';
+  promptNote = 'The clipboard has no image or file to attach. (Paste text with your terminal\'s paste key.)';
+  suggestions.refresh();
+  return null;
+}
+
 // ── Slash commands ──────────────────────────────────────────────────────────
 const HELP = [
   [c.bold('Conversation'), ''],
@@ -670,6 +767,8 @@ const HELP = [
   ['/resume [id]', 'continue an earlier conversation (lists them if no ID given)'],
   ['/id', 'show this conversation\'s session ID'],
   ['/todos', 'show the current task list'],
+  ['/undo', 'put back every file the last reply changed (also Esc Esc → /rewind)'],
+  ['/rewind', 'pick an earlier message and put the files back to how they were before it'],
   [c.bold('Model & look'), ''],
   ['/model [spec]', 'pick or set the model, e.g. /model groq:llama-3.3-70b-versatile'],
   ['/models [prov] [all] [q]', 'browse a provider\'s pinned models; all: every model, e.g. /models nvidia all llama'],
@@ -677,7 +776,7 @@ const HELP = [
   ['/theme [name]', 'change the colour theme'],
   ['/plan [task|off]', 'plan mode: explore read-only and agree a plan before anything changes'],
   ['/mode [name]', 'permission mode: auto, manual, plan or ultracode'],
-  ['/think', 'toggle showing the model\'s reasoning'],
+  ['/think [auto]', 'toggle the model\'s reasoning; /think auto: skip it on small, clear edits (on by default)'],
   ['/effort', 'how hard the model thinks: low, medium, high (or off)'],
   [c.bold('Project'), ''],
   ['/init', `analyze the project and write ${MEMORY_FILE}`],
@@ -694,6 +793,9 @@ const HELP = [
   ['', ''],
   [c.bold('Shortcuts'), ''],
   ['@path[#L1-20]', 'attach a file (or lines of it) to your message'],
+  ['Paste / drag a file', 'images become [Image #1], other files and long text become chips; Alt+V pastes a clipboard image'],
+  ['/ mid-message', 'list skills and custom commands to name in your request'],
+  ['Esc Esc', 'on an empty prompt: undo the agent\'s file changes (/rewind)'],
   ['Shift+Tab', 'cycle modes: auto → manual → plan'],
   ['Esc / Ctrl+C', 'interrupt the current response'],
   ['Shift+Enter', 'new line in your message (also Ctrl+J, or \\ at line end; see /terminal-setup)'],
@@ -813,8 +915,18 @@ async function command(input) {
       return;
     }
     case '/think':
+      if (rest[0]?.toLowerCase() === 'auto') {
+        const want = rest[1]?.toLowerCase();
+        session.autoThinking = want === 'on' ? true : want === 'off' ? false : !session.autoThinking;
+        saveUserSetting('autoThinking', session.autoThinking);
+        line(c.grey('  ⎿  Auto thinking ') + (session.autoThinking ? c.green('on') + c.grey(' · small, clear edits skip extended thinking') : c.grey('off · every message uses the thinking setting')) + c.grey(' · saved'));
+        return;
+      }
       session.thinking = !session.thinking;
-      line(c.grey('  ⎿  Thinking ') + (session.thinking ? c.green('on') : c.grey('off')));
+      line(c.grey('  ⎿  Thinking ') + (session.thinking ? c.green('on') : c.grey('off')) + (session.autoThinking ? c.grey(' · auto: small, clear edits skip it (/think auto to change)') : ''));
+      return;
+    case '/undo': case '/rewind':
+      await undoCommand(name.toLowerCase() === '/rewind', argText.toLowerCase());
       return;
     case '/model':
       if (rest[0]) await switchModel(rest[0]);
@@ -928,7 +1040,7 @@ async function command(input) {
       for (const l of JSON.stringify(maskSecrets(settings), null, 2).split('\n')) line('     ' + c.grey(l));
       return;
     case '/status':
-      line(c.grey('  ⎿  ') + `provider ${c.light(session.provider.name)} · model ${c.light(session.model)} · thinking ${session.thinking ? 'on' : 'off'} · ` +
+      line(c.grey('  ⎿  ') + `provider ${c.light(session.provider.name)} · model ${c.light(session.model)} · thinking ${session.thinking ? 'on' : 'off'}${session.autoThinking ? ' (auto)' : ''} · ` +
         `${session.messages.length - 1} messages · ${contextLabel()} · max ${fmtK(session.maxTokens)} tokens/reply` +
         (session.provider.rpm ? ` · ${requestsLastMinute(session.provider)}/${session.provider.rpm} requests this minute` : '') +
         ` · ${session.skills.size} skills · ${session.memory.length} memory files · mode ` + modeBadge(session.permissions.mode));
@@ -965,23 +1077,37 @@ async function command(input) {
 
 // ── Main loop ───────────────────────────────────────────────────────────────
 let atPrompt = false;
+let firstLine = true; // on the first line of a message ("/command" runs only from there)
 const suggestions = attachSuggestions(rl, {
   getItems: suggestionItems,
   isActive: () => atPrompt && !busy && !asking,
+  isFirstLine: () => firstLine,
   onShiftTab: cycleMode,
+  onPaste,
+  onClipboard,
+  // Esc twice on an empty prompt: undo the agent's file changes (pick how far back).
+  onDoubleEscape: () => (listTurns(session).length ? '/rewind' : null),
   getCwd: () => session.cwd, // "@" lists this folder's files and folders
   // Under the input: a closing rule, then the mode on the left and how full the context is on the right.
-  footer: () => [c.grey('─'.repeat(cols())), statusLine(session.permissions.mode, session.contextTokens ? contextLabel() : '')],
+  footer: () => [
+    c.grey('─'.repeat(cols())),
+    statusLine(session.permissions.mode, session.contextTokens ? contextLabel() : ''),
+    ...(promptNote ? ['  ' + c.grey(truncate(promptNote, cols() - 4))] : []),
+  ],
 });
 if (suggestions.capture) {
   selectMenu = createSelect({ capture: suggestions.capture, onInterrupt: interrupt });
-  typeahead = createTypeahead({ capture: suggestions.capture, onInterrupt: interrupt, onBtw: startAside });
+  typeahead = createTypeahead({ capture: suggestions.capture, onInterrupt: interrupt, onBtw: startAside, getItems: suggestionItems });
 }
-// Ask the terminal to report Shift+Enter as its own key (xterm modifyOtherKeys; ignored where unsupported).
+// Ask the terminal to report Shift+Enter as its own key (xterm modifyOtherKeys) and to mark pastes
+// (bracketed paste), so a pasted path or block of text arrives as one piece. Ignored where unsupported.
 if (process.stdout.isTTY) {
-  out('\x1b[>4;1m');
-  process.on('exit', () => process.stdout.write('\x1b[>4m'));
+  out('\x1b[>4;1m\x1b[?2004h');
+  process.on('exit', () => process.stdout.write('\x1b[>4m\x1b[?2004l'));
 }
+
+/** Screen rows the last message took at the prompt (it wraps and can span several lines). */
+let lastInputRows = 1;
 
 /** Read one message. initial: text typed during the last reply and not sent (it is put back). */
 async function readInput(initial = '') {
@@ -989,13 +1115,16 @@ async function readInput(initial = '') {
   let prompt = PROMPT();
   const earlier = initial ? initial.split('\n') : [];
   let prefill = earlier.pop() ?? '';
+  const rowsOf = (p, s) => inputRows(width(p), s, s.length, termCols()).rows;
+  lastInputRows = 0;
   if (earlier.length) {
-    earlier.forEach((l, i) => line((i ? c.grey('… ') : PROMPT()) + l));
+    earlier.forEach((l, i) => { const p = i ? c.grey('… ') : PROMPT(); line(p + l); lastInputRows += rowsOf(p, l); });
     text = earlier.join('\n') + '\n';
     prompt = c.grey('… ');
   }
   for (;;) {
-    atPrompt = !text; // suggestions only on the first line of a message
+    atPrompt = true;
+    firstLine = !text;
     let part;
     suggestions.takeNewline(); // forget a Shift+Enter pressed in a question since the last line
     try {
@@ -1007,6 +1136,7 @@ async function readInput(initial = '') {
       suggestions.refresh(); // draw the frame and status line under the prompt
       part = await answer;
     } finally { atPrompt = false; suggestions.clear(); }
+    lastInputRows += rowsOf(prompt, part ?? '');
     // Shift+Enter, or "\" at the end of the line: keep writing the same message on a new line.
     if (suggestions.takeNewline()) { text += part + '\n'; prompt = c.grey('… '); continue; }
     if (part.endsWith('\\')) { text += part.slice(0, -1) + '\n'; prompt = c.grey('… '); continue; }
@@ -1048,9 +1178,12 @@ function notice() {
 
 let ideSelection = opts.file ? { file: opts.file, lines: opts.lines } : null;
 
-async function runPrompt(text) {
+async function runPrompt(text, images = []) {
   const { content, notes } = prepareInput(session, text, ideSelection ?? {});
   ideSelection = null; // only for the first prompt
+  if (images.length && !supportsVision(session.provider, session.model, settings)) {
+    notes.push(`${session.model} can't read images: it is only told that ${images.length === 1 ? 'an image was' : `${images.length} images were`} attached. Use a vision model (/model) to send them.`);
+  }
   for (const n of notes) line(c.grey('  ⧉ ' + n));
   if (notes.length) line();
   busy = true;
@@ -1058,7 +1191,7 @@ async function runPrompt(text) {
   const r = createRenderer();
   typeahead?.start(); // type, queue messages and ask /btw while the reply runs
   try {
-    const stats = await runTurn(session, content, { ask, select: selectMenu ? select : undefined, emit: r.emit, pause: r.pause, resume: r.resume }, controller.signal);
+    const stats = await runTurn(session, images.length ? { text: content, images } : content, { ask, select: selectMenu ? select : undefined, emit: r.emit, pause: r.pause, resume: r.resume }, controller.signal);
     if (!stats.blocked) footer(stats);
   } catch (e) {
     r.stop();
@@ -1115,16 +1248,28 @@ async function main() {
       const n = notice();
       if (n) line(rightAligned(n));
       rule();
+      pasted = [];
+      promptNote = '';
       try { input = await readInput(typeahead?.takeDraft() ?? ''); } catch { exit(); }
       const t = input.trim();
-      // Replace the input frame (and the notice over it) with the message on a shaded bar, like a transcript.
-      const up = `\x1b[${n ? 3 : 2}A\r\x1b[J`;
-      if (!t) { out(up); continue; }
-      if (!input.includes('\n') && input.length + 2 < cols()) { out(up); userEcho(t); }
+      // Replace the input frame (and the notice over it) with the message on a shaded bar, like a
+      // transcript. The input may have wrapped over several rows; when it is taller than the screen
+      // it stays as typed.
+      const rows = lastInputRows + 1 + (n ? 1 : 0);
+      const fits = rows < (process.stdout.rows || 24);
+      if (fits) out(`\x1b[${rows}A\r\x1b[J`);
+      if (!t) { if (!fits) line(); continue; }
+      if (fits) userEcho(t);
     }
+    // Chips from pastes ([Image #1], [Pasted text #2 +40 lines]) become their content.
+    const chips = pasted.length ? expandChips(input, pasted, session.cwd) : null;
+    pasted = [];
+    if (chips) input = chips.text;
+    const images = chips?.images ?? [];
     const trimmed = input.trim();
     if (!trimmed) continue;
     line();
+    for (const note of chips?.notes ?? []) line(c.grey('  ⧉ ' + note));
 
     let prompt = input;
     if (trimmed.startsWith('/') || trimmed === '?') {
@@ -1133,7 +1278,7 @@ async function main() {
       line();
     }
     const isInit = /^\/init\b/i.test(trimmed);
-    await runPrompt(prompt);
+    await runPrompt(prompt, images);
     if (isInit) { refreshSystemPrompt(session); line(c.grey(`  ⎿  Memory reloaded (${session.memory.length} file${session.memory.length === 1 ? '' : 's'})`)); }
     line();
   }

@@ -27,6 +27,8 @@ export function createSession({ cwd = process.cwd(), settings = {}, model, think
     model: null,
     modelSpec: null,
     thinking: thinking ?? settings.thinking ?? true,
+    // Skip extended thinking on small, clear edits (see triage.js); "autoThinking": false turns it off.
+    autoThinking: settings.autoThinking !== false,
     effort: settings.effort,
     maxTokens: DEFAULT_MAX_TOKENS,
     maxTurns: maxTurns ?? settings.maxTurns,

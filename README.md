@@ -89,7 +89,9 @@ h-chat
 | `/resume [id]` | Switch to an earlier conversation |
 | `/clear` | Start a new conversation (the old one stays saved) |
 | `/compact [focus]` | Summarize the conversation to free up context; optional text says what the summary should focus on |
-| `/think` | Show or hide the model's reasoning |
+| `/think` | Show or hide the model's reasoning. `/think auto` turns automatic skipping on or off (see below) |
+| `/undo` | Put back every file the last reply changed (files it created are removed) |
+| `/rewind` | Pick an earlier message and put the files back to how they were before it. `Esc` `Esc` on an empty prompt opens it |
 | `/model [name]` | Pick or switch the model (saved as your default). A model not in your list yet is added to it |
 | `/models [provider] [filter]` | Browse a provider's live model list |
 | `/providers` | Show providers and login status |
@@ -104,10 +106,21 @@ h-chat
 | `Esc` or `Ctrl+C` | Interrupt the current answer; `Ctrl+C` twice at the prompt to quit |
 | `Shift+Enter` | New line in your message. `Ctrl+J` and `\` at the end of a line do the same in any terminal; run `/terminal-setup` if Shift+Enter sends instead |
 | `@` | List the files and folders here: ↑ ↓ to choose, Tab or Enter to insert (a folder opens it) |
+| `/` in the middle of a message | List your skills and custom commands, so you can name one in a request ("build a pricing page with /frontend-design"). Works while a reply is running too |
+| Paste or drag a file in | Images become `[Image #1]` and are sent to the model as pictures; other files become `[File #2 name]` (files inside the project become `@path`); text of 2+ lines becomes `[Pasted text #3 +40 lines]`. Delete a chip to drop it |
+| `Alt+V` (or `Ctrl+V` where the terminal passes it on) | Attach the image (or the files) on the clipboard, e.g. a screenshot |
 | Typing while a reply runs | **Enter** queues your message; queued messages are sent together when the reply finishes. **Backspace** on an empty line takes the last one back to edit; **Esc** still interrupts |
 | `Shift+Tab` | Cycle modes: Auto → Manual → Plan |
 
 Menus (permission prompts, plan approval, `/mode`, `/model`, `/theme`, `/resume`) work with the arrow keys: **↑ ↓** to move, **Enter** to pick, a number to pick at once, **Esc** to cancel.
+
+The prompt grows with what you type: long lines wrap, the frame and status line stay under the last row, and the message shows in full in the transcript.
+
+**Images.** The model has to be able to read images: Anthropic, Gemini, GPT-4o/4.1/5, and models with `vl` or `vision` in the name (such as `nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b`). Mark others with `"visionModels": ["provider:model"]` in settings, or `"vision": true` in a model's `modelOptions`. Other models are told an image was attached but don't see it. Images must be under 5 MB (PNG, JPEG, GIF, WebP). Clipboard images are saved to `~/.heireischat/images/`.
+
+**Quick edits skip thinking.** A short, clear edit such as "make the submit button blue" runs with extended thinking off and low effort, so it is done in seconds. Questions, bugs, refactors, multi-step or project-wide work keep your normal setting, and "think hard" (or "ultrathink") in a message asks for more. Turn this off with `/think auto` or `"autoThinking": false`.
+
+**Undo.** Every file the agent writes, edits, appends to or moves is recorded per reply. `/undo` puts back the last reply's changes; `/rewind` (or `Esc` `Esc`) lets you pick how far back. If you changed one of those files yourself since, it asks before overwriting your changes. The model is told what was undone. Checkpoints last for the running session (not after `/resume` in a new process), and changes made by shell commands are not undone.
 
 ## What it can do
 
@@ -192,6 +205,8 @@ Any OpenAI-compatible provider works. Log in with `h-chat login <provider>`, the
 | Project snapshot | Git branch, package manager, scripts and the top of the folder tree go into the system prompt. `"projectSnapshot": false` turns it off | on |
 | Effort | `"effort"` in settings, or `/effort` | model default |
 | Thinking shown | `/think`, `--thinking` / `--no-thinking` | on |
+| Skip thinking on quick edits | `/think auto`, `"autoThinking": false` | on |
+| Models that read images | `"visionModels": ["provider:model"]` (added to the built-in list) | see above |
 | Data folder | `HEIREIS_CONFIG_DIR` | `~/.heireischat` |
 
 Settings files: `~/.heireischat/settings.json` (yours), `.heireischat/settings.json` (per project, commit it) and `.heireischat/settings.local.json` (per project, personal). Later files win; `/config` shows what is in effect.

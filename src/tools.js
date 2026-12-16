@@ -7,6 +7,7 @@ import { c, box, diffLines, truncate, line, cols, planRows } from './ui.js';
 import { renderSkill } from './skills.js';
 import { decide, READ_TOOLS, planModeBlock } from './permissions.js';
 import { HOME } from './config.js';
+import { recordBefore, recordAfter, recordMove } from './checkpoint.js';
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.pnpm-store', 'dist', 'build', '.next']);
 const MAX_OUTPUT = 20_000;
@@ -493,8 +494,10 @@ const impl = {
     if (lines.length > 12) preview.push(c.grey(`     … ${lines.length - 12} more lines`));
     const ok = await permit(ctx, 'file writes', `${exists ? 'Overwrite' : 'Create'} file`, [c.light(rel(ctx.cwd, full)), '', ...preview], `Do you want to ${exists ? 'overwrite' : 'create'} ${c.bold(path.basename(full))}?`);
     if (!ok.ok) return denied(ok, ctx);
+    recordBefore(ctx.session, full);
     await fs.mkdir(path.dirname(full), { recursive: true });
     await fs.writeFile(full, content, 'utf8');
+    recordAfter(ctx.session, full);
     return { summary: `Wrote ${lines.length} lines to ${rel(ctx.cwd, full)}`, result: `Wrote ${lines.length} lines to ${rel(ctx.cwd, full)}.` };
   },
 
@@ -510,7 +513,9 @@ const impl = {
     const ok = await permit(ctx, 'file writes', 'Append to file', [c.light(rel(ctx.cwd, full)), '', ...preview], `Add ${lines.length} lines to ${c.bold(path.basename(full))}?`);
     if (!ok.ok) return denied(ok, ctx);
     const sep = before && !before.endsWith('\n') && !content.startsWith('\n') ? '\n' : '';
+    recordBefore(ctx.session, full);
     await fs.appendFile(full, sep + content, 'utf8');
+    recordAfter(ctx.session, full);
     return { summary: `Added ${lines.length} lines to ${rel(ctx.cwd, full)}`, result: `Appended ${lines.length} lines to ${rel(ctx.cwd, full)} (now about ${startLine + lines.length - 1} lines).` };
   },
 
@@ -536,7 +541,9 @@ const impl = {
     const preview = applied.flatMap((r, i) => [...(i ? [''] : []), ...diffLines(r.startLine, r.oldShown, r.newShown, w)]);
     const ok = await permit(ctx, 'file edits', 'Edit file', [c.light(rel(ctx.cwd, full)), '', ...preview], `Do you want to make ${list.length > 1 ? 'these edits' : 'this edit'} to ${c.bold(path.basename(full))}?`);
     if (!ok.ok) return denied(ok, ctx);
+    recordBefore(ctx.session, full);
     await fs.writeFile(full, crlf ? updated.replace(/\n/g, '\r\n') : updated, 'utf8');
+    recordAfter(ctx.session, full);
     const added = applied.reduce((a, r) => a + r.added, 0), removed = applied.reduce((a, r) => a + r.removed, 0);
     const notes = applied.map((r) => `at line ${r.startLine}${r.count > 1 ? ` (${r.count} places)` : ''}${r.fuzzy ? ' (matched ignoring indentation/trailing spaces)' : ''}`);
     return {
@@ -557,6 +564,7 @@ const impl = {
     if (!ok.ok) return denied(ok, ctx);
     await fs.mkdir(path.dirname(dest), { recursive: true });
     await fs.rename(src, dest);
+    recordMove(ctx.session, src, dest);
     const refs = await findReferences(ctx.cwd, src, st.isDirectory(), dest);
     const inner = await relativeImports(ctx.cwd, dest, st.isDirectory());
     let note = refs.length

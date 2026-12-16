@@ -24,3 +24,12 @@ The `Shift+Enter` entry sends `ESC[13;2u` to whatever runs in the terminal. Leav
 ## Mention files
 
 Inside HeireisChat, type `@path/to/file` or `@path/to/file#L10-40` to attach a file or a range of lines to your message.
+
+## Images and files
+
+- Drag a file from the Explorer (hold `Shift` while dropping into the terminal) or paste its path: images become `[Image #1]`, other files `[File #2 name]`.
+- `Alt+V` attaches a screenshot or image from the clipboard. VS Code's terminal keeps `Ctrl+V` for pasting text, so use `Alt+V` there.
+
+## Undo
+
+`/undo` puts back the files the last reply changed; `Esc` `Esc` on an empty prompt (or `/rewind`) lets you pick how far back.

@@ -21,6 +21,8 @@ import { keysFor, resolveTarget, replyLimit } from './providers.js';
 import { runHooks } from './hooks.js';
 import { WRITE_TOOLS } from './permissions.js';
 import { shouldCompact, compactHistory, isContextOverflow, shouldPrune, pruneToolResults, estimateTokens } from './compact.js';
+import { triage, turnSettings } from './triage.js';
+import { beginTurn, endTurn } from './checkpoint.js';
 
 export { replyLimit };
 
@@ -70,6 +72,7 @@ Use the tools to work on the project. Rules:
 - For tasks with 3+ steps, keep a list with todo_write.
 - The permission mode is given in a <system-note>; follow the latest one. If the user denies an action, respect it.
 - Paths are relative to the project root.
+- Small, clear changes (a colour, a label, a value): make the edit directly, no plan.
 - Be brief. When done, say in one or two sentences what you did.`;
   }
   return head + `
@@ -87,6 +90,7 @@ Rules:
 - The permission mode is given in a <system-note> on the user's messages; follow the most recent one. If the user denies an action, respect it.
 - Paths are relative to the project root.
 - Keep answers short and direct. Use Markdown sparingly (short lists, \`code\`, fenced code blocks).
+- Match the effort to the task. For a small, clear change (a colour, a label, a value, a rename in one file), find the spot, make the edit and stop: no plan, no todo list, no exploring beyond what the edit needs.
 - When the task is done, give a one or two sentence summary of what you did.`;
 }
 
@@ -126,7 +130,10 @@ const PARALLEL_TOOLS = new Set(['read_file', 'list_dir', 'search', 'web_fetch', 
  * io: { emit(event), ask(question) → Promise<string> (interactive only), pause(), resume(label) }
  * Returns stats { requests, inTokens, outTokens, cachedTokens, retries, fallback, ms, interrupted, blocked, result }.
  */
-export async function runTurn(session, userText, io = {}, signal = new AbortController().signal) {
+export async function runTurn(session, userInput, io = {}, signal = new AbortController().signal) {
+  // userInput: the message text, or { text, images: [{ path, mime }] } for a message with pictures.
+  const userText = typeof userInput === 'string' ? userInput : String(userInput?.text ?? '');
+  const images = typeof userInput === 'object' && Array.isArray(userInput?.images) && userInput.images.length ? userInput.images : null;
   const emit = io.emit ?? (() => {});
   const stats = { requests: 0, inTokens: 0, outTokens: 0, cachedTokens: 0, retries: 0, fallback: null, ms: 0, interrupted: false, blocked: false, result: '' };
   const totals = (session.totals ??= { requests: 0, inTokens: 0, outTokens: 0, cachedTokens: 0, retries: 0, fallbacks: 0, turns: 0 });
@@ -151,8 +158,23 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
     content = `${content}\n\n${modeNote(mode)}`;
     session.modeAnnounced = mode;
   }
-  session.messages.push({ role: 'user', content });
+  // Things the model should know that happened outside the conversation (e.g. /undo restored files).
+  if (session.pendingNotes?.length) {
+    content = `${content}\n\n<system-note>\n${session.pendingNotes.join('\n')}\n</system-note>`;
+    session.pendingNotes = [];
+  }
+  const userMessage = { role: 'user', content };
+  if (images) userMessage.images = images;
+  session.messages.push(userMessage);
   save();
+
+  // Thinking discernment: small, clear edits skip extended thinking; "think hard" asks for more.
+  const level = session.isSubagent ? 'normal' : triage(userText).level;
+  if (!session.isSubagent && session.autoThinking !== false) {
+    if (level === 'simple' && (session.thinking || session.effort !== 'low')) emit({ type: 'notice', level: 'info', text: 'Quick edit: skipping extended thinking' });
+    if (level === 'deep') emit({ type: 'notice', level: 'info', text: 'Thinking carefully on this one' });
+  }
+  if (!session.isSubagent) beginTurn(session, userText);
 
   const ctx = {
     cwd: session.cwd,
@@ -209,14 +231,15 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
       // Plan mode may use its own model (planModel); after a failure, the fallback model.
       const planTarget = session.permissions?.mode === 'plan' ? settingTarget(session, 'planModel', emit) : null;
       const target = active ?? planTarget ?? { provider: session.provider, model: session.model, maxTokens: session.maxTokens, spec: session.modelSpec };
+      const tune = turnSettings(session, level, step);
       const sendTo = (t) => streamChat({
           provider: t.provider,
           keys: keysFor(t.provider, session.providers, settings),
           model: t.model,
           messages: session.messages,
           tools,
-          thinking: session.thinking,
-          effort: session.effort,
+          thinking: tune.thinking,
+          effort: tune.effort,
           settings,
           maxTokens: t.maxTokens,
           idleMs: idleMs(session),
@@ -226,7 +249,7 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
           on: {
             onRetry: (seconds, reason) => { stats.retries++; totals.retries++; emit({ type: 'retry', seconds, reason }); },
             // Models may still emit some reasoning when thinking is off: hide it then.
-            onReasoning: (text) => { if (session.thinking) emit({ type: 'thinking_delta', text }); },
+            onReasoning: (text) => { if (tune.thinking) emit({ type: 'thinking_delta', text }); },
             onContent: (text) => emit({ type: 'text_delta', text }),
             onToolDelta: (name, args) => emit({ type: 'tool_delta', name, path: /"path"\s*:\s*"([^"]+)"/.exec(args)?.[1], chars: args.length }),
           },
@@ -315,7 +338,7 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
     }
   } finally {
     stats.ms = Date.now() - t0;
-    if (!session.isSubagent) totals.turns++;
+    if (!session.isSubagent) { totals.turns++; endTurn(session); }
     save();
   }
 

@@ -5,12 +5,14 @@
 //   /btw <question>  ask a side question now, without waiting (see btw.js)
 //   Backspace        on an empty draft, takes the last queued message back to edit it
 //   Ctrl+U           clear the draft          Ctrl+C   clear the draft, or interrupt if it's empty
+//   "/"              lists commands (at the start) or skills (later in the draft); ↑ ↓ select, Tab inserts
 // Esc is left to the global handler in cli.js, which interrupts the reply.
 import { c, setLive, termCols } from './ui.js';
-import { isNewlineKey } from './suggest.js';
+import { isNewlineKey, rankSuggestions, slashAt } from './suggest.js';
 
 const DRAFT_ROWS = 4;
 const ASIDE_ROWS = 6;
+const SUGGEST_ROWS = 5;
 
 /** Cut plain text to n columns. */
 const fit = (s, n) => { const a = [...s]; return a.length > n ? a.slice(0, Math.max(0, n - 1)).join('') + '…' : s; };
@@ -30,8 +32,20 @@ export function wrap(text, w) {
  * capture(handler | null): take keys from readline (suggest.js).
  * onInterrupt(): Ctrl+C on an empty draft.   onBtw(question): "/btw question" was entered.
  */
-export function createTypeahead({ capture, onInterrupt, onBtw }) {
-  const st = { draft: '', queue: [], aside: null, active: false, suspended: false, note: '' };
+export function createTypeahead({ capture, onInterrupt, onBtw, getItems = () => [] }) {
+  const st = { draft: '', queue: [], aside: null, active: false, suspended: false, note: '', sel: 0 };
+
+  /** The "/" suggestions for the draft: { query, items } or null. */
+  const suggestions = () => {
+    const last = st.draft.split('\n').at(-1);
+    const whole = !st.draft.includes('\n') && /^\/[\w.:-]*$/.test(st.draft);
+    const q = whole ? st.draft.slice(1) : slashAt(last, last.length);
+    if (q === null) return null;
+    let items = getItems();
+    if (!whole) items = items.filter((it) => it.kind && it.kind !== 'builtin');
+    items = rankSuggestions(items, q);
+    return items.length ? { query: q, items } : null;
+  };
 
   const rows = () => {
     const w = termCols() - 1;
@@ -57,6 +71,18 @@ export function createTypeahead({ capture, onInterrupt, onBtw }) {
         const last = start + i === lines.length - 1;
         out.push(head + c.light(fit(l, w - 3)) + (last ? c.accent('▌') : ''));
       });
+      const sug = suggestions();
+      if (sug) {
+        const sel = Math.min(st.sel, sug.items.length - 1);
+        const start = Math.min(Math.max(0, sel - SUGGEST_ROWS + 1), Math.max(0, sug.items.length - SUGGEST_ROWS));
+        sug.items.slice(start, start + SUGGEST_ROWS).forEach((it, i) => {
+          const on = start + i === sel;
+          const name = fit('/' + it.name, 28).padEnd(30);
+          out.push((on ? c.accent('  ❯ ' + name) : c.light('    ' + name)) + c.grey(fit(it.desc || '', Math.max(10, w - 36))));
+        });
+        out.push(c.grey(fit('  ↑↓ select · tab insert', w)));
+        return out;
+      }
       out.push(c.grey(fit(st.note || '  enter to queue · shift+enter new line · /btw <question> to ask on the side · ⌫ edits the last queued · esc interrupts', w)));
     }
     return out;
@@ -80,6 +106,21 @@ export function createTypeahead({ capture, onInterrupt, onBtw }) {
 
   const handle = (s, k = {}) => {
     st.note = '';
+    const sug = (k.name === 'up' || k.name === 'down' || k.name === 'tab') ? suggestions() : null;
+    if (sug && (k.name === 'up' || k.name === 'down')) {
+      const n = sug.items.length;
+      st.sel = (Math.min(st.sel, n - 1) + (k.name === 'up' ? -1 : 1) + n) % n;
+      draw();
+      return;
+    }
+    if (sug && k.name === 'tab') {
+      const it = sug.items[Math.min(st.sel, sug.items.length - 1)];
+      st.draft = st.draft.slice(0, st.draft.length - sug.query.length) + it.name + ' ';
+      st.sel = 0;
+      draw();
+      return;
+    }
+    if (s && !k.ctrl && !k.meta) st.sel = 0; // typing narrows the list: highlight the best match again
     if (isNewlineKey(s, k)) st.draft += '\n';
     else if (k.name === 'return' || k.name === 'enter') {
       if (st.draft.endsWith('\\')) st.draft = st.draft.slice(0, -1) + '\n';

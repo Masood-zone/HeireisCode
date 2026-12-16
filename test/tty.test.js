@@ -40,7 +40,7 @@ const KEYS = { shiftEnter: '\x1b[13;2u', xtermShiftEnter: '\x1b[27;2;13~', ctrlJ
 const tick = () => new Promise((r) => setTimeout(r, 20));
 
 /** A readline on a fake TTY, with suggestions attached, and everything drawn collected in `screen.text`. */
-function terminal({ cwd } = {}) {
+function terminal({ cwd, ...extra } = {}) {
   const input = new PassThrough();
   input.isTTY = true;
   input.setRawMode = () => {};
@@ -52,11 +52,13 @@ function terminal({ cwd } = {}) {
   const rl = readline.createInterface({ input, output, terminal: true });
   const state = { mode: 'auto', atPrompt: false };
   const ui = attachSuggestions(rl, {
-    getItems: () => [{ name: 'plan', args: '[task|off]', desc: 'plan mode' }, { name: 'help', desc: 'all commands' }, { name: 'mode', desc: 'permission mode' }],
+    getItems: () => [{ name: 'plan', args: '[task|off]', desc: 'plan mode' }, { name: 'help', desc: 'all commands' }, { name: 'mode', desc: 'permission mode' },
+      { name: 'frontend-design', args: '<task>', desc: 'design pages', kind: 'skill' }],
     isActive: () => state.atPrompt,
     onShiftTab: () => { state.mode = nextMode(state.mode); },
     footer: () => ['─'.repeat(100), statusLine(state.mode, '1k/1M context')],
     ...(cwd ? { getCwd: () => cwd } : {}),
+    ...extra,
   });
   const press = async (...keys) => { for (const k of keys) { input.write(KEYS[k] ?? k); await tick(); } };
   const close = () => { rl.close(); process.stdout.write = realWrite; };
@@ -263,6 +265,87 @@ test('tty: the live rows are lifted before output that reaches them and drawn ag
     setLive([]);
     assert.equal(t.screen.text, '\x1b7\x1b[1E\x1b[J\x1b8');
   } finally { setLive([]); t.close(); }
+});
+
+test('tty: a bracketed paste arrives as one piece; onPaste turns it into a chip and nothing is sent', async () => {
+  const pastes = [];
+  const t = terminal({ onPaste: (text) => { pastes.push(text); return text.includes('.png') ? '[Image #1] ' : null; } });
+  try {
+    t.state.atPrompt = true;
+    const answer = t.rl.question('❯ ');
+    await t.press('see ', '\x1b[200~"C:\\shots\\a b.png"\x1b[201~');
+    assert.deepEqual(pastes, ['"C:\\shots\\a b.png"']);
+    assert.equal(t.rl.line, 'see [Image #1] ');
+    // A multi-line paste that onPaste leaves alone goes in on one line, not as Enter presses.
+    await t.press('\x1b[200~one\rtwo\r\x1b[201~');
+    assert.equal(t.rl.line, 'see [Image #1] one two');
+    await t.press('enter');
+    assert.equal(await answer, 'see [Image #1] one two');
+  } finally { t.close(); }
+});
+
+test('tty: "/" later in the message lists skills only; Enter inserts it without sending', async () => {
+  const t = terminal();
+  try {
+    t.state.atPrompt = true;
+    const answer = t.rl.question('❯ ');
+    t.screen.text = '';
+    await t.press('make a page with /fr');
+    assert.match(t.screen.text, /❯ \/frontend-design/);
+    assert.match(t.screen.text, /Tab\/Enter insert/);
+    assert.doesNotMatch(t.screen.text, /\/help/);
+    await t.press('enter');
+    assert.equal(t.rl.line, 'make a page with /frontend-design ');
+    await t.press('n', 'o', 'w', 'enter');
+    assert.equal(await answer, 'make a page with /frontend-design now');
+  } finally { t.close(); }
+});
+
+test('tty: Esc twice on an empty prompt submits what onDoubleEscape returns', async () => {
+  const t = terminal({ onDoubleEscape: () => '/rewind' });
+  try {
+    t.state.atPrompt = true;
+    const answer = t.rl.question('❯ ');
+    await t.press('esc');
+    await new Promise((r) => setTimeout(r, 30));
+    await t.press('esc');
+    // Two quick presses arrive as one "ESC ESC" key, or as two keys: both count.
+    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(await answer, '/rewind');
+  } finally { t.close(); }
+});
+
+test('tty: the footer goes under the last row of input that wraps over several rows', async () => {
+  const { inputRows } = await import('../src/suggest.js');
+  assert.deepEqual(inputRows(2, 'x'.repeat(250), 250, 100), { rows: 3, cursorRow: 2 });
+  assert.deepEqual(inputRows(2, 'x'.repeat(250), 10, 100), { rows: 3, cursorRow: 0 });
+  const t = terminal();
+  try {
+    t.state.atPrompt = true;
+    const answer = t.rl.question('❯ ');
+    await t.press('y'.repeat(150));
+    await t.press('\x1b[H'); // Home: cursor on the first row of the input
+    t.screen.text = '';
+    t.ui.refresh();
+    assert.match(t.screen.text, /\x1b7\x1b\[1B\x1b\[1E\x1b\[J/); // one row down past the input before drawing
+    await t.press('enter');
+    assert.equal((await answer).length, 150);
+  } finally { t.close(); }
+});
+
+test('tty: while a reply runs, "/" in the draft lists commands; Tab completes', async () => {
+  let captured = null;
+  const ta = createTypeahead({ capture: (h) => { captured = h; }, getItems: () => [{ name: 'help', desc: 'all' }, { name: 'frontend-design', desc: 'pages', kind: 'skill' }] });
+  ta.start();
+  try {
+    for (const ch of '/he') captured(ch, { name: ch, sequence: ch });
+    assert.ok(ta.rows().some((r) => /❯ \/help/.test(r)));
+    captured('\t', { name: 'tab', sequence: '\t' });
+    assert.equal(ta.takeDraft(), '/help ');
+    for (const ch of 'use /fro') captured(ch, { name: ch, sequence: ch });
+    captured('\t', { name: 'tab', sequence: '\t' });
+    assert.equal(ta.takeDraft(), 'use /frontend-design ');
+  } finally { ta.stop(); }
 });
 
 if (DRIVER) {

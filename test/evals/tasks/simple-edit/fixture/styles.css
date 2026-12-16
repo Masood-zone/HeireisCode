@@ -1,0 +1,4 @@
+body { font-family: system-ui, sans-serif; margin: 0; }
+.header { padding: 16px; border-bottom: 1px solid #ddd; }
+.submit-button { color: white; background-color: red; border: 0; padding: 8px 16px; }
+.cancel-button { color: #333; background-color: #eee; border: 0; padding: 8px 16px; }
