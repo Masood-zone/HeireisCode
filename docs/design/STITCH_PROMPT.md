@@ -1,4 +1,9 @@
-# HeireisChat Code: Stitch design prompts (web app, light mode)
+# HeireisCode: Stitch design prompts (light mode)
+
+**HeireisCode** is one app with two builds that share this design: the web app (served on your
+own machine by the `h-chat` CLI) and the desktop app (Electron). The screens below show the web
+app; screen 12 shows the same app in its desktop window. The only visible difference is the
+window frame. (The terminal tool itself keeps its own name, HeireisChat CLI.)
 
 How to use this file:
 
@@ -16,7 +21,7 @@ How to use this file:
 ## Master prompt (paste first)
 
 ```
-Design "HeireisChat Code", a light-mode web app for working with an AI coding agent on a project
+Design "HeireisCode", a light-mode web app for working with an AI coding agent on a project
 on your computer. It is the visual home of h-chat, an agent that reads and edits files, runs
 commands and searches the web, and always asks before it does anything risky. Think of the
 calm, focused feel of the Claude Code desktop app or Linear: a quiet tool for serious work.
@@ -24,16 +29,15 @@ This is NOT a terminal and must not look like one: no black windows, no monospac
 no ASCII art. Monospace is used only for code, file paths and commands.
 
 Light mode is the main look. The app should feel warm, bright and premium, like good paper.
-Later it will become a desktop app, so design it as an app window, not a marketing site:
-no hero banners, no footers, no stock imagery.
+The same screens will also ship as the HeireisCode desktop app, so design it as an
+app window, not a marketing site: no hero banners, no footers, no stock imagery.
 
 Brand
 - Logo: the uploaded halo H: two rounded vertical bars with a gold halo threaded through them
   and three swept gold strokes as wings on each side. On light backgrounds draw the bars in
   Deep Navy #14213D and the halo and wings in Muted Gold #B8963E. Below 32 px show only the H
   and halo, no wings.
-- Wordmark: "Heireis" in Deep Navy + "Chat" in Muted Gold, geometric sans (Space Grotesk, bold).
-  The product area is labelled "Code" next to it in grey.
+- Wordmark: "Heireis" in Deep Navy + "Code" in Muted Gold, geometric sans (Space Grotesk, bold).
 
 Colour tokens (use exactly these)
 - app background      #FBF9F4   warm off-white
@@ -100,7 +104,7 @@ How the agent's work appears in the conversation
 ### 01 — Home / new session
 
 ```
-Screen "01 Home": what you see when you open HeireisChat Code with no session open.
+Screen "01 Home": what you see when you open HeireisCode with no session open.
 Sidebar as in the master layout, with a short session list. The main area is mostly empty
 warm off-white. Centred, a little above the middle: the halo H logo at 56 px, then
 "What should we build in acme-api?" in Space Grotesk 28 px navy, then the composer
@@ -250,6 +254,19 @@ column fills the remaining width with 24 px side padding. The right panel opens 
 overlay instead of pushing content.
 ```
 
+### 12 — HeireisCode desktop window
+
+```
+Screen "12 Desktop": screen 02 as the "HeireisCode" desktop app on Windows 11, 1440 × 900.
+No browser chrome. The app draws its own title bar, 40 px tall, ivory #F5F1E6, merged with
+the top of the sidebar: on the left the small halo H mark (no wings) and the wordmark
+"Heireis" navy + "Code" Muted Gold; in the middle the session title in muted text, which is
+also the drag area; on the right the native minimise, maximise and close buttons in the
+Windows style, on the same ivory background. Everything else is identical to screen 02.
+Also show, as a small inset in the corner of the canvas, the macOS version of the same title
+bar: traffic-light buttons on the left, then the mark and wordmark.
+```
+
 ---
 
 ## If Stitch drifts
@@ -258,4 +275,5 @@ overlay instead of pushing content.
 - It makes the gold text hard to read → "Use #8A6C22 for gold text and #B8963E only for icons and the logo."
 - It adds marketing elements → "This is an app window: no hero, no footer, no illustrations."
 - It puts tool calls in big cards → "Tool calls are compact single rows with a chevron; only expanded diffs and code are cards."
+- It renames the product → "The app is called HeireisCode: wordmark 'Heireis' in navy + 'Code' in Muted Gold, on every screen."
 - The logo changes → "Use the uploaded halo H exactly: navy bars, gold halo and three gold wing strokes per side."
