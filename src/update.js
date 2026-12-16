@@ -1,12 +1,16 @@
 // h-chat update: update HeireisChat in place.
 //   1. If the install folder is a git checkout: git pull --ff-only, then reinstall dependencies.
-//   2. Otherwise, if the package is published on npm: npm install -g heireischat-cli@latest.
+//   2. Otherwise, if the package is published on npm: npm install -g <package name>@latest.
 //   3. Otherwise explain how to make updates possible.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
 import { c } from './ui.js';
 
+// npm commands run from the home folder: in the install folder npm would apply the package's own
+// devEngines (pnpm only) and refuse to run.
+const NPM_CWD = os.homedir();
 const run = (cmd, cwd) => spawnSync(cmd, { cwd, shell: true, encoding: 'utf8', windowsHide: true });
 const pkg = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch { return {}; } };
 const version = (dir) => pkg(dir).version ?? '?';
@@ -41,12 +45,12 @@ export function selfUpdate(installDir) {
   }
 
   const name = pkg(installDir).name || 'heireischat-cli';
-  const view = run(`npm view ${name} version`, installDir);
+  const view = run(`npm view ${name} version`, NPM_CWD);
   const latest = view.status === 0 ? view.stdout.trim() : null;
   if (latest) {
     if (!newer(latest, before)) { console.log(c.green(`You already have the latest version (${before}).`)); return 0; }
     console.log(`Updating ${before} → ${latest} with npm…`);
-    const inst = run(`npm install -g ${name}@latest`, installDir);
+    const inst = run(`npm install -g ${name}@latest`, NPM_CWD);
     process.stdout.write(inst.stdout);
     if (inst.status !== 0) { console.log(c.red(inst.stderr.trim() || 'npm install failed.')); return 1; }
     console.log(c.green(`Updated to ${latest}.`));
@@ -111,7 +115,7 @@ export async function checkForUpdate(installDir, cacheFile, { maxAgeMs = 12 * 36
       if (behind !== null) available = Number(behind) > 0;
     }
   } else {
-    const latest = await runAsync(`npm view ${pkg(installDir).name || 'heireischat-cli'} version`, installDir, 15_000);
+    const latest = await runAsync(`npm view ${pkg(installDir).name || 'heireischat-cli'} version`, NPM_CWD, 15_000);
     if (latest) available = newer(latest, start.version);
   }
   if (available !== null) {

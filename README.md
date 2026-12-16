@@ -1,76 +1,298 @@
-<p align="center"><img src="assets/logo.svg" alt="HeireisChat" width="360"></p>
+# HeireisChat CLI (`h-chat`)
 
-# HeireisCode
+An AI coding agent for your terminal. Ask it something in plain language and it reads your project, edits and creates files, and runs commands, asking you before it changes anything. It uses NVIDIA NIM models by default (`qwen/qwen4-35b-a3b`; also `moonshotai/kimi-k3.1-pro` with a 400K-token context, `nvidia/nemotron-3.5-super-vl-120b-a12b` and `z-ai/glm-5.3-flash`) and works with other providers too.
 
-`h-chat`: an AI coding agent for your terminal.
+```
+  ▄▄ ▄█▄ ▄▄
+ ▀▄▄  ▀  ▄▄▀    HeireisChat CLI v2.0.1
+  ▄▄▄   ▄▄▄     qwen/qwen4-35b-a3b · NVIDIA NIM
+  ███▄▄▄███     C:\Users\you\my-project
+  ███   ███
 
-## Setup (5 minutes)
+│ /help for commands · @file to attach · shift+tab to cycle modes · esc to interrupt
 
-**1. Install Node.js 22** from <https://nodejs.org>, then install pnpm:
+❯ add a dark-mode toggle to index.html
 
-```bash
-npm install -g pnpm
-pnpm setup
+⏺ Read(index.html)
+  ⎿  Read 240 lines
+⏺ Update(index.html)
+  ⎿  Updated index.html: +18 -2 lines
+────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)        4k/400k context (1%)
 ```
 
-Close the terminal and open a new one.
+## Install
 
-**2. Get the code:**
-
-```bash
-git clone https://github.com/masood-zone/HeireisCode.git
-cd HeireisCode
-pnpm install
-```
-
-**3. Make `h-chat` a command:**
+You need **Node.js 20.12 or newer** (<https://nodejs.org>).
 
 ```bash
-pnpm add -g "link:$(pwd)"
+npm install -g @heireistechcompany/heireischat-cli
 ```
 
-**4. Log in** with your API key:
+`pnpm add -g` and `yarn global add` work too. This installs the `h-chat` command (`heireis` is an alias).
+
+## Log in (once)
+
+`h-chat` won't start until you log in with an API key. Every user brings their own free NVIDIA key:
+
+1. Sign in at <https://build.nvidia.com>.
+2. Open any model page and click **Get API Key**. Keys start with `nvapi-`.
+3. Run:
 
 ```bash
-h-chat login        # paste your NVIDIA API key (starts with nvapi-)
+h-chat login
 ```
 
-No key yet? Get a free one at <https://build.nvidia.com> (sign in → open any model → **Get API Key**). The key is checked and saved to `~/.heireischat/config.json`, readable only by you. `h-chat whoami` shows where you are logged in; `h-chat logout` forgets the key.
+Paste the key when asked (it shows as `***`). It is checked with NVIDIA and saved to `~/.heireischat/config.json`, readable only by you. It is never stored in your projects, and `.env` files are not read.
 
-<details><summary>Working on HeireisChat itself?</summary>
+| Command | What it does |
+|---|---|
+| `h-chat login` | Log in to NVIDIA NIM (paste your key) |
+| `h-chat login <provider>` | Log in to another provider or web search, e.g. `h-chat login groq`, `h-chat login tavily` |
+| `h-chat login nvidia-<name>` | Add an extra NVIDIA key, used as provider `nvidia-<name>` |
+| `h-chat login --token <key>` | Log in without a prompt (also: `echo $KEY \| h-chat login`) |
+| `h-chat whoami` | Show which providers you are logged in to |
+| `h-chat logout [provider]` | Forget a saved key (all of them without a provider) |
 
-A git checkout also reads `.env` files, so `hvault pull` in this folder (after `npm install -g heireisvault-cli` and `hvault login`) still works. The published package ignores `.env` files: there, `h-chat login` is the only way in (or a real `NVIDIA_API_KEY` environment variable on CI).
-</details>
+On CI or in containers, set the key as an environment variable instead (`NVIDIA_API_KEY`, `GROQ_API_KEY`, …). An environment variable overrides the saved key.
 
-**5. Run it** inside any project:
+## Use it
+
+Run `h-chat` inside the project folder you want to work on. The agent can only touch files inside that folder.
 
 ```bash
 cd my-project
 h-chat
 ```
 
-## Everyday use
-
-| Do this | To |
+| Command | What it does |
 |---|---|
-| `h-chat` | start chatting in the current folder |
-| `h-chat -c` | continue your last conversation |
-| `h-chat resume` | pick an older conversation |
-| type `/` | see all commands |
-| `Shift+Tab` or `/mode` | switch permission mode: **Auto** (default; risky commands ask), **Manual** (everything asks), **Plan** (read-only until you approve a plan), **UltraCode** (nothing asks) |
-| `/plan <task>` | plan first: it explores read-only, shows you a plan, and only starts changing files once you approve it |
-| `h-chat skills add "<npx claude-code-templates … --skill a,b>"` | install skills from the claude-code-templates catalog |
-| `Esc` | stop the current answer |
+| `h-chat` | Start a new conversation in the current folder |
+| `h-chat "fix the failing test"` | Start with a first prompt |
+| `h-chat -c` | Continue the most recent conversation here |
+| `h-chat resume` | List saved conversations and pick one |
+| `h-chat resume <id>` | Continue a conversation by ID (the last 6 characters are enough) |
+| `h-chat sessions` | List saved conversations with their IDs |
+| `h-chat providers` | Show providers and whether you are logged in to each |
+| `h-chat models [provider] [all] [filter]` | List a provider's models |
+| `h-chat skills list \| add \| remove` | Manage skills (see [Skills](#skills)) |
+| `h-chat update` | Update to the newest version |
+| `h-chat --help` / `--version` | Show all options / the version |
+
+### Inside a session
+
+| Input | What it does |
+|---|---|
+| `/help` | All commands and shortcuts |
+| `/resume [id]` | Switch to an earlier conversation |
+| `/clear` | Start a new conversation (the old one stays saved) |
+| `/compact [focus]` | Summarize the conversation to free up context; optional text says what the summary should focus on |
+| `/think` | Show or hide the model's reasoning |
+| `/model [name]` | Pick or switch the model (saved as your default). A model not in your list yet is added to it |
+| `/models [provider] [filter]` | Browse a provider's live model list |
+| `/providers` | Show providers and login status |
+| `/plan [task]` | Turn on plan mode (and start planning a task); `/plan` again shows the plan, `/plan off` leaves |
+| `/mode [name]` | Switch permission mode |
+| `/status` | Model, context used, requests used this minute |
+| `/config` | Show the settings in effect |
+| `/id` | Show this conversation's ID |
+| `/btw <question>` | A quick side question, answered without tools and kept out of the conversation. Works while a reply is running |
+| `Esc` or `Ctrl+C` | Interrupt the current answer; `Ctrl+C` twice at the prompt to quit |
+| `Shift+Enter` | New line in your message. `Ctrl+J` and `\` at the end of a line do the same in any terminal; run `/terminal-setup` if Shift+Enter sends instead |
+| `@` | List the files and folders here: ↑ ↓ to choose, Tab or Enter to insert (a folder opens it) |
+| Typing while a reply runs | **Enter** queues your message; queued messages are sent together when the reply finishes. **Backspace** on an empty line takes the last one back to edit; **Esc** still interrupts |
+| `Shift+Tab` | Cycle modes: Auto → Manual → Plan |
+
+Menus (permission prompts, plan approval, `/mode`, `/model`, `/theme`, `/resume`) work with the arrow keys: **↑ ↓** to move, **Enter** to pick, a number to pick at once, **Esc** to cancel.
+
+## What it can do
+
+It reads, lists and searches files; creates, overwrites, appends to, edits and moves files; runs shell commands (PowerShell on Windows, bash elsewhere); fetches web pages and searches the web. Whether it asks first depends on the permission mode.
+
+### Permission modes
+
+| | **Auto** (default) | **Manual** | **Plan** | **UltraCode** |
+|---|---|---|---|---|
+| Read, list, search files | runs | asks | runs | runs, anywhere on disk |
+| Create or edit files in the project | runs | asks | **refused** | runs, anywhere on disk |
+| Safe commands (`git status`, `npm test`, `ls`, `tsc`…) | runs | asks | read-only ones run (`git status/diff/log`, `ls`, `cat`, `grep`…); the rest are refused | runs |
+| Risky or unknown commands (`rm -rf`, `git push`, `npm publish`, `-g` installs, `curl … \| sh`, `sudo`…) | **asks** | asks | refused | runs |
+| Web search and fetch | runs | asks | runs | runs |
+| `.env` files | blocked | blocked | blocked | **allowed** |
+
+- Start in a mode: `h-chat --mode manual` (or `auto`, `plan`, `ultracode`). `--dangerously-skip-permissions` is the same as `--mode ultracode`.
+- Change it in a session: `/mode` (picker) or `/mode manual`. **Shift+Tab** cycles Auto → Manual → Plan. UltraCode is only reachable with `/mode ultracode` or `--mode`, and `/mode` makes you type `yes` first.
+- `/mode` saves your choice as the default (`"permissions": { "mode": "auto" }` in `~/.heireischat/settings.json`), except Plan, which is for one task at a time. A team can set a default per project in `.heireischat/settings.json`.
+- At each prompt you can choose **yes**, **yes for the rest of this session**, or **no, and tell it what to do instead**.
+- In Auto mode a command runs on its own only if every part of it (split on `&&`, `;`, `|`) is on the safe list and nothing in it looks destructive. Anything it doesn't recognise asks.
+
+### Plan mode
+
+Use it for bigger changes, when you want to agree on the approach before any file is touched.
+
+1. `/plan add a login page` (or Shift+Tab to **⏸ plan mode on**, then describe the task).
+2. HeireisChat explores the project read-only and may ask you questions.
+3. It shows the plan and asks **Would you like to proceed?**
+   - **Yes, and auto-accept edits** switches to Auto and it starts building.
+   - **Yes, and manually approve edits** switches to Manual.
+   - **No, keep planning** lets you say what to change; it revises the plan and asks again.
+4. Plans are saved to `~/.heireischat/plans/`. `/plan show` prints the current one; `/plan off` leaves plan mode.
+
+### Safety
+
+- In Auto and Manual, file tools are confined to the folder you started `h-chat` in, and `.env` and `.env.*` files are never read, written or searched.
+- **UltraCode turns those guards off.** Use it only in a folder you can afford to lose, or one under git with everything committed.
+- Commands time out after 2 minutes, and their output is capped.
+
+## Conversations are saved
+
+Every conversation is saved as you go to `~/.heireischat/sessions/`, grouped by project folder (the 30 most recent per folder are kept). If you close the terminal or interrupt a task, run `h-chat -c` and type `continue`. Saved conversations contain the files the agent read, and they stay on your machine.
+
+## Rate limits
+
+NVIDIA's free tier allows **40 requests per minute per key**. Every agent step (each tool call round) is one request. `h-chat` shows usage after each answer, slows down before hitting the limit, and retries automatically if the server says to wait.
+
+## Providers and models
+
+Any OpenAI-compatible provider works. Log in with `h-chat login <provider>`, then pick a model with `-m <provider>:<model>` or `/model`:
+
+| Provider | Log in with | Example model spec |
+|---|---|---|
+| NVIDIA NIM (default) | `h-chat login` | `nvidia:qwen/qwen4-35b-a3b` |
+| Extra NVIDIA keys | `h-chat login nvidia-work` | `nvidia-work:deepseek-ai/…` |
+| OpenAI / Anthropic | `h-chat login openai` / `anthropic` | `anthropic:claude-sonnet-5-5` |
+| OpenRouter / Groq / Together | `h-chat login openrouter` / `groq` / `together` | `groq:<model>` |
+| DeepSeek / Mistral / Gemini | `h-chat login deepseek` / `mistral` / `gemini` | `deepseek` (its default) |
+| Ollama / LM Studio (local) | no login needed | `ollama:llama3:8b` |
+
+- `h-chat providers` shows where you are logged in; `h-chat models nvidia llama` lists matching models.
+- If an NVIDIA key is refused for a model (401/403), your other NVIDIA keys are tried automatically. Turn this off with `"keyFailover": false` in settings.
+- The model must support tool calling. `/model <name>` warns you if it doesn't.
+
+## Configuration
+
+| Setting | How to set | Default |
+|---|---|---|
+| API keys | `h-chat login`, or environment variables | — |
+| Model | `/model`, `-m`, `"model"` in settings, or `HEIREIS_MODEL` | `qwen/qwen4-35b-a3b` |
+| Max tokens per reply | `HEIREIS_MAX_TOKENS` | 65536 |
+| Thinking shown | `/think`, `--thinking` / `--no-thinking` | on |
+| Data folder | `HEIREIS_CONFIG_DIR` | `~/.heireischat` |
+
+Settings files: `~/.heireischat/settings.json` (yours), `.heireischat/settings.json` (per project, commit it) and `.heireischat/settings.local.json` (per project, personal). Later files win; `/config` shows what is in effect.
+
+## Scripting: print mode, JSON, piping
+
+```bash
+h-chat -p "summarize src/api.js"                        # answer once, print it, exit
+h-chat -p --output-format json "list the TODOs"          # one JSON object: result, session_id, usage…
+h-chat -p --output-format stream-json "fix the tests"    # NDJSON events as they happen
+cat error.log | h-chat -p "why does this fail?"          # piped input is added to the prompt
+h-chat -c -p "and now add a test for it"                 # continue the last conversation
+```
+
+In print mode nobody can answer permission prompts, so whatever the mode would ask about is refused. In Auto that is only risky commands; in Manual it is everything. Allow more with `--allowedTools "run_command"` or `--mode ultracode`. `-r <id>`, `-m <model>`, `--max-turns <n>` and `--append-system-prompt <text>` work in both modes. With `--mode plan` the plan is printed and nothing is changed.
+
+## Customizing
+
+| Feature | How |
+|---|---|
+| Themes | `/theme` (dark, light, ocean, forest, purple, high-contrast, mono), or `--theme` |
+| Project memory | `/init` writes `HEIREIS.md`; `/memory add <note>`. Also reads `~/.heireischat/HEIREIS.md` and `HEIREIS.local.md`, and falls back to `AGENTS.md` / `CLAUDE.md` |
+| Custom commands | Markdown files in `.heireischat/commands/` or `~/.heireischat/commands/`; `/name args`, with `$ARGUMENTS` and `$1…$9` in the file |
+| Skills | Folders with a `SKILL.md` (see below); `/skills`, `/skills new <name>`, `/skills add <list>`, `/<skill> <task>` |
+| Hooks | `hooks` in settings (see below); `/hooks` lists them |
+| File mentions | `@src/app.js` or `@src/app.js#L10-40` attaches a file to your message |
+| Update notices | A line over the input says when an update is available (checked at most every 12 hours). Turn it off with `"autoUpdateCheck": false` or `HEIREIS_NO_UPDATE_CHECK=1` |
+| Long tasks | No limit on steps per task: the agent keeps going until it's done (Esc / Ctrl+C stops it). `--max-turns <n>` or `"maxTurns"` in settings sets a cap |
+| Auto-compact | At 80% of the model's context window, the older part of the conversation is summarized so the task can continue. Turn off with `"autoCompact": false` (or `HEIREIS_AUTO_COMPACT=0`); tune with `"autoCompactThreshold": 0.8` and `"contextWindow"` |
+
+Web search uses Brave (`h-chat login brave`) or Tavily (`h-chat login tavily`) when you are logged in to one, otherwise DuckDuckGo, which often rejects automated requests.
+
+### Skills
+
+A skill is a playbook the model loads when a task matches it. HeireisChat ships with its own skills (`project-architecture`, `frontend-design`, `web-app-scaffold`, `debugging`, `testing`, `code-review`, `git-workflow`, `api-design`, `skill-creator`) plus a set from [claude-code-templates](https://www.aitmpl.com) (senior-backend/frontend/fullstack/security, typescript-expert, nextjs-best-practices, postgres-best-practices, docker-expert, mcp-builder and more). `h-chat skills list` shows them all. Add your own:
+
+```
+.heireischat/skills/<name>/SKILL.md     project skills (win over the rest)
+~/.heireischat/skills/<name>/SKILL.md   your skills
+.claude/skills, ~/.claude/skills         read too, so existing Claude-style skills work
+```
+
+```markdown
+---
+name: deploy-checklist
+description: Use when deploying or releasing this app.
+---
+1. Run the tests…
+```
+
+Install skills from claude-code-templates by pasting the catalog's install command, or only its skill list:
+
+```bash
+h-chat skills add "npx claude-code-templates@latest --skill development/senior-backend,productivity/humanizer"
+h-chat skills add development/docker-expert,development/mcp-builder --project   # into .heireischat/skills
+h-chat skills remove docker-expert
+```
+
+Without a flag, skills go to `~/.heireischat/skills`. Nothing in a skill is run during install. Skills whose licence forbids redistribution are skipped. The catalog downloads through GitHub's API (60 anonymous requests an hour); if a long list hits the limit, run the same command again later and only the missing skills are fetched.
+
+Settings: `"skills": { "readClaudeDirs": false, "disabled": ["git-workflow"], "paths": ["../shared-skills"] }`.
+
+### Hooks and permissions
+
+```json
+{
+  "permissions": { "allow": ["read_file", "web_fetch"], "deny": ["run_command"] },
+  "hooks": {
+    "PreToolUse":  [{ "matcher": "run_command|Bash", "command": "node scripts/check-command.js" }],
+    "PostToolUse": [{ "matcher": "write_file|edit_file", "command": "npx prettier --write ." }],
+    "SessionStart": [{ "command": "git status --short" }]
+  }
+}
+```
+
+Events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse` and `Stop`. Each hook gets the event as JSON on stdin. Exit code `2` blocks the action, and stderr is passed to the model. For `SessionStart` and `UserPromptSubmit`, stdout is added to the context.
+
+## Agent SDK
+
+The package can also be used from code. It uses the same logins as the CLI.
+
+```js
+import { query } from '@heireistechcompany/heireischat-cli';
+
+for await (const event of query({
+  prompt: 'Find unused exports in src/',
+  cwd: '/path/to/project',
+  model: 'nvidia:moonshotai/kimi-k3.1-pro',
+  permissionMode: 'auto',                                      // 'auto' | 'manual' | 'plan' | 'ultracode'
+  allowedTools: ['read_file', 'search'],
+  canUseTool: async (name, input) => name !== 'run_command',   // optional approval callback
+})) {
+  if (event.type === 'result') console.log(event.result);
+}
+```
+
+The events are the same as `--output-format stream-json`. Also exported: `run(options)` (returns only the final result), `providers()`, `listModels(provider)`.
+
+## IDE integrations
+
+Set-up notes for VS Code (a task plus a `Ctrl+Esc` keybinding) and JetBrains (a terminal run configuration) are in the package's `integrations/` folder. Find it with:
+
+```bash
+npm root -g     # then open @heireistechcompany/heireischat-cli/integrations
+```
 
 ## Update
 
 ```bash
-cd HeireisCode
-git pull
-pnpm install
-hvault pull         # if your keys changed
+h-chat update
 ```
 
-To change a key for every machine: `hvault set NVIDIA_API_KEY=nvapi-...`, then `hvault pull` on each machine.
+or `npm install -g @heireistechcompany/heireischat-cli@latest`. Your logins, settings and conversations are kept.
 
-The full guide (providers, permission modes, skills, hooks, scripting) is in [docs/GUIDE.md](docs/GUIDE.md).
+## License
+
+MIT

@@ -1,6 +1,6 @@
 {
   "name": "@heireistechcompany/heireischat-cli",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "HeireisChat (h-chat): an AI coding agent for your terminal. Reads, edits and creates files, runs commands, searches the web and uses skills, powered by NVIDIA NIM and other model providers.",
   "keywords": [
     "cli",
@@ -14,12 +14,6 @@
   ],
   "license": "MIT",
   "author": "HeireisTech",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Masood-zone/HeireisCode.git"
-  },
-  "homepage": "https://github.com/Masood-zone/HeireisCode#readme",
-  "bugs": "https://github.com/Masood-zone/HeireisCode/issues",
   "type": "module",
   "main": "sdk.js",
   "exports": {
