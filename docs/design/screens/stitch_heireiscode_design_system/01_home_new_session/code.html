@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>HeireisChat Code — Home</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "primary-fixed-dim": "#b9c6ea",
+            "secondary": "#765a00",
+            "primary-fixed": "#d9e2ff",
+            "on-secondary": "#ffffff",
+            "surface-tint": "#525e7d",
+            "surface-bright": "#fbf9f4",
+            "error-container": "#ffdad6",
+            "secondary-fixed-dim": "#e8c265",
+            "tertiary-fixed-dim": "#8ad3d2",
+            "inverse-on-surface": "#f2f1ec",
+            "error": "#ba1a1a",
+            "surface-container-highest": "#e4e2dd",
+            "on-error-container": "#93000a",
+            "tertiary": "#000e0e",
+            "on-primary-fixed-variant": "#3a4664",
+            "surface-container-high": "#eae8e3",
+            "background": "#fbf9f4",
+            "surface-container-lowest": "#ffffff",
+            "secondary-container": "#fdd676",
+            "on-error": "#ffffff",
+            "surface-variant": "#e4e2dd",
+            "on-tertiary-fixed": "#002020",
+            "inverse-surface": "#30312e",
+            "on-secondary-container": "#775b00",
+            "surface-container": "#f0eee9",
+            "secondary-fixed": "#ffdf96",
+            "on-surface-variant": "#45464d",
+            "on-primary": "#ffffff",
+            "on-tertiary-fixed-variant": "#004f50",
+            "on-secondary-fixed": "#251a00",
+            "outline-variant": "#c5c6ce",
+            "surface-dim": "#dbdad5",
+            "on-primary-fixed": "#0d1b36",
+            "primary": "#000a24",
+            "surface-container-low": "#f5f3ee",
+            "outline": "#75777e",
+            "on-surface": "#1b1c19",
+            "on-secondary-fixed-variant": "#594400",
+            "on-tertiary": "#ffffff",
+            "inverse-primary": "#b9c6ea",
+            "on-background": "#1b1c19",
+            "on-primary-container": "#7c89aa",
+            "tertiary-fixed": "#a6efef",
+            "surface": "#fbf9f4",
+            "primary-container": "#14213d",
+            "tertiary-container": "#002727",
+            "on-tertiary-container": "#4b9595"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-lg": "1.5rem",
+            "space-md": "1rem",
+            "space-sm": "0.5rem",
+            "space-xl": "2rem",
+            "space-xs": "0.25rem",
+            "margin": "1.5rem",
+            "gutter": "1rem"
+          },
+          "fontFamily": {
+            "label-md": ["Inter"],
+            "headline-lg-mobile": ["Space Grotesk"],
+            "headline-md": ["Space Grotesk"],
+            "headline-sm": ["Space Grotesk"],
+            "body-sm": ["Inter"],
+            "body-lg": ["Inter"],
+            "code-md": ["JetBrains Mono"],
+            "body-md": ["Inter"],
+            "label-sm": ["Inter"],
+            "label-lg": ["Inter"],
+            "headline-lg": ["Space Grotesk"]
+          },
+          "fontSize": {
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "headline-sm": ["16px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "body-sm": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-lg": ["15px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "code-md": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-md": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "label-lg": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 350, 'GRAD' 0, 'opsz' 20;
+    }
+    .composer-shadow {
+      box-shadow: 0 4px 24px rgba(20, 33, 61, 0.06);
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md antialiased selection:bg-secondary-fixed selection:text-on-secondary-fixed">
+<div class="min-h-screen flex">
+<!-- Persistent Left Sidebar (264px / w-64) -->
+<aside class="hidden md:flex fixed inset-y-0 left-0 w-64 flex-col justify-between p-space-md z-40 bg-surface-container-low border-r border-outline-variant/60">
+<div class="flex flex-col gap-space-md">
+<!-- Brand Header -->
+<div class="flex items-center justify-between px-1 pt-1">
+<div class="flex items-center gap-2.5">
+<!-- Halo H Logo (28px) -->
+<svg aria-label="HeireisChat Halo H Logo" fill="none" height="28" viewbox="0 0 64 64" width="28" xmlns="http://www.w3.org/2000/svg">
+<!-- Left swept wings -->
+<path d="M18 22C12 20 8 16 7 12" stroke="#B8963E" stroke-linecap="round" stroke-width="2.75"></path>
+<path d="M18 29C11 28 6 24 5 20" stroke="#B8963E" stroke-linecap="round" stroke-width="2.75"></path>
+<path d="M18 36C12 36 7 33 6 29" stroke="#B8963E" stroke-linecap="round" stroke-width="2.75"></path>
+<!-- Right swept wings -->
+<path d="M46 22C52 20 56 16 57 12" stroke="#B8963E" stroke-linecap="round" stroke-width="2.75"></path>
+<path d="M46 29C53 28 58 24 59 20" stroke="#B8963E" stroke-linecap="round" stroke-width="2.75"></path>
+<path d="M46 36C52 36 57 33 58 29" stroke="#B8963E" stroke-linecap="round" stroke-width="2.75"></path>
+<!-- Navy H vertical bars -->
+<rect fill="#14213D" height="38" rx="3.5" width="7" x="19" y="13"></rect>
+<rect fill="#14213D" height="38" rx="3.5" width="7" x="38" y="13"></rect>
+<!-- Gold Halo ring -->
+<ellipse cx="32" cy="31" rx="18" ry="5.5" stroke="#B8963E" stroke-width="3.25"></ellipse>
+</svg>
+<div class="flex items-baseline gap-1.5">
+<span class="font-headline-md text-headline-md font-bold tracking-tight">
+<span class="text-primary-container">Heireis</span><span class="text-secondary">Chat</span>
+</span>
+<span class="font-label-md text-label-md text-on-surface-variant">Code</span>
+</div>
+</div>
+</div>
+<!-- New Session CTA -->
+<button class="w-full flex items-center justify-center gap-2 bg-primary-container text-on-primary font-label-lg text-label-lg py-2.5 px-3 rounded-lg hover:bg-primary transition-all duration-150 active:scale-[0.98]" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="add">add</span>
+<span>New session</span>
+</button>
+<!-- Current Project Switcher -->
+<button class="w-full flex items-center justify-between px-2.5 py-2 bg-surface-container-lowest border border-outline-variant/60 rounded-lg hover:bg-surface-container transition-colors" type="button">
+<div class="flex items-center gap-2 min-w-0">
+<span class="material-symbols-outlined text-[17px] text-secondary" data-icon="folder_open">folder_open</span>
+<span class="font-label-lg text-label-lg text-on-surface truncate">acme-api</span>
+</div>
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant" data-icon="unfold_more">unfold_more</span>
+</button>
+<!-- Session History Grouped -->
+<nav aria-label="Session history" class="flex flex-col gap-4 mt-1">
+<!-- Today -->
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-1.5 px-2 text-on-surface-variant">
+<span class="material-symbols-outlined text-[14px]" data-icon="chat_bubble_outline">chat_bubble_outline</span>
+<span class="font-label-sm text-label-sm">Today</span>
+</div>
+<a class="flex items-center justify-between px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#">
+<span class="font-body-sm text-body-sm truncate">Rate limiter middleware</span>
+<span class="font-label-sm text-label-sm text-outline shrink-0 ml-2">2h</span>
+</a>
+<a class="flex items-center justify-between px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#">
+<span class="font-body-sm text-body-sm truncate">Fix JWT refresh race</span>
+<span class="font-label-sm text-label-sm text-outline shrink-0 ml-2">5h</span>
+</a>
+</div>
+<!-- Yesterday -->
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-1.5 px-2 text-on-surface-variant">
+<span class="material-symbols-outlined text-[14px]" data-icon="history">history</span>
+<span class="font-label-sm text-label-sm">Yesterday</span>
+</div>
+<a class="flex items-center justify-between px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#">
+<span class="font-body-sm text-body-sm truncate">Postgres pool config</span>
+<span class="font-label-sm text-label-sm text-outline shrink-0 ml-2">1d</span>
+</a>
+</div>
+<!-- Earlier -->
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-1.5 px-2 text-on-surface-variant">
+<span class="material-symbols-outlined text-[14px]" data-icon="inventory_2">inventory_2</span>
+<span class="font-label-sm text-label-sm">Earlier</span>
+</div>
+<a class="flex items-center justify-between px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#">
+<span class="font-body-sm text-body-sm truncate">OpenAPI schema gen</span>
+<span class="font-label-sm text-label-sm text-outline shrink-0 ml-2">4d</span>
+</a>
+</div>
+</nav>
+</div>
+<!-- Bottom Settings & User Initials -->
+<div class="pt-3 border-t border-outline-variant/50 flex items-center justify-between">
+<a class="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="settings">settings</span>
+<span class="font-label-lg text-label-lg">Settings</span>
+</a>
+<div class="w-8 h-8 rounded-full bg-primary-container text-surface-container-low flex items-center justify-center font-label-md text-label-md" title="Account">
+          AK
+        </div>
+</div>
+</aside>
+<!-- Main Workspace Area -->
+<main class="flex-1 md:ml-64 flex flex-col min-h-screen bg-surface">
+<!-- Top Bar -->
+<header class="flex items-center justify-between md:justify-end px-space-lg py-space-md">
+<!-- Mobile Menu Button -->
+<button class="md:hidden p-2 rounded-lg text-on-surface-variant hover:bg-surface-container" type="button">
+<span class="material-symbols-outlined text-[20px]" data-icon="menu">menu</span>
+</button>
+<!-- Model Pill (Top-Right) -->
+<button class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-container-lowest border border-outline-variant/60 text-on-surface-variant hover:bg-surface-container-low transition-colors" type="button">
+<span class="w-2 h-2 rounded-full bg-secondary"></span>
+<span class="font-label-md text-label-md text-on-surface">Kimi K3.1 Pro · NVIDIA</span>
+</button>
+</header>
+<!-- Centered Empty State Canvas -->
+<div class="flex-1 flex flex-col items-center justify-center px-space-md pb-16 -mt-6">
+<div class="w-full max-w-[720px] flex flex-col items-center">
+<!-- 1. Halo H Logo at 56px -->
+<div class="mb-4">
+<svg aria-label="HeireisChat Halo H Logo" fill="none" height="56" viewbox="0 0 64 64" width="56" xmlns="http://www.w3.org/2000/svg">
+<!-- Left swept wings -->
+<path d="M18 22C12 20 8 16 7 12" stroke="#B8963E" stroke-linecap="round" stroke-width="2.5"></path>
+<path d="M18 29C11 28 6 24 5 20" stroke="#B8963E" stroke-linecap="round" stroke-width="2.5"></path>
+<path d="M18 36C12 36 7 33 6 29" stroke="#B8963E" stroke-linecap="round" stroke-width="2.5"></path>
+<!-- Right swept wings -->
+<path d="M46 22C52 20 56 16 57 12" stroke="#B8963E" stroke-linecap="round" stroke-width="2.5"></path>
+<path d="M46 29C53 28 58 24 59 20" stroke="#B8963E" stroke-linecap="round" stroke-width="2.5"></path>
+<path d="M46 36C52 36 57 33 58 29" stroke="#B8963E" stroke-linecap="round" stroke-width="2.5"></path>
+<!-- Navy H vertical bars -->
+<rect fill="#14213D" height="38" rx="3.5" width="7" x="19" y="13"></rect>
+<rect fill="#14213D" height="38" rx="3.5" width="7" x="38" y="13"></rect>
+<!-- Gold Halo ring -->
+<ellipse cx="32" cy="31" rx="18" ry="5.5" stroke="#B8963E" stroke-width="3"></ellipse>
+</svg>
+</div>
+<!-- 2. Heading -->
+<h1 class="font-headline-lg text-headline-lg text-primary-container text-center mb-6">
+            What should we build in acme-api?
+          </h1>
+<!-- 3. Composer Card -->
+<div class="w-full bg-surface-container-lowest border border-outline-variant/60 rounded-2xl composer-shadow p-4 focus-within:ring-2 focus-within:ring-secondary/40 transition-shadow">
+<textarea class="w-full resize-none border-0 bg-transparent p-0 text-body-lg font-body-lg text-on-surface placeholder:text-outline focus:ring-0 focus:outline-none" placeholder="Ask h-chat to build, fix or explain…" rows="3"></textarea>
+<!-- Composer Bottom Row -->
+<div class="flex items-center justify-between pt-3 mt-2 border-t border-outline-variant/40">
+<div class="flex items-center gap-2">
+<!-- @ Attach Button -->
+<button class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors font-label-md text-label-md" title="Attach file or symbol" type="button">
+<span class="font-code-md text-code-md font-medium">@</span>
+<span class="hidden sm:inline">Attach</span>
+</button>
+<!-- Permission-mode Pill -->
+<button class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-low border border-outline-variant/60 text-on-surface hover:bg-surface-container transition-colors font-label-md text-label-md" type="button">
+<span class="w-2 h-2 rounded-full bg-on-tertiary-container"></span>
+<span>Auto</span>
+</button>
+<!-- Model Pill -->
+<button class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-low border border-outline-variant/60 text-on-surface-variant hover:text-on-surface transition-colors font-label-md text-label-md" type="button">
+<span>Kimi K3.1 Pro</span>
+<span class="material-symbols-outlined text-[14px]" data-icon="expand_more">expand_more</span>
+</button>
+</div>
+<div class="flex items-center gap-3">
+<!-- Small Context Ring -->
+<div class="flex items-center gap-1.5 text-on-surface-variant" title="Context window: 0% used">
+<svg class="w-4 h-4 -rotate-90" viewbox="0 0 20 20">
+<circle cx="10" cy="10" fill="none" r="7" stroke="#E4E2DD" stroke-width="2.5"></circle>
+<circle cx="10" cy="10" fill="none" r="7" stroke="#B8963E" stroke-dasharray="44" stroke-dashoffset="40" stroke-linecap="round" stroke-width="2.5"></circle>
+</svg>
+</div>
+<!-- Round Navy Send Button -->
+<button aria-label="Send prompt" class="w-8 h-8 rounded-full bg-primary-container text-on-primary flex items-center justify-center hover:bg-primary transition-all duration-150 active:scale-95" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="arrow_upward">arrow_upward</span>
+</button>
+</div>
+</div>
+</div>
+<!-- 4. Suggestion Chips -->
+<div class="flex flex-wrap items-center justify-center gap-2 mt-4">
+<button class="px-3.5 py-1.5 rounded-full bg-surface-container-low border border-outline-variant/60 font-label-md text-label-md text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors" type="button">
+              Explain this codebase
+            </button>
+<button class="px-3.5 py-1.5 rounded-full bg-surface-container-low border border-outline-variant/60 font-label-md text-label-md text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors" type="button">
+              Find and fix a bug
+            </button>
+<button class="px-3.5 py-1.5 rounded-full bg-surface-container-low border border-outline-variant/60 font-label-md text-label-md text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors" type="button">
+              Write tests for…
+            </button>
+</div>
+<!-- 5. Recent Projects List -->
+<div class="w-full mt-10">
+<div class="flex items-center justify-between px-1 mb-2">
+<span class="font-label-md text-label-md text-on-surface-variant">Recent projects</span>
+<a class="font-label-md text-label-md text-secondary hover:underline" href="#">Open another folder…</a>
+</div>
+<div class="bg-surface-container-lowest border border-outline-variant/60 rounded-xl divide-y divide-outline-variant/40 overflow-hidden">
+<a class="flex items-center justify-between px-4 py-2.5 hover:bg-surface-container-low transition-colors" href="#">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant" data-icon="folder">folder</span>
+<span class="font-body-md text-body-md font-medium text-on-surface">acme-api</span>
+<span class="font-code-md text-code-md text-outline truncate hidden sm:inline">~/Developer/acme-api</span>
+</div>
+<span class="font-label-sm text-label-sm text-outline shrink-0">Just now</span>
+</a>
+<a class="flex items-center justify-between px-4 py-2.5 hover:bg-surface-container-low transition-colors" href="#">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant" data-icon="folder">folder</span>
+<span class="font-body-md text-body-md font-medium text-on-surface">heireis-web</span>
+<span class="font-code-md text-code-md text-outline truncate hidden sm:inline">~/Developer/heireis-web</span>
+</div>
+<span class="font-label-sm text-label-sm text-outline shrink-0">Yesterday</span>
+</a>
+<a class="flex items-center justify-between px-4 py-2.5 hover:bg-surface-container-low transition-colors" href="#">
+<div class="flex items-center gap-3 min-w-0">
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant" data-icon="folder">folder</span>
+<span class="font-body-md text-body-md font-medium text-on-surface">billing-worker</span>
+<span class="font-code-md text-code-md text-outline truncate hidden sm:inline">~/Developer/billing-worker</span>
+</div>
+<span class="font-label-sm text-label-sm text-outline shrink-0">3 days ago</span>
+</a>
+</div>
+</div>
+</div>
+</div>
+</main>
+</div>
+</body></html>

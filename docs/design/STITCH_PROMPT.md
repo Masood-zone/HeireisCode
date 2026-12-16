@@ -1,214 +1,261 @@
-# HeireisChat CLI — Stitch design prompts
+# HeireisChat Code: Stitch design prompts (web app, light mode)
 
 How to use this file:
 
-1. Open Google Stitch and start a new **Web** project (desktop canvas, 1440 px wide).
-2. Paste the **Master prompt** first. It sets the style for every screen.
-3. Then paste the **screen prompts** one at a time, in order, in the same project. Each one makes one screen.
-4. Export all screens as PNG (and HTML if offered) into `docs/design/screens/`, named `01-welcome.png`, `02-turn.png` and so on.
-5. Hand those images plus [OPUS_BRIEF.md](OPUS_BRIEF.md) to Opus.
-
-Stitch draws web pages, not terminals, so every prompt asks for **a terminal window mockup**: a dark window with a monospace character grid. The point is to settle spacing, colour and hierarchy on a picture before anyone writes ANSI codes.
+1. In Google Stitch, start a new **Web** project (desktop, 1440 × 900).
+2. Upload the logo first: page 2 of `docs/HeireisChat logo concepts.pdf` (the halo H with line
+   wings), exported as PNG. Tell Stitch it is the official logo.
+3. Paste the **Master prompt**. It sets the style for every screen.
+4. Paste the **screen prompts** one at a time, in order, in the same project.
+5. Export every screen as PNG (and HTML/Figma if offered) into `docs/design/screens/`, named
+   `01-home.png`, `02-session.png` and so on.
+6. Give those screens and [OPUS_BRIEF.md](OPUS_BRIEF.md) to Opus.
 
 ---
 
 ## Master prompt (paste first)
 
 ```
-Design a set of desktop screens that are each a single terminal window mockup for "HeireisChat CLI"
-(command: h-chat), an AI coding agent that runs in the terminal, in the spirit of Claude Code.
+Design "HeireisChat Code", a light-mode web app for working with an AI coding agent on a project
+on your computer. It is the visual home of h-chat, an agent that reads and edits files, runs
+commands and searches the web, and always asks before it does anything risky. Think of the
+calm, focused feel of the Claude Code desktop app or Linear: a quiet tool for serious work.
+This is NOT a terminal and must not look like one: no black windows, no monospace body text,
+no ASCII art. Monospace is used only for code, file paths and commands.
 
-The whole product is text in a monospace grid. Do NOT design a web app, sidebar, cards, buttons,
-avatars, icons or chat bubbles. Everything must be something a terminal can actually print:
-monospace characters, foreground colours, one background shade for the user's message, bold and
-italic. Box-drawing characters (╭ ╮ ╰ ╯ │ ─) are allowed only where a prompt asks for a box.
+Light mode is the main look. The app should feel warm, bright and premium, like good paper.
+Later it will become a desktop app, so design it as an app window, not a marketing site:
+no hero banners, no footers, no stock imagery.
 
-Window: a terminal window 1200 px wide, about 100 columns by 36 rows, macOS-style title bar with
-three dots and the title "h-chat — ~/projects/acme-api". Window background #14161C.
-Font: JetBrains Mono 14 px, line height 1.45. Every element sits on the character grid; indents are
-whole characters (2 or 5 spaces), never pixel offsets.
+Brand
+- Logo: the uploaded halo H: two rounded vertical bars with a gold halo threaded through them
+  and three swept gold strokes as wings on each side. On light backgrounds draw the bars in
+  Deep Navy #14213D and the halo and wings in Muted Gold #B8963E. Below 32 px show only the H
+  and halo, no wings.
+- Wordmark: "Heireis" in Deep Navy + "Chat" in Muted Gold, geometric sans (Space Grotesk, bold).
+  The product area is labelled "Code" next to it in grey.
 
-Colour palette (dark theme, use exactly these):
-- background      #14161C
-- text / light    #F5F1E6  (ivory: answers, file names, what the user typed)
-- accent          #E8C468  (halo gold: brand mark, headings, inline code, the spinner)
-- grey            #8A93A8  (all metadata, hints, tool results, rules)
-- green           #7FB069  (success, tool-call dots, auto mode, added diff lines)
-- red             #D16969  (errors, removed diff lines, UltraCode mode)
-- plan teal       #5FB3B3  (plan mode only)
-- user bar        #2A2F3A  (full-width background behind the user's own message)
+Colour tokens (use exactly these)
+- app background      #FBF9F4   warm off-white
+- sidebar             #F5F1E6   ivory
+- surface / cards     #FFFFFF
+- border              #E6E0D0   hairline, 1 px
+- text                #14213D   deep navy (headings, body)
+- text muted          #5B6478   secondary text
+- text faint          #8A93A8   timestamps, hints, placeholders
+- gold                #B8963E   logo, icons, focus ring, small highlights
+- gold text           #8A6C22   gold used for text and links (readable on white)
+- gold tint           #FBF3DC   selected rows, highlighted chips
+- primary button      #14213D background, #F5F1E6 text
+- success  #3E7A2A  (tint #E8F3E1)    danger  #B03030  (tint #F8E3E1)
+- plan teal #1F6F6F (tint #E3F1F0)    used only for plan mode
+- code block background #F7F4EC; diff added row #E8F3E1; removed row #F8E3E1
 
-Rules that make it feel professional:
-- Colour carries meaning, never decoration. Most text on screen is ivory or grey.
-- Gold is rare: at most a few touches per screen.
-- One left rail: top-level lines start at column 2; anything that belongs to the line above is
-  indented under "  ⎿  " (5 columns).
-- Generous blank lines between turns, none inside a block.
-- No emoji. Glyph vocabulary, used consistently:
-  ✧ brand mark / thinking   ❯ the user's message    ⏺ a tool call      ⎿ its result
-  ✻ end-of-turn summary     ⧉ attached file          ✔ success          ✗ failure
-  ⏵⏵ auto mode   ◉ manual mode   ⏸ plan mode   ⏵⏵⏵ UltraCode
-- The bottom of every screen is the input area: a grey full-width rule, the prompt line "❯ " with
-  the cursor, another grey rule, then a status line: mode on the left, context use on the right.
+Type
+- UI: Inter. Body 14 px / 22 px line height. Labels 12–13 px. Session title 16 px semibold.
+- Headings and the wordmark: Space Grotesk.
+- Code, paths, commands: JetBrains Mono 13 px.
+
+Shape and spacing
+- 8 px spacing grid. Cards radius 12 px, controls radius 8 px, pills fully rounded.
+- Hairline borders instead of heavy shadows; at most one soft shadow, on the composer
+  (0 4 24 rgba(20,33,61,0.06)).
+- Icons: Lucide-style outline icons, 1.5 px stroke, 16–18 px, in text-muted.
+
+App layout (every screen after the home screen uses it)
+- Left sidebar 264 px, ivory: logo + wordmark at the top, a "New session" button, the current
+  project with a switcher, the session list grouped "Today", "Yesterday", "Earlier" (title +
+  faint time), and at the bottom Settings and the user's initials.
+- Main column: a slim top bar (session title, project path chip in mono, git branch chip,
+  a toggle for the right panel), then the conversation in a centred column max 760 px wide,
+  then the composer docked at the bottom.
+- Optional right panel 400 px (Changes, Plan, Files) that slides in.
+
+The composer (the heart of the app)
+- A white card with a 1 px border and the soft shadow, radius 16 px, full width of the
+  conversation column. A multi-line text field ("Ask h-chat to build, fix or explain…").
+- A bottom row inside it: left side an "@" attach button, a permission-mode pill and a model
+  pill; right side a small context ring (how full the conversation is) and a round navy send
+  button with an arrow. While the agent works, the send button becomes a square stop button.
+- Permission-mode pill colours: Auto = success green dot, Manual = gold dot, Plan = teal dot,
+  UltraCode = danger red dot with red text. Shortcut hint "Shift+Tab" in faint text on hover.
+
+How the agent's work appears in the conversation
+- The user's message: a block with ivory #F5F1E6 background, radius 12 px, navy text.
+- The agent's prose: plain text on the page, no bubble, with proper Markdown (headings,
+  lists, inline code with #F7F4EC background, code blocks with a copy button).
+- Each tool call is one compact row, not a card: an outline icon, a verb in medium weight
+  ("Read", "Edited", "Ran", "Searched", "Fetched"), the target in mono, and on the right a
+  faint result summary ("142 lines", "+6 −1", "14 passed") with a chevron to expand.
+  Consecutive reads and searches fold into one row: "Explored 4 files and 2 searches".
+- Thinking shows as one faint row "Thought for 6s" with a chevron.
+- Colour means status only: green for success, red for failure, teal for plan mode, gold for
+  the brand and for things waiting on the user. Everything else stays navy and greys.
 ```
 
 ---
 
 ## Screen prompts (one at a time)
 
-### 01 — Welcome
+### 01 — Home / new session
 
 ```
-Screen "01 Welcome": the first thing you see after typing h-chat in a project.
-
-Top-left, a 3-row mascot drawn in characters: a gold halo " ╭─✧─╮ " over a blocky ivory-and-gold
-letter H made of "█▌═══▐█" and "█▌   ▐█". To its right, three lines:
-  "HeireisChat CLI" bold ivory + " v2.0.0" grey
-  "nvidia:moonshotai/kimi-k3.1-pro · NVIDIA NIM · 256k context" grey
-  "~/projects/acme-api" grey
-Below, a grey side-bar note: "│ /help for commands · @ to attach files · shift+tab to switch modes".
-Below that, a grey "Tips" block of three short lines (e.g. "Run /init to write HEIREIS.md for this project").
-Lots of empty space, then the input area at the bottom with an empty prompt and a blinking block
-cursor. Status line: green "⏵⏵ auto mode on" + grey " (shift+tab to cycle)" on the left,
-nothing on the right. Calm, sparse, confident.
+Screen "01 Home": what you see when you open HeireisChat Code with no session open.
+Sidebar as in the master layout, with a short session list. The main area is mostly empty
+warm off-white. Centred, a little above the middle: the halo H logo at 56 px, then
+"What should we build in acme-api?" in Space Grotesk 28 px navy, then the composer
+(wider here, 720 px). Under the composer, a row of three quiet suggestion chips
+("Explain this codebase", "Find and fix a bug", "Write tests for…") with ivory backgrounds.
+Under that, a small "Recent projects" list: three rows, each a folder icon, the project
+name, the path in faint mono, and the last-opened time; plus "Open another folder…".
+Top-right of the main area, the model pill "Kimi K3.1 Pro · NVIDIA".
 ```
 
-### 02 — A working turn (the most important screen)
+### 02 — Session in progress (the most important screen)
 
 ```
-Screen "02 Working turn": a conversation in progress. From top to bottom:
-
-1. The user's message on a full-width #2A2F3A bar: "❯ add rate limiting to the /login route and a test".
-2. Blank line, then gold "✧" + grey italic "Thinking…" collapsed to one line with grey "(ctrl+o to expand)".
-3. A tool call: green "⏺" + bold ivory "Read" + grey "(" ivory "src/routes/auth.ts" grey ")".
-   Under it: grey "  ⎿  Read 142 lines".
-4. A grouped call: green "⏺" bold "Search" grey "(pattern: \"rateLimit\")" → "  ⎿  3 matches in 2 files".
-5. An edit with an inline diff: green "⏺" bold "Update" grey "(src/routes/auth.ts)" →
-   "  ⎿  Updated src/routes/auth.ts with 6 additions and 1 removal", then 8 diff rows indented 5
-   columns: grey line numbers, removed rows with a dark red background (#3A1F22) and "-",
-   added rows with a dark green background (#1F3322) and "+", context rows plain grey.
-6. A command: green "⏺" bold "Bash" grey "(npm test -- auth)" → two grey result lines ending
-   with a green "✔ 14 passed".
-7. The assistant's answer in ivory Markdown: one short paragraph, a 3-item bullet list, inline code
-   in gold, one bold phrase.
-8. End-of-turn summary in grey: gold "  ✻ " + "Done in 41.2s · ↑ 18.4k ↓ 2.1k tokens · 7 requests".
-Then the input area. Status line right side: grey "context 23% · 59k / 256k".
+Screen "02 Session": a finished turn in a session titled "Rate limiting for login".
+Top bar: title, chip "~/projects/acme-api" in mono, branch chip "feature/rate-limit".
+Conversation, top to bottom:
+1. User message block: "Add rate limiting to the /login route and write a test for it."
+2. "Thought for 6s" faint collapsed row.
+3. Folded row: "Explored 3 files and 1 search" (collapsed).
+4. Row: pencil icon, "Edited", "src/routes/auth.ts", right side "+6 −1" (green/red numbers),
+   EXPANDED below it into a diff card: header with the file path in mono and a copy-path icon,
+   then 10 code lines with faint line numbers, removed lines on #F8E3E1 with "−",
+   added lines on #E8F3E1 with "+".
+5. Row: terminal icon, "Ran", "npm test -- auth", right side a green check and "14 passed".
+6. The agent's answer: two short paragraphs and a 3-item bullet list with inline code.
+7. A faint turn footer: "41s · 18.4k in · 2.1k out · 7 requests".
+Composer at the bottom, empty, mode pill "Auto", model pill "Kimi K3.1 Pro",
+context ring at 23% with tooltip "59k of 256k tokens".
 ```
 
-### 03 — Thinking / streaming state
+### 03 — Agent at work
 
 ```
-Screen "03 Streaming": same layout as screen 02 but the turn is still running. Under the last tool
-call, a single live spinner line: gold "✧" then ivory "Pondering…" then grey
-"(18s · ↓ 640 tokens · esc to interrupt)". Under it, a small grey todo list the agent keeps:
-"  ⎿  ☒ Read the auth routes" (struck-through grey), "     ☐ Add limiter middleware" (bold ivory,
-the current one), "     ☐ Write the test" (grey). The input area below shows text the user is
-typing while waiting: "❯ also log blocked attempts" and a grey hint at the right of the rule
-"enter to queue".
+Screen "03 Working": same session, but the agent is mid-turn.
+Last rows of the conversation: a row "Reading src/middleware/index.ts" with a small animated
+gold halo icon instead of a check. Under the conversation, above the composer, a slim status
+strip: the gold halo glyph gently pulsing, "Pondering…", faint "18s · 640 tokens", and on the
+right "Esc to stop".
+A small floating "Tasks" card pinned top-right of the conversation column: a checklist
+"Read the auth routes" (checked, struck through, faint), "Add limiter middleware" (current,
+bold, with a small spinner), "Write the test" (unchecked).
+In the composer the user is typing a follow-up: "also log blocked attempts", and the send
+button shows "Queue" with a small badge, because the agent is still working.
+The stop button (square, navy outline) sits next to it.
 ```
 
-### 04 — Permission prompt
+### 04 — Permission request
 
 ```
-Screen "04 Permission": the agent wants to run a risky command in auto mode. After a tool header
-"⏺ Bash(rm -rf dist && npm run build)", draw a rounded box (╭─╮ │ ╰─╯) in grey, 80 columns wide,
-containing:
-  bold ivory "Run this command?"
-  blank
-  the command in gold, indented 2
-  grey "Deletes files outside the usual safe list."
-  blank
-  a vertical menu, the selected row in ivory with a gold "❯" in front, others grey:
-    "❯ 1. Yes"
-    "  2. Yes, and don't ask again for npm run build in this project"
-    "  3. No, and tell h-chat what to do instead  (esc)"
-Below the box, grey hint "↑↓ to choose · enter to confirm". The input area is hidden on this screen.
+Screen "04 Permission": the agent asks before running a risky command. The composer is
+replaced by an approval card docked at the bottom of the conversation column: white card,
+radius 12 px, a 3 px Muted Gold left edge, a shield icon in gold.
+Title: "Allow h-chat to run this command?"
+A code block with "rm -rf dist && npm run build".
+One muted line: "This deletes files, so Auto mode asks first."
+Three buttons in a row: primary navy "Allow once", secondary outlined "Don't ask again
+for commands this session", and a quiet text button "Deny and say what to do" with a
+small text field that appears when chosen. Keyboard hints in faint text on each:
+"1", "2", "Esc". Everything else on the screen is slightly dimmed.
 ```
 
 ### 05 — Plan mode and plan approval
 
 ```
-Screen "05 Plan approval": the status line at the bottom reads teal "⏸ plan mode on" + grey
-" (shift+tab to cycle)". Above, after a few read-only tool calls, a rounded box drawn in teal
-#5FB3B3, 84 columns wide, titled on its top border " Plan " in bold teal. Inside, a Markdown plan:
-a gold heading "Add rate limiting to /login", then 4 numbered steps in ivory with file paths in
-gold inline code, then a grey "Risks" line. Under the box, a menu:
-  teal "❯ 1. Yes, and auto-accept edits"
-  "  2. Yes, and approve each edit"
-  "  3. No, keep planning  (esc)"
-Teal is the only accent colour on this screen; gold appears only in the plan text.
+Screen "05 Plan": the session is in plan mode. The mode pill in the composer area is teal
+"Plan · read-only", and a thin teal bar across the top of the conversation says
+"Plan mode: h-chat is exploring read-only. Nothing will change until you approve a plan."
+The latest message is a plan card: white, radius 12 px, teal 3 px left edge, header
+"Proposed plan" in Space Grotesk with a teal map icon, then a rendered Markdown plan:
+heading "Add rate limiting to /login", four numbered steps with file paths in inline code,
+and a "Risks" subsection in muted text.
+Card footer buttons: teal primary "Approve and auto-accept edits", outlined
+"Approve, ask before each edit", quiet "Keep planning". On the right panel (open), a "Plan"
+tab shows the same plan as a checklist with a "Open plan file" link in gold text.
 ```
 
-### 06 — Slash command palette
+### 06 — Slash commands
 
 ```
-Screen "06 Commands": the user has typed "/mo" at the prompt. Directly under the prompt line (and
-pushing the status line down), a list of up to 6 matches, two columns aligned: command in ivory,
-description in grey. The first row is highlighted: gold "❯" marker and the command in gold.
-  /model [spec]      pick or set the model
-  /models [prov]     browse a provider's models
-  /mode [name]       permission mode: auto, manual, plan or ultracode
-  /memory [add …]    show memory files, or add a note
-Below the list, grey "tab to complete · enter to run · esc to close". No box around the list.
+Screen "06 Commands": the user has typed "/mo" in the composer. A popover rises above the
+composer, white, radius 12 px, hairline border, 480 px wide, max 6 rows. Each row: the
+command in mono navy with the typed letters bolded, and a muted description:
+"/model  Pick or set the model", "/models  Browse a provider's models",
+"/mode  Permission mode: auto, manual, plan or UltraCode", "/memory  Show or add memory notes".
+The first row is highlighted with the gold tint #FBF3DC. Footer of the popover in faint text:
+"↑↓ to move · Tab to complete · Enter to run · Esc to close".
 ```
 
-### 07 — @ file picker
+### 07 — Attach files with @
 
 ```
-Screen "07 Attach": the user typed "fix the bug in @src/ro". Under the prompt, a list of matching
-paths in the same style as screen 06: folders end with "/" in grey, files in ivory, matched
-characters underlined. First row highlighted. After choosing, show (as a second small state at the
-bottom of the canvas) the sent message followed by grey "  ⧉ Attached src/routes/auth.ts (142 lines)".
+Screen "07 Attach": the user typed "fix the bug in @src/ro" in the composer. A popover lists
+matching files and folders: a file or folder icon, the path in mono with the matched part
+bolded, and on the right faint "142 lines" or "folder". First row highlighted.
+Also show, already in the composer above the text, two attachment chips:
+"src/routes/auth.ts" and "src/app.ts · L12–40", each ivory with a small × to remove.
 ```
 
-### 08 — Pickers: mode, model, theme
+### 08 — Review changes panel
 
 ```
-Screen "08 Pickers": three stacked examples of the same arrow-key picker component, separated by
-blank lines, each a bold ivory title then rows:
-(a) "Permission mode": rows "Auto" green, "Manual" gold, "Plan" teal, "UltraCode" bold red, each
-    followed by a grey description; the current row ends with grey "(current)"; the highlighted row
-    has a gold "❯".
-(b) "Choose a model": 5 model specs, one marked "(current)".
-(c) "Choose a theme": rows dark, light, ocean, forest, purple, high-contrast, mono, each with a
-    small swatch made of five coloured "■" characters in that theme's colours.
-Footer hint under each: grey "↑↓ to move · enter to select · esc to cancel".
+Screen "08 Changes": the right panel is open on its "Changes" tab after a turn.
+Panel header: "3 files changed · +48 −7", and a quiet "Revert all" text button in danger red.
+A list of files, each a row with a file icon, the path in mono, and "+31 −2" counts.
+The first file is expanded into a unified diff (same diff colours as screen 02).
+Each file row has hover actions: "Open in editor" and "Revert file".
+The conversation stays visible on the left, narrowed.
 ```
 
-### 09 — Side question while busy (/btw) and queued messages
+### 09 — Settings
 
 ```
-Screen "09 While busy": a turn is streaming (spinner line as in screen 03). Beneath the output, a
-live area of a few rows that sits above the input: a grey "  ⧗ Queued: also log blocked attempts"
-line, then a side answer: gold "  ✻ btw " + ivory "what does express-rate-limit default to?" and two
-grey wrapped answer lines. The input rule and status line stay at the bottom.
+Screen "09 Settings": a settings page in the main area with a left sub-navigation:
+General, Models & providers, Permissions, Skills, Appearance.
+Show "Models & providers": a default-model select ("Kimi K3.1 Pro · NVIDIA"), then a list of
+providers as rows (NVIDIA NIM, Groq, OpenRouter, Ollama…), each with its logo-free name,
+a status pill "Key set" (success tint) or "No key" (faint), and the env variable name in mono
+(e.g. NVIDIA_API_KEY). Keys are never shown or typed here; a helper line says
+"Keys are read from your .env file or HeireisVault."
+Below, "Thinking: show the model's reasoning" toggle and a "Requests per minute" field.
+Calm, form-like, lots of white space, section titles in Space Grotesk.
 ```
 
-### 10 — Errors, limits and notices
+### 10 — States and edge cases
 
 ```
-Screen "10 States": a single tall screen showing, stacked with blank lines between them:
-(a) a failed tool: "⏺ Bash(npm test)" then red "  ⎿  Exit code 1" and two grey output lines;
-(b) an API error: red "  ⎿  Error: 429 Too Many Requests · retrying in 8s" with a grey countdown;
-(c) the end-of-turn summary with a red "38/40 req/min" at its end;
-(d) an interrupted turn: grey "  ⎿  Interrupted · what should h-chat do instead?";
-(e) at the top-right, above the input rule, a right-aligned notice: green "✔ Update installed"
-    + grey " · Restart to update";
-(f) the UltraCode status line: bold red "⏵⏵⏵ UltraCode on" + grey " · nothing asks · /mode to change".
+Screen "10 States": a single tall board showing these stacked, labelled in small faint captions:
+(a) a failed command row: red x icon, "Ran", "npm test", "Exit code 1", expanded to 4 lines of
+    output in a code block with a red-tinted header;
+(b) a rate-limit banner above the composer: gold tint, "Rate limited by NVIDIA · retrying in 8s"
+    with a thin progress bar counting down;
+(c) an interrupted turn: faint row "Stopped by you" and a muted prompt "What should h-chat do
+    instead?";
+(d) a disconnected banner: danger tint, "Lost connection to h-chat on this computer.
+    Reconnecting…" with a "Retry" button;
+(e) the UltraCode warning: composer mode pill in red "UltraCode", and a red-tinted strip
+    "UltraCode: nothing asks for permission, including file deletes and .env files.";
+(f) an "Update available · Restart to update" toast, bottom-right, white with a gold dot.
 ```
 
-### 11 — Light theme check
+### 11 — Narrow window
 
 ```
-Screen "11 Light": repeat screen 02 on a light terminal: background #FAF8F2, text #14213D,
-accent #8A6C22, grey #5B6478, green #3E7A2A, red #B03030, plan #1F6F6F, user bar #E4E0D4.
-Same layout, same glyphs. Check that every colour pair still reads clearly.
+Screen "11 Narrow": screen 02 at 1024 × 768. The sidebar collapses to a 56 px icon rail
+(logo mark without wings, new-session icon, sessions icon, settings icon). The conversation
+column fills the remaining width with 24 px side padding. The right panel opens as an
+overlay instead of pushing content.
 ```
 
 ---
 
 ## If Stitch drifts
 
-- It adds buttons, cards or icons → reply: "Remove every web UI element. Only monospace text on the character grid, as a terminal would print it."
-- It changes the colours → paste the palette block from the master prompt again.
-- Text gets too small to read → "Keep 100 columns at 14 px JetBrains Mono; let the window be taller instead."
+- It goes dark or terminal-like → "Light mode only. Warm off-white #FBF9F4 background, navy text. No black windows, no monospace body text."
+- It makes the gold text hard to read → "Use #8A6C22 for gold text and #B8963E only for icons and the logo."
+- It adds marketing elements → "This is an app window: no hero, no footer, no illustrations."
+- It puts tool calls in big cards → "Tool calls are compact single rows with a chevron; only expanded diffs and code are cards."
+- The logo changes → "Use the uploaded halo H exactly: navy bars, gold halo and three gold wing strokes per side."

@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>HeireisChat Code — Rate limiting for login</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "primary-fixed-dim": "#b9c6ea",
+            "secondary": "#765a00",
+            "primary-fixed": "#d9e2ff",
+            "on-secondary": "#ffffff",
+            "surface-tint": "#525e7d",
+            "surface-bright": "#fbf9f4",
+            "error-container": "#ffdad6",
+            "secondary-fixed-dim": "#e8c265",
+            "tertiary-fixed-dim": "#8ad3d2",
+            "inverse-on-surface": "#f2f1ec",
+            "error": "#ba1a1a",
+            "surface-container-highest": "#e4e2dd",
+            "on-error-container": "#93000a",
+            "tertiary": "#000e0e",
+            "on-primary-fixed-variant": "#3a4664",
+            "surface-container-high": "#eae8e3",
+            "background": "#fbf9f4",
+            "surface-container-lowest": "#ffffff",
+            "secondary-container": "#fdd676",
+            "on-error": "#ffffff",
+            "surface-variant": "#e4e2dd",
+            "on-tertiary-fixed": "#002020",
+            "inverse-surface": "#30312e",
+            "on-secondary-container": "#775b00",
+            "surface-container": "#f0eee9",
+            "secondary-fixed": "#ffdf96",
+            "on-surface-variant": "#45464d",
+            "on-primary": "#ffffff",
+            "on-tertiary-fixed-variant": "#004f50",
+            "on-secondary-fixed": "#251a00",
+            "outline-variant": "#c5c6ce",
+            "surface-dim": "#dbdad5",
+            "on-primary-fixed": "#0d1b36",
+            "primary": "#000a24",
+            "surface-container-low": "#f5f3ee",
+            "outline": "#75777e",
+            "on-surface": "#1b1c19",
+            "on-secondary-fixed-variant": "#594400",
+            "on-tertiary": "#ffffff",
+            "inverse-primary": "#b9c6ea",
+            "on-background": "#1b1c19",
+            "on-primary-container": "#7c89aa",
+            "tertiary-fixed": "#a6efef",
+            "surface": "#fbf9f4",
+            "primary-container": "#14213d",
+            "tertiary-container": "#002727",
+            "on-tertiary-container": "#4b9595"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-lg": "1.5rem",
+            "space-md": "1rem",
+            "space-sm": "0.5rem",
+            "space-xl": "2rem",
+            "space-xs": "0.25rem",
+            "margin": "1.5rem",
+            "gutter": "1rem"
+          },
+          "fontFamily": {
+            "label-md": ["Inter"],
+            "headline-lg-mobile": ["Space Grotesk"],
+            "headline-md": ["Space Grotesk"],
+            "headline-sm": ["Space Grotesk"],
+            "body-sm": ["Inter"],
+            "body-lg": ["Inter"],
+            "code-md": ["JetBrains Mono"],
+            "body-md": ["Inter"],
+            "label-sm": ["Inter"],
+            "label-lg": ["Inter"],
+            "headline-lg": ["Space Grotesk"]
+          },
+          "fontSize": {
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "headline-sm": ["16px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "body-sm": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-lg": ["15px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "code-md": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-md": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "label-lg": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+    }
+    @keyframes haloPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.55; transform: scale(0.94); }
+    }
+    .animate-halo-pulse {
+      animation: haloPulse 2.2s ease-in-out infinite;
+    }
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .animate-spin-slow {
+      animation: spinSlow 1.4s linear infinite;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md text-body-md antialiased selection:bg-secondary-fixed selection:text-on-secondary-fixed">
+<aside class="fixed inset-y-0 left-0 w-64 flex flex-col justify-between p-space-md z-40 bg-surface-container-low dark:bg-surface-container border-r border-outline-variant dark:border-outline">
+<div class="flex flex-col gap-space-md">
+<div class="flex items-center justify-between px-space-xs pt-space-xs">
+<div class="flex items-center gap-space-sm">
+<div aria-label="HeireisChat Halo H Logo" class="w-8 h-8 rounded-lg bg-primary-container flex items-center justify-center shrink-0">
+<svg fill="none" height="20" viewbox="0 0 24 24" width="20" xmlns="http://www.w3.org/2000/svg">
+<path d="M7 5V19M17 5V19" stroke="#F5F1E6" stroke-linecap="round" stroke-width="2.4"></path>
+<ellipse cx="12" cy="12" rx="7.5" ry="2.6" stroke="#E8C265" stroke-width="1.8"></ellipse>
+</svg>
+</div>
+<div class="flex items-baseline gap-1.5">
+<span class="text-headline-md font-headline-md font-bold text-primary dark:text-inverse-primary">HeireisChat</span>
+<span class="text-label-md font-label-md text-secondary">Code</span>
+</div>
+</div>
+</div>
+<button class="w-full flex items-center justify-center gap-space-sm bg-primary-container text-on-primary py-2 px-space-md rounded-lg font-label-lg text-label-lg active:scale-[0.98] transition-all duration-150" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="add">add</span>
+<span>New session</span>
+</button>
+<nav aria-label="Session history" class="flex flex-col gap-1">
+<a class="flex items-center gap-space-sm px-3 py-2 bg-secondary-fixed dark:bg-secondary-container text-primary dark:text-on-secondary-container font-medium rounded-lg text-label-lg font-label-lg active:scale-[0.98] transition-all duration-150" href="#">
+<span class="material-symbols-outlined text-[18px] text-secondary" data-icon="chat_bubble_outline">chat_bubble_outline</span>
+<span>Today</span>
+</a>
+<div class="pl-3 pr-1 py-1 flex flex-col gap-0.5">
+<a class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant text-primary font-body-sm text-body-sm font-medium" href="#">
+<span class="truncate">Rate limiting for login</span>
+<span class="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse shrink-0"></span>
+</a>
+<a class="flex items-center px-2.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface font-body-sm text-body-sm transition-colors" href="#">
+<span class="truncate">JWT refresh token rotation</span>
+</a>
+</div>
+<a class="flex items-center gap-space-sm px-3 py-2 text-on-surface-variant dark:text-on-surface-variant rounded-lg hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface text-label-lg font-label-lg active:scale-[0.98] transition-all duration-150" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="history">history</span>
+<span>Yesterday</span>
+</a>
+<a class="flex items-center gap-space-sm px-3 py-2 text-on-surface-variant dark:text-on-surface-variant rounded-lg hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface text-label-lg font-label-lg active:scale-[0.98] transition-all duration-150" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="inventory_2">inventory_2</span>
+<span>Earlier</span>
+</a>
+</nav>
+</div>
+<div class="pt-space-sm border-t border-outline-variant">
+<a class="flex items-center gap-space-sm px-3 py-2 text-on-surface-variant dark:text-on-surface-variant rounded-lg hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface text-label-lg font-label-lg active:scale-[0.98] transition-all duration-150" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="settings">settings</span>
+<span>Settings</span>
+</a>
+</div>
+</aside>
+<div class="pl-64 min-h-screen flex flex-col bg-surface">
+<header class="sticky top-0 z-30 flex justify-between items-center w-full px-space-lg py-space-sm bg-surface dark:bg-surface border-b border-outline-variant dark:border-outline">
+<div class="flex items-center gap-space-md min-w-0">
+<h1 class="text-headline-sm font-headline-sm font-semibold text-on-surface dark:text-on-surface truncate">Rate limiting for login</h1>
+<span class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-code-md text-code-md border border-outline-variant">~/projects/acme-api</span>
+<span class="hidden md:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed-variant font-code-md text-code-md">
+<span class="material-symbols-outlined text-[14px]" data-icon="alt_route">alt_route</span>
+<span>feature/rate-limit</span>
+</span>
+</div>
+<div class="flex items-center gap-space-lg">
+<nav aria-label="Workspace views" class="hidden md:flex items-center gap-space-md">
+<a class="text-primary dark:text-inverse-primary font-semibold border-b-2 border-primary dark:border-inverse-primary pb-1 text-label-md font-label-md" href="#">Changes</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface text-label-md font-label-md pb-1 transition-colors" href="#">Plan</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface text-label-md font-label-md pb-1 transition-colors" href="#">Files</a>
+</nav>
+<button aria-label="Toggle right panel" class="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface active:scale-[0.98] transition-all duration-150" type="button">
+<span class="material-symbols-outlined text-[20px]" data-icon="dock_to_right">dock_to_right</span>
+</button>
+</div>
+</header>
+<main class="flex-1 flex flex-col justify-between relative px-space-lg pt-space-lg pb-space-lg">
+<div class="w-full max-w-[760px] mx-auto relative flex-1 flex flex-col justify-between gap-space-lg">
+<div class="relative flex flex-col gap-space-md">
+<aside class="lg:float-right lg:ml-space-md mb-space-md w-full lg:w-64 bg-surface-container-lowest border border-outline-variant rounded-xl p-space-md">
+<div class="flex items-center justify-between mb-space-sm">
+<span class="font-headline-sm text-headline-sm text-primary">Tasks</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">1 of 3</span>
+</div>
+<ul class="flex flex-col gap-2">
+<li class="flex items-center gap-2 text-on-surface-variant opacity-65">
+<span class="material-symbols-outlined text-[16px] text-secondary" data-icon="check_circle">check_circle</span>
+<span class="font-body-sm text-body-sm line-through">Read the auth routes</span>
+</li>
+<li class="flex items-center gap-2 text-primary font-semibold">
+<span class="w-4 h-4 rounded-full border-2 border-secondary border-t-transparent animate-spin-slow shrink-0"></span>
+<span class="font-body-sm text-body-sm">Add limiter middleware</span>
+</li>
+<li class="flex items-center gap-2 text-on-surface-variant">
+<span class="w-4 h-4 rounded border border-outline shrink-0"></span>
+<span class="font-body-sm text-body-sm">Write the test</span>
+</li>
+</ul>
+</aside>
+<div class="bg-surface-container-low border border-outline-variant rounded-xl p-space-md">
+<div class="flex items-center gap-2 mb-1">
+<span class="font-label-md text-label-md text-on-surface-variant">You</span>
+<span class="font-label-sm text-label-sm text-outline">2m ago</span>
+</div>
+<p class="font-body-md text-body-md text-on-surface">
+              Add rate limiting to the login endpoint so brute-force attempts are blocked after 5 failed tries per minute.
+            </p>
+</div>
+<div class="flex flex-col gap-2 pl-1">
+<button class="flex items-center gap-2 text-left text-on-surface-variant hover:text-on-surface transition-colors w-fit" type="button">
+<span class="material-symbols-outlined text-[16px] text-secondary" data-icon="check">check</span>
+<span class="font-body-sm text-body-sm">Inspected</span>
+<span class="font-code-md text-code-md text-on-surface">package.json</span>
+<span class="material-symbols-outlined text-[16px]" data-icon="expand_more">expand_more</span>
+</button>
+<button class="flex items-center gap-2 text-left text-on-surface-variant hover:text-on-surface transition-colors w-fit" type="button">
+<span class="material-symbols-outlined text-[16px] text-secondary" data-icon="check">check</span>
+<span class="font-body-sm text-body-sm">Read</span>
+<span class="font-code-md text-code-md text-on-surface">src/routes/auth.ts</span>
+<span class="material-symbols-outlined text-[16px]" data-icon="expand_more">expand_more</span>
+</button>
+<div class="flex items-center gap-2.5 py-1">
+<span class="inline-flex items-center justify-center w-4 h-4 animate-halo-pulse shrink-0">
+<svg fill="none" height="16" viewbox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg">
+<path d="M7 5V19M17 5V19" stroke="#14213D" stroke-linecap="round" stroke-width="2.2"></path>
+<ellipse cx="12" cy="12" rx="7.5" ry="2.6" stroke="#765a00" stroke-width="2"></ellipse>
+</svg>
+</span>
+<span class="font-body-sm text-body-sm text-on-surface">Reading</span>
+<span class="font-code-md text-code-md text-primary font-medium">src/middleware/index.ts</span>
+</div>
+</div>
+</div>
+<div class="sticky bottom-space-md flex flex-col gap-space-sm pt-space-md bg-surface">
+<div class="flex items-center justify-between px-1">
+<div class="flex items-center gap-2">
+<span class="inline-flex items-center justify-center w-4 h-4 animate-halo-pulse">
+<svg fill="none" height="15" viewbox="0 0 24 24" width="15" xmlns="http://www.w3.org/2000/svg">
+<ellipse cx="12" cy="12" rx="8" ry="3" stroke="#765a00" stroke-width="2.2"></ellipse>
+</svg>
+</span>
+<span class="font-label-lg text-label-lg text-primary">Pondering…</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">18s · 640 tokens</span>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Esc to stop</span>
+</div>
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-space-md shadow-[0_4px_24px_rgba(20,33,61,0.06)]">
+<textarea class="w-full resize-none border-0 bg-transparent p-0 font-body-md text-body-md text-on-surface placeholder:text-outline focus:ring-0" placeholder="Follow up or queue next instruction..." rows="2">also log blocked attempts</textarea>
+<div class="flex items-center justify-between pt-space-sm mt-space-xs border-t border-outline-variant">
+<div class="flex items-center gap-space-sm">
+<button class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-low text-on-surface-variant font-label-md text-label-md hover:bg-surface-container transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="attach_file">attach_file</span>
+<span>Context</span>
+</button>
+</div>
+<div class="flex items-center gap-space-sm">
+<button aria-label="Stop agent" class="w-8 h-8 rounded-lg border border-primary text-primary flex items-center justify-center hover:bg-surface-container-low active:scale-[0.98] transition-all" type="button">
+<span class="w-2.5 h-2.5 bg-primary rounded-[2px]"></span>
+</button>
+<button class="inline-flex items-center gap-2 bg-primary-container text-on-primary px-3.5 py-1.5 rounded-lg font-label-lg text-label-lg active:scale-[0.98] transition-all" type="button">
+<span>Queue</span>
+<span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed font-label-sm text-label-sm">1</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+</div>
+</body></html>

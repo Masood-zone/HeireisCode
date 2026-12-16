@@ -1,123 +1,170 @@
-# Brief for Opus: polish the HeireisChat terminal UI
+# Brief for Opus: build HeireisChat Code, the web app
 
-Give Opus this file, the Stitch screens in `docs/design/screens/`, and access to this repo.
+Give Opus this file, the Stitch screens in `docs/design/screens/`, the logo
+(`docs/HeireisChat logo concepts.pdf`, concept A "Line wings") and access to this repo.
 
 ---
 
-## Your task
+## What we are building
 
-HeireisChat (`h-chat`) is an AI coding agent for the terminal, about 80% done. It already has the
-main pieces: welcome header, user echo bar, tool calls, diffs, permission prompts, plan mode with
-an approval step, slash and `@` suggestions, pickers, typing while busy, `/btw`, themes and a
-status line. **This is a polish pass, not a rewrite.** Make the terminal output match the Stitch
-screens and the design system below, so it feels as considered as Claude Code.
+HeireisChat (`h-chat`) is an AI coding agent. Its engine and terminal interface are about 80%
+done in this repo. We now want **HeireisChat Code**: a light-mode web app that drives the same
+agent, so people work with it in a calm, well-designed window instead of a terminal.
 
-## Hard constraints
+- **Web app first.** It runs on the user's machine: `h-chat web` starts a local server and opens
+  the browser. The agent must run locally because it reads files and runs commands in the project.
+- **Desktop later** (Electron, or a Rust shell such as Tauri). Build the front end so it can be
+  wrapped later without a rewrite (see "Ready for desktop").
+- **Light mode is the main look**, branded with the halo H logo. Dark mode is out of scope for now,
+  but keep all colours in tokens so it can be added later.
+- **Simple, but well thought out.** Fewer features done properly beats many done roughly.
+  The Stitch screens are the reference for layout and hierarchy; this brief wins where they disagree.
 
-- **No new dependencies.** The only runtime dependency is `axios`. Draw everything with plain ANSI.
-- Node ≥ 20.12, ES modules.
-- Must work in Windows Terminal, the VS Code terminal, macOS Terminal/iTerm and Linux terminals.
-- Must degrade cleanly: `NO_COLOR`, non-TTY output (`-p` print mode, pipes) and the `mono` theme
-  print plain text with the same layout and no escape codes.
-- Width: `cols()` is clamped to 40–120. Every screen must hold at 40, 80 and 120 columns. Never
-  print a line wider than the terminal (it breaks the live area under the output).
-- All colours come from the theme palette in `src/ui.js` (`THEMES`, `c.*`). No hard-coded colours
-  elsewhere, except the two diff backgrounds you add to each theme (see below).
-- Keep `out()` / `line()` as the only way to write, so the live area (`setLive`) stays correct.
-- `pnpm test` must pass, and you add tests for what you change (see Testing).
+## Do not rebuild the agent
 
-## Where things live
+The engine is already event-based. Reuse it; do not copy its logic into the web app.
 
-| Screen | Code |
-|---|---|
-| 01 Welcome | `welcome()`, `headerNote()` in `src/ui.js`; called from `cli.js` |
-| 02 Turn: user bar, tools, diffs, answer | `userEcho()`, `toolHeader()`, `toolResult()`, `diffLines()`, `MarkdownStream` in `src/ui.js`; event rendering in `src/render.js` |
-| 02 End-of-turn summary | `footer(stats)` in `cli.js` |
-| 03 Spinner, thinking, todos | `Spinner`, `ThinkingStream` in `src/ui.js`; todo rendering near `src/tools.js:575` |
-| 04 Permission prompt | `permit()` in `src/tools.js` (~line 226–270), menu in `src/select.js` |
-| 05 Plan approval | `exit_plan_mode` in `src/tools.js` (~500–560), `planRows()` in `src/ui.js` |
-| 06/07 `/` and `@` suggestions | `src/suggest.js` |
-| 08 Pickers | `choose()` in `cli.js`, `src/select.js` |
-| 09 Typing while busy, `/btw` | `src/typeahead.js`, `src/btw.js`, `printAside()` in `cli.js` |
-| 10 Errors, notices, status line | `statusLine()`, `rightAligned()` in `src/ui.js`; `notice()` and error paths in `cli.js`; retry line in `src/render.js` |
+- `runTurn(session, text, io, signal)` in `src/agent.js` reports everything through
+  `io.emit(event)`. The event types are listed at the top of that file: `request_start`,
+  `thinking_delta`, `text_delta`, `tool_delta`, `reply_end`, `assistant`, `tool_use`,
+  `tool_result`, `retry`, `notice`, `compacted`, `mode`.
+- Sessions: `createSession`, `setModel`, `setPermissionMode`, `prepareInput` (handles `@path`)
+  and `expandSlash` in `src/session.js`; `listSessions`, `loadSession`, `saveSession` in
+  `src/sessions.js`.
+- Providers and models: `src/providers.js`. Suggestions for `@` files: `fileSuggestions()` in
+  `src/suggest.js`. Custom commands: `src/commands.js`. Skills: `src/skills.js`.
+- `sdk.js` already wraps the agent for programmatic use; read it before designing the server.
 
-## Design system
+### The one refactor you need
 
-### Grid
-- Top-level lines start at column 2 (two spaces) except the user bar, which spans the full width.
-- Anything that belongs to the line above hangs under `  ⎿  ` (5 columns); continuation rows use 5 spaces.
-- One blank line between blocks (tool call, answer, summary). No blank lines inside a block.
-- Boxes (`╭─╮ │ ╰─╯`) only for decisions: permission prompts, plan approval, UltraCode confirm.
-  Box width `min(cols() - 2, 84)`.
+Approvals currently draw themselves in the terminal. `permit()` in `src/tools.js` (around line
+226–270) prints a box with ANSI colours and calls `ctx.select` / `ctx.ask`, and
+`exit_plan_mode` (around line 500–560) does the same for plan approval. For the web app:
 
-### Colour roles (dark theme values; every theme defines the same keys)
+1. Make both emit a structured request instead, e.g.
+   `{ type: 'permission_request', id, tool, title, preview, question, options }` and
+   `{ type: 'plan_request', id, planMarkdown, file, options }`, and wait for a structured answer
+   `{ id, choice, feedback }`.
+2. Keep the terminal working exactly as it does now: the CLI renderer turns those requests into
+   today's boxes and menus. No change in behaviour, and `pnpm test` stays green.
+3. Do not change the permission rules themselves (`src/permissions.js`, `decide()`, the
+   "don't ask again for this session" set). The web app only asks; the engine decides.
+4. Previews (diffs, commands, paths) go in the request as data, not pre-coloured strings.
 
-| Key | Dark | Use |
+## Architecture
+
+```
+browser (web/)  ──HTTP + Server-Sent Events──▶  src/server.js  ──▶  src/agent.js, session.js…
+                  127.0.0.1 only, token                                   (unchanged engine)
+```
+
+- **Server:** `src/server.js`, started by a new `h-chat web [--port n] [--no-open]` subcommand
+  (add it to `COMMANDS` in `cli.js`). Use `node:http` only: **no new runtime dependencies for the
+  CLI package** (the only one today is `axios`).
+  - `GET /` serves the built front end from `web/dist`.
+  - `GET /api/events?session=…` is a Server-Sent Events stream of agent events.
+  - `POST /api/sessions`, `GET /api/sessions`, `POST /api/sessions/:id/prompt`,
+    `POST /api/sessions/:id/answer` (permission/plan answers), `POST /api/sessions/:id/interrupt`,
+    `POST /api/sessions/:id/mode`, `POST /api/sessions/:id/model`, `GET /api/files?q=` (for `@`),
+    `GET /api/commands`, `GET /api/providers` (key set or not; never the key itself).
+- **Security (this server can run commands on the user's machine, so this is not optional):**
+  - Bind to `127.0.0.1` only.
+  - Generate a random token at start; the opened URL carries it once, the front end keeps it in
+    memory and sends it as a header. Reject any request without it.
+  - Check `Host` and `Origin` on every request to block DNS rebinding and cross-site requests.
+  - Never send API keys or `.env` contents to the browser. Keep the existing path guards.
+- **Front end:** `web/`, its own `package.json`, React + TypeScript + Vite + Tailwind (dev
+  dependencies of `web/` only). `pnpm --dir web build` outputs `web/dist`, which is added to the
+  CLI package's `files`. Use pnpm, as the repo does.
+  - Put every colour, radius and font in Tailwind theme tokens taken from the table below.
+  - One `api` module owns all server calls and the event stream. Components never call `fetch`
+    directly. This is what the desktop shell will swap out later.
+  - Render Markdown safely (no raw HTML from the model). Highlight code with a small library.
+
+## Ready for desktop
+
+- No browser-only assumptions outside the `api` module: no `localStorage` for anything important
+  (the server owns state), no reliance on browser tabs or URL routing for core flows.
+- Leave room in the top bar for a draggable title area and native window buttons.
+- The server must be startable from another process (export a `startServer({ port, cwd })`).
+
+## Design tokens (light)
+
+| Token | Value | Use |
 |---|---|---|
-| `light` | `#F5F1E6` | answers, paths, what the user typed, the selected menu row |
-| `accent` | `#E8C468` | brand mark, headings, inline code, spinner, menu cursor `❯` |
-| `grey` | `#8A93A8` | metadata, hints, tool results, rules, unselected rows |
-| `green` | `#7FB069` | tool-call dot, success, auto mode, added lines |
-| `red` | `#D16969` | errors, removed lines, UltraCode |
-| `plan` | `#5FB3B3` | plan mode only |
-| `bar` | `#2A2F3A` | background of the user's message |
-| `addBg` *(new)* | `#1F3322` | background of added diff rows |
-| `delBg` *(new)* | `#3A1F22` | background of removed diff rows |
+| `bg` | `#FBF9F4` | app background |
+| `sidebar` | `#F5F1E6` | sidebar, user message blocks, chips |
+| `surface` | `#FFFFFF` | cards, composer, popovers |
+| `border` | `#E6E0D0` | 1 px hairlines |
+| `text` | `#14213D` | headings and body (Deep Navy) |
+| `muted` | `#5B6478` | secondary text, icons |
+| `faint` | `#8A93A8` | hints, timestamps |
+| `gold` | `#B8963E` | logo, icons, focus ring |
+| `goldText` | `#8A6C22` | gold text and links (meets contrast on white) |
+| `goldTint` | `#FBF3DC` | selected rows, highlighted items |
+| `primary` | `#14213D` on `#F5F1E6` | primary buttons, send button |
+| `success` / tint | `#3E7A2A` / `#E8F3E1` | success, Auto mode, added diff rows |
+| `danger` / tint | `#B03030` / `#F8E3E1` | errors, UltraCode, removed diff rows |
+| `plan` / tint | `#1F6F6F` / `#E3F1F0` | plan mode only |
+| `code` | `#F7F4EC` | code blocks and inline code |
 
-Add `addBg`/`delBg` to every theme (pick values with readable contrast for light, ocean, forest,
-purple, high-contrast). In `mono`, diffs fall back to `+`/`-` prefixes only.
+Fonts: Inter (UI), Space Grotesk (headings, wordmark), JetBrains Mono (code, paths, commands).
+8 px grid; radius 12 cards, 8 controls, 16 composer; one soft shadow, on the composer only.
+Logo on light: navy bars, `#B8963E` halo and wings; below 32 px drop the wings. Make it an SVG
+component (the existing `assets/logo.svg` / `assets/icon.svg` may be reused if they match concept A).
 
-Rule: colour means something. A screen is mostly `light` and `grey`; `accent` appears a few times.
+## Screens and what each needs
 
-### Glyphs (use exactly these, nowhere else)
+| # | Screen | Built from |
+|---|---|---|
+| 01 | Home / new session, recent projects | `listSessions`, server's cwd; "Open another folder" may just take a path for now |
+| 02 | Session: user block, folded tool rows, diffs, answer, turn footer | the event stream; group consecutive `read_file`/`search`/`list_dir` into "Explored…" |
+| 03 | Working: status strip, tasks card, queue a message, stop | `request_start`/`reply_end`, `todo_write` results, `/interrupt`; queue on the client and send when the turn ends |
+| 04 | Permission card | `permission_request` → `/answer` |
+| 05 | Plan mode banner and plan card | `mode` event, `plan_request` → `/answer` |
+| 06 | `/` command popover | `/api/commands` (built-in, custom and skills); keyboard first |
+| 07 | `@` file popover and attachment chips | `/api/files`, then `prepareInput` on the server |
+| 08 | Changes panel | collect `edit_file`/`write_file`/`move_file` results per turn; revert can wait (show disabled) |
+| 09 | Settings: models and providers, permissions, thinking | `/api/providers`, `setModel`, `setPermissionMode`; read-only key status |
+| 10 | States: tool failure, retry countdown, interrupted, disconnected, UltraCode, update | `tool_result.isError`, `retry`, `notice`, SSE reconnect |
+| 11 | Narrow window (1024 px): icon rail, overlay panel | responsive layout |
 
-`✧` brand / thinking · `❯` user message and menu cursor · `⏺` tool call · `⎿` result ·
-`✻` end-of-turn summary and `/btw` · `⧉` attachment · `⧗` queued · `✔` success · `✗` failure ·
-`☐ ☒` todos · `⏵⏵` auto · `◉` manual · `⏸` plan · `⏵⏵⏵` UltraCode.
+Keyboard: Enter sends, Shift+Enter new line, Shift+Tab cycles Auto → Manual → Plan (as in the
+CLI; UltraCode only from the mode menu, with a confirm), Esc stops the turn or closes a popover,
+1/2/3 answer an approval card. Every control reachable by keyboard, visible focus ring in `gold`.
 
-### Components
-- **Tool call:** `⏺ Name(arg)`: green dot, bold name, grey parens, ivory arg truncated to fit one row.
-  Result: one grey summary line under `⎿` ("Read 142 lines", "3 matches in 2 files",
-  "Updated x with 6 additions and 1 removal"). Long output: show at most 4 rows, then grey
-  "… +N lines".
-- **Diff:** line numbers right-aligned in grey, then `+`/`-`/space, then the code; added/removed rows
-  get the `addBg`/`delBg` background across the full row width.
-- **Spinner:** `✧ Verb… (12s · ↓ 640 tokens · esc to interrupt)`, one row, rewritten in place.
-- **Thinking:** collapsed to one grey italic row by default once the answer starts; `/think` keeps
-  the current toggle behaviour.
-- **Menus** (permission, plan, pickers): title in bold ivory, rows numbered, selected row ivory
-  with gold `❯` (teal in plan approval), others grey, hint row `↑↓ to choose · enter to confirm · esc to cancel`.
-  Number keys pick directly.
-- **Suggestions** (`/`, `@`): at most 6 rows under the prompt, two aligned columns, no box,
-  matched characters underlined, hint row `tab to complete · enter to run · esc to close`.
-- **Input area:** grey rule, `❯ ` prompt, grey rule, status line (mode left, `context 23% · 59k / 256k`
-  right). Notices sit right-aligned on the row above the first rule.
+## Build order
 
-## Acceptance checklist
+Ship each phase working end to end before starting the next.
 
-Go screen by screen. A screen is done when, in a real terminal at 80 and 120 columns:
-
-- [ ] Layout, glyphs and colour roles match the Stitch screen (the screen is the reference for
-      spacing and hierarchy; this brief wins where they disagree).
-- [ ] Nothing wraps unexpectedly or leaves stray rows when the window is resized mid-reply.
-- [ ] `NO_COLOR=1` and `h-chat -p "…" | cat` print the same structure with no escape codes.
-- [ ] The light theme reads clearly (screen 11).
+1. **Engine bridge:** the approval refactor (terminal unchanged), `src/server.js`, `h-chat web`,
+   token and origin checks, a bare page that sends a prompt and shows streamed text.
+2. **Conversation:** screens 02 and 03: message blocks, Markdown, tool rows, diffs, status strip,
+   stop, queue.
+3. **Decisions:** screens 04 and 05: permission and plan cards, mode pill, plan banner.
+4. **Composer and navigation:** screens 01, 06, 07: home, sidebar sessions, resume, `/` and `@`.
+5. **Panels and settings:** screens 08, 09, 10, 11.
 
 ## Testing
 
-- Extend `test/tty.test.js` (it already drives a fake terminal) with one test per screen you touch:
-  render the component at widths 40, 80 and 120, strip ANSI, and assert on the text layout.
-- Add a test that no rendered row exceeds the width it was given.
-- Add a `NO_COLOR` test for the user bar, diff and status line.
-- Run `pnpm test` and report the result.
+- Server (`node --test`, in `test/`): token required, wrong `Origin`/`Host` rejected, bound to
+  127.0.0.1, SSE delivers events in order, a permission request waits for `/answer` and resumes,
+  interrupt aborts the turn, API keys never appear in any response.
+- The approval refactor: existing `test/tty.test.js` and `test/core.test.js` still pass, plus a
+  test that the terminal renderer turns a `permission_request` into the same box as before.
+- Front end (Vitest + Testing Library in `web/`): tool-row grouping, diff rendering, composer
+  keyboard behaviour, approval card answers.
+- One end-to-end smoke test is welcome but optional.
+- Run `pnpm test` and the web tests and report the results.
 
-## Out of scope
+## Out of scope for now
 
-- No GUI, web view or Electron app. No new commands or agent behaviour.
-- Do not change permission rules (`src/permissions.js`) or the provider/API code.
-- Do not rename commands, flags or settings.
+- Dark mode, accounts, cloud hosting, multi-user, mobile layouts below 1024 px.
+- Typing or storing API keys in the UI (keys stay in `.env` / HeireisVault).
+- Changing permission rules, provider code, CLI commands, flags or settings names.
+- The desktop shell itself.
 
 ## Deliver
 
-Small commits, one per screen or component, each with its tests. At the end, list what changed per
-screen and anything you chose not to match, with the reason.
+Small commits, one per phase step, each with tests. At the end: what works per screen, what you
+left out or simplified and why, and how to run it (`pnpm --dir web build`, then `h-chat web`).

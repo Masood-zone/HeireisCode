@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>HeireisChat Code — Permission</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "primary-fixed-dim": "#b9c6ea",
+            "secondary": "#765a00",
+            "primary-fixed": "#d9e2ff",
+            "on-secondary": "#ffffff",
+            "surface-tint": "#525e7d",
+            "surface-bright": "#fbf9f4",
+            "error-container": "#ffdad6",
+            "secondary-fixed-dim": "#e8c265",
+            "tertiary-fixed-dim": "#8ad3d2",
+            "inverse-on-surface": "#f2f1ec",
+            "error": "#ba1a1a",
+            "surface-container-highest": "#e4e2dd",
+            "on-error-container": "#93000a",
+            "tertiary": "#000e0e",
+            "on-primary-fixed-variant": "#3a4664",
+            "surface-container-high": "#eae8e3",
+            "background": "#fbf9f4",
+            "surface-container-lowest": "#ffffff",
+            "secondary-container": "#fdd676",
+            "on-error": "#ffffff",
+            "surface-variant": "#e4e2dd",
+            "on-tertiary-fixed": "#002020",
+            "inverse-surface": "#30312e",
+            "on-secondary-container": "#775b00",
+            "surface-container": "#f0eee9",
+            "secondary-fixed": "#ffdf96",
+            "on-surface-variant": "#45464d",
+            "on-primary": "#ffffff",
+            "on-tertiary-fixed-variant": "#004f50",
+            "on-secondary-fixed": "#251a00",
+            "outline-variant": "#c5c6ce",
+            "surface-dim": "#dbdad5",
+            "on-primary-fixed": "#0d1b36",
+            "primary": "#000a24",
+            "surface-container-low": "#f5f3ee",
+            "outline": "#75777e",
+            "on-surface": "#1b1c19",
+            "on-secondary-fixed-variant": "#594400",
+            "on-tertiary": "#ffffff",
+            "inverse-primary": "#b9c6ea",
+            "on-background": "#1b1c19",
+            "on-primary-container": "#7c89aa",
+            "tertiary-fixed": "#a6efef",
+            "surface": "#fbf9f4",
+            "primary-container": "#14213d",
+            "tertiary-container": "#002727",
+            "on-tertiary-container": "#4b9595"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-lg": "1.5rem",
+            "space-md": "1rem",
+            "space-sm": "0.5rem",
+            "space-xl": "2rem",
+            "space-xs": "0.25rem",
+            "margin": "1.5rem",
+            "gutter": "1rem"
+          },
+          "fontFamily": {
+            "label-md": [
+              "Inter"
+            ],
+            "headline-lg-mobile": [
+              "Space Grotesk"
+            ],
+            "headline-md": [
+              "Space Grotesk"
+            ],
+            "headline-sm": [
+              "Space Grotesk"
+            ],
+            "body-sm": [
+              "Inter"
+            ],
+            "body-lg": [
+              "Inter"
+            ],
+            "code-md": [
+              "JetBrains Mono"
+            ],
+            "body-md": [
+              "Inter"
+            ],
+            "label-sm": [
+              "Inter"
+            ],
+            "label-lg": [
+              "Inter"
+            ],
+            "headline-lg": [
+              "Space Grotesk"
+            ]
+          },
+          "fontSize": {
+            "label-md": [
+              "12px",
+              {
+                "lineHeight": "16px",
+                "fontWeight": "500"
+              }
+            ],
+            "headline-lg-mobile": [
+              "24px",
+              {
+                "lineHeight": "32px",
+                "letterSpacing": "-0.02em",
+                "fontWeight": "700"
+              }
+            ],
+            "headline-md": [
+              "20px",
+              {
+                "lineHeight": "28px",
+                "letterSpacing": "-0.015em",
+                "fontWeight": "700"
+              }
+            ],
+            "headline-sm": [
+              "16px",
+              {
+                "lineHeight": "24px",
+                "letterSpacing": "-0.01em",
+                "fontWeight": "600"
+              }
+            ],
+            "body-sm": [
+              "13px",
+              {
+                "lineHeight": "20px",
+                "fontWeight": "400"
+              }
+            ],
+            "body-lg": [
+              "15px",
+              {
+                "lineHeight": "24px",
+                "fontWeight": "400"
+              }
+            ],
+            "code-md": [
+              "13px",
+              {
+                "lineHeight": "20px",
+                "fontWeight": "400"
+              }
+            ],
+            "body-md": [
+              "14px",
+              {
+                "lineHeight": "22px",
+                "fontWeight": "400"
+              }
+            ],
+            "label-sm": [
+              "11px",
+              {
+                "lineHeight": "14px",
+                "letterSpacing": "0.02em",
+                "fontWeight": "500"
+              }
+            ],
+            "label-lg": [
+              "13px",
+              {
+                "lineHeight": "18px",
+                "fontWeight": "500"
+              }
+            ],
+            "headline-lg": [
+              "28px",
+              {
+                "lineHeight": "36px",
+                "letterSpacing": "-0.02em",
+                "fontWeight": "700"
+              }
+            ]
+          }
+        },
+      },
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+      user-select: none;
+    }
+    .approval-card-shadow {
+      box-shadow: 0 4px 24px rgba(20, 33, 61, 0.06);
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md text-body-md antialiased selection:bg-secondary-fixed selection:text-on-secondary-fixed">
+<div class="min-h-screen flex">
+<!-- SideNavBar (Persistent Sidebar) -->
+<aside class="fixed inset-y-0 left-0 w-64 flex flex-col justify-between p-space-md z-40 bg-surface-container-low dark:bg-surface-container border-r border-outline-variant dark:border-outline">
+<div class="flex flex-col gap-space-lg">
+<!-- Brand Header -->
+<div class="flex items-center gap-space-sm px-space-xs">
+<div aria-label="HeireisChat Halo H Logo" class="w-8 h-8 rounded-lg bg-primary-container flex items-center justify-center shrink-0">
+<svg aria-label="HeireisChat Halo H Logo" fill="none" height="20" role="img" viewbox="0 0 24 24" width="20" xmlns="http://www.w3.org/2000/svg">
+<path d="M7 5V19M17 5V19" stroke="#F5F1E6" stroke-linecap="round" stroke-width="2.5"></path>
+<ellipse cx="12" cy="11" rx="7.5" ry="2.5" stroke="#E8C468" stroke-width="1.75"></ellipse>
+</svg>
+</div>
+<div class="flex items-baseline gap-1.5">
+<span class="text-headline-md font-headline-md font-bold text-primary dark:text-inverse-primary">HeireisChat</span>
+<span class="text-label-md font-label-md text-on-surface-variant">Code</span>
+</div>
+</div>
+<!-- Primary CTA -->
+<button class="w-full flex items-center justify-center gap-space-sm px-space-md py-space-sm rounded-lg bg-primary-container text-on-primary text-label-lg font-label-lg active:scale-[0.98] transition-all duration-150" type="button">
+<span class="material-symbols-outlined" data-icon="add">add</span>
+<span>New session</span>
+</button>
+<!-- Navigation Tabs -->
+<nav aria-label="Session history" class="flex flex-col gap-space-xs">
+<a class="flex items-center gap-space-sm px-space-sm py-space-sm bg-secondary-fixed dark:bg-secondary-container text-primary dark:text-on-secondary-container font-medium rounded-lg text-label-md font-label-md active:scale-[0.98] transition-all duration-150" href="#">
+<span class="material-symbols-outlined text-secondary" data-icon="chat_bubble_outline">chat_bubble_outline</span>
+<span>Today</span>
+</a>
+<a class="flex items-center gap-space-sm px-space-sm py-space-sm text-on-surface-variant dark:text-on-surface-variant rounded-lg text-label-md font-label-md hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface active:scale-[0.98] transition-all duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="history">history</span>
+<span>Yesterday</span>
+</a>
+<a class="flex items-center gap-space-sm px-space-sm py-space-sm text-on-surface-variant dark:text-on-surface-variant rounded-lg text-label-md font-label-md hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface active:scale-[0.98] transition-all duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="inventory_2">inventory_2</span>
+<span>Earlier</span>
+</a>
+</nav>
+</div>
+<!-- Footer Tab -->
+<div class="pt-space-sm border-t border-outline-variant/60">
+<a class="flex items-center gap-space-sm px-space-sm py-space-sm text-on-surface-variant dark:text-on-surface-variant rounded-lg text-label-md font-label-md hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface active:scale-[0.98] transition-all duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+<span>Settings</span>
+</a>
+</div>
+</aside>
+<!-- Main Workspace -->
+<div class="flex-1 pl-64 flex flex-col min-h-screen">
+<!-- TopNavBar (Slim Header) -->
+<header class="sticky top-0 z-30 flex justify-between items-center w-full px-space-lg py-space-sm bg-surface dark:bg-surface border-b border-outline-variant dark:border-outline">
+<div class="flex items-center gap-space-lg">
+<span class="text-headline-sm font-headline-sm font-semibold text-on-surface dark:text-on-surface">HeireisChat Code</span>
+<nav aria-label="Workspace views" class="hidden md:flex items-center gap-space-md">
+<a class="px-space-sm py-space-xs rounded-lg text-label-md font-label-md text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-low dark:hover:bg-surface-container hover:text-on-surface dark:hover:text-on-surface active:scale-[0.98] transition-all duration-150" href="#">Changes</a>
+<a class="px-space-sm py-space-xs rounded-lg text-label-md font-label-md text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-low dark:hover:bg-surface-container hover:text-on-surface dark:hover:text-on-surface active:scale-[0.98] transition-all duration-150" href="#">Plan</a>
+<a class="px-space-sm py-space-xs rounded-lg text-label-md font-label-md text-on-surface-variant dark:text-on-surface-variant hover:bg-surface-container-low dark:hover:bg-surface-container hover:text-on-surface dark:hover:text-on-surface active:scale-[0.98] transition-all duration-150" href="#">Files</a>
+</nav>
+</div>
+<div class="flex items-center gap-space-sm">
+<button aria-label="Toggle right panel" class="p-space-xs rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface active:scale-[0.98] transition-all duration-150" type="button">
+<span class="material-symbols-outlined" data-icon="dock_to_right">dock_to_right</span>
+</button>
+</div>
+</header>
+<!-- Conversation Canvas -->
+<main class="flex-1 flex flex-col justify-between max-w-[800px] w-full mx-auto px-space-lg py-space-lg">
+<!-- Dimmed Conversation Stream -->
+<div aria-hidden="true" class="flex flex-col gap-space-lg opacity-50 pointer-events-none select-none transition-opacity duration-200">
+<!-- User Message -->
+<div class="flex justify-end">
+<div class="max-w-[85%] bg-surface-container-low border border-outline-variant rounded-xl px-space-md py-space-sm text-body-md font-body-md text-on-surface">
+              Clean the build output and run a fresh production build so we can verify the bundle size.
+            </div>
+</div>
+<!-- Agent Response -->
+<div class="flex flex-col gap-space-sm">
+<div class="flex items-center gap-space-sm">
+<span class="text-label-md font-label-md text-secondary">h-chat</span>
+<span class="text-label-sm font-label-sm text-on-surface-variant">Auto mode</span>
+</div>
+<p class="text-body-md font-body-md text-on-surface">
+              I'll remove the existing <code class="font-code-md text-code-md bg-surface-container px-1.5 py-0.5 rounded">dist</code> directory and execute <code class="font-code-md text-code-md bg-surface-container px-1.5 py-0.5 rounded">npm run build</code> to generate a clean production bundle.
+            </p>
+<div class="flex items-center gap-space-sm text-body-sm font-body-sm text-on-surface-variant">
+<span class="material-symbols-outlined text-secondary" data-icon="hourglass_top">hourglass_top</span>
+<span>Waiting for your approval to run command...</span>
+</div>
+</div>
+</div>
+<!-- Docked Approval Card (Replaces Composer) -->
+<section aria-describedby="permission-desc" aria-labelledby="permission-title" class="mt-space-lg bg-surface-container-lowest rounded-xl border border-outline-variant border-l-4 border-l-secondary p-space-lg approval-card-shadow" role="alertdialog">
+<!-- Header -->
+<div class="flex items-center gap-space-sm mb-space-md">
+<span class="material-symbols-outlined text-secondary" data-icon="shield">shield</span>
+<h1 class="text-headline-sm font-headline-sm text-primary-container" id="permission-title">Allow h-chat to run this command?</h1>
+</div>
+<!-- Command Code Block -->
+<div class="bg-surface-container-low border border-outline-variant rounded-lg px-space-md py-space-sm mb-space-sm overflow-x-auto">
+<pre class="font-code-md text-code-md text-on-surface"><code>rm -rf dist &amp;&amp; npm run build</code></pre>
+</div>
+<!-- Muted Explanation -->
+<p class="text-body-sm font-body-sm text-on-surface-variant mb-space-lg" id="permission-desc">
+            This deletes files, so Auto mode asks first.
+          </p>
+<!-- Action Buttons Row -->
+<div class="flex flex-wrap items-center gap-space-sm">
+<button class="inline-flex items-center gap-space-sm px-space-md py-space-sm rounded-lg bg-primary-container text-surface-container-low text-label-lg font-label-lg hover:bg-primary active:scale-[0.98] transition-all duration-150" data-shortcut="1" type="button">
+<span>Allow once</span>
+<span class="text-label-sm font-label-sm opacity-60">1</span>
+</button>
+<button class="inline-flex items-center gap-space-sm px-space-md py-space-sm rounded-lg bg-surface-container-lowest border border-outline-variant text-primary-container text-label-lg font-label-lg hover:bg-surface-container-low active:scale-[0.98] transition-all duration-150" data-shortcut="2" type="button">
+<span>Don't ask again for commands this session</span>
+<span class="text-label-sm font-label-sm text-on-surface-variant opacity-70">2</span>
+</button>
+<button class="inline-flex items-center gap-space-sm px-space-sm py-space-sm rounded-lg text-on-surface-variant text-label-lg font-label-lg hover:text-on-surface hover:bg-surface-container-low active:scale-[0.98] transition-all duration-150" data-shortcut="Escape" type="button">
+<span>Deny and say what to do</span>
+<span class="text-label-sm font-label-sm opacity-70">Esc</span>
+</button>
+</div>
+</section>
+</main>
+</div>
+</div>
+<script>
+    document.addEventListener('keydown', (event) => {
+      const targetBtn = document.querySelector(`[data-shortcut="${event.key}"]`);
+      if (targetBtn) {
+        targetBtn.classList.add('ring-2', 'ring-secondary');
+        setTimeout(() => {
+          targetBtn.classList.remove('ring-2', 'ring-secondary');
+        }, 180);
+      }
+    });
+  </script>
+</body></html>

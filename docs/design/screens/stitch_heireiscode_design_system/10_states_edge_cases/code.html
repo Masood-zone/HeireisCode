@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>HeireisChat Code — 10 States Reference Board</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "primary-fixed-dim": "#b9c6ea",
+            "secondary": "#765a00",
+            "primary-fixed": "#d9e2ff",
+            "on-secondary": "#ffffff",
+            "surface-tint": "#525e7d",
+            "surface-bright": "#fbf9f4",
+            "error-container": "#ffdad6",
+            "secondary-fixed-dim": "#e8c265",
+            "tertiary-fixed-dim": "#8ad3d2",
+            "inverse-on-surface": "#f2f1ec",
+            "error": "#ba1a1a",
+            "surface-container-highest": "#e4e2dd",
+            "on-error-container": "#93000a",
+            "tertiary": "#000e0e",
+            "on-primary-fixed-variant": "#3a4664",
+            "surface-container-high": "#eae8e3",
+            "background": "#fbf9f4",
+            "surface-container-lowest": "#ffffff",
+            "secondary-container": "#fdd676",
+            "on-error": "#ffffff",
+            "surface-variant": "#e4e2dd",
+            "on-tertiary-fixed": "#002020",
+            "inverse-surface": "#30312e",
+            "on-secondary-container": "#775b00",
+            "surface-container": "#f0eee9",
+            "secondary-fixed": "#ffdf96",
+            "on-surface-variant": "#45464d",
+            "on-primary": "#ffffff",
+            "on-tertiary-fixed-variant": "#004f50",
+            "on-secondary-fixed": "#251a00",
+            "outline-variant": "#c5c6ce",
+            "surface-dim": "#dbdad5",
+            "on-primary-fixed": "#0d1b36",
+            "primary": "#000a24",
+            "surface-container-low": "#f5f3ee",
+            "outline": "#75777e",
+            "on-surface": "#1b1c19",
+            "on-secondary-fixed-variant": "#594400",
+            "on-tertiary": "#ffffff",
+            "inverse-primary": "#b9c6ea",
+            "on-background": "#1b1c19",
+            "on-primary-container": "#7c89aa",
+            "tertiary-fixed": "#a6efef",
+            "surface": "#fbf9f4",
+            "primary-container": "#14213d",
+            "tertiary-container": "#002727",
+            "on-tertiary-container": "#4b9595"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-lg": "1.5rem",
+            "space-md": "1rem",
+            "space-sm": "0.5rem",
+            "space-xl": "2rem",
+            "space-xs": "0.25rem",
+            "margin": "1.5rem",
+            "gutter": "1rem"
+          },
+          "fontFamily": {
+            "label-md": ["Inter"],
+            "headline-lg-mobile": ["Space Grotesk"],
+            "headline-md": ["Space Grotesk"],
+            "headline-sm": ["Space Grotesk"],
+            "body-sm": ["Inter"],
+            "body-lg": ["Inter"],
+            "code-md": ["JetBrains Mono"],
+            "body-md": ["Inter"],
+            "label-sm": ["Inter"],
+            "label-lg": ["Inter"],
+            "headline-lg": ["Space Grotesk"]
+          },
+          "fontSize": {
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "headline-sm": ["16px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "body-sm": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-lg": ["15px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "code-md": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-md": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "label-lg": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+    }
+    .composer-shadow {
+      box-shadow: 0 4px 24px rgba(20, 33, 61, 0.06);
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface antialiased min-h-screen py-12 px-4 sm:px-6">
+<main class="max-w-3xl mx-auto space-y-10">
+<!-- Board Header -->
+<header class="border-b border-outline-variant/60 pb-6 flex items-baseline justify-between">
+<div>
+<p class="font-label-sm text-label-sm text-outline tracking-wider mb-1">HEIREISCHAT · H-CHAT · SYSTEM STATES</p>
+<h1 class="font-headline-lg text-headline-lg text-primary">10 States</h1>
+</div>
+<span class="font-code-md text-code-md text-outline">v2.4 · Reference Board</span>
+</header>
+<!-- (a) Failed command row -->
+<section class="space-y-2.5">
+<p class="font-label-md text-label-md text-outline">(a) Failed command row</p>
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden">
+<div class="bg-error-container px-4 py-2.5 flex items-center justify-between border-b border-outline-variant/50">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-error" data-icon="close">close</span>
+<span class="font-body-md text-body-md text-on-error-container font-medium">Ran</span>
+<code class="font-code-md text-code-md text-on-error-container bg-surface-container-lowest/70 px-2 py-0.5 rounded">npm test</code>
+</div>
+<span class="font-label-md text-label-md text-error">Exit code 1</span>
+</div>
+<div class="bg-surface-container-low p-4 font-code-md text-code-md text-on-surface-variant space-y-1 overflow-x-auto">
+<div class="text-on-surface-variant/80">&gt; heireis-chat@2.4.0 test</div>
+<div class="text-on-surface-variant/80">&gt; vitest run src/agent/permissions.test.ts</div>
+<div class="text-error">FAIL  src/agent/permissions.test.ts &gt; blocks .env writes in safe mode</div>
+<div class="text-on-surface-variant">AssertionError: expected true to be false · at Object.&lt;anonymous&gt; (permissions.test.ts:42:19)</div>
+</div>
+</div>
+</section>
+<!-- (b) Rate-limit banner above the composer -->
+<section class="space-y-2.5">
+<p class="font-label-md text-label-md text-outline">(b) Rate-limit banner above the composer</p>
+<div class="space-y-2">
+<div class="bg-secondary-fixed/50 border border-secondary-fixed-dim/70 rounded-xl overflow-hidden">
+<div class="px-4 py-2.5 flex items-center justify-between gap-3">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-secondary" data-icon="schedule">schedule</span>
+<span class="font-body-sm text-body-sm text-on-secondary-container font-medium">
+                Rate limited by NVIDIA · retrying in <span id="rate-limit-seconds">8</span>s
+              </span>
+</div>
+<span class="font-label-sm text-label-sm text-on-secondary-container/80">Auto-retry</span>
+</div>
+<div class="h-1 w-full bg-secondary-fixed">
+<div class="h-full bg-secondary transition-all duration-1000 ease-linear" id="rate-limit-bar" style="width: 100%;"></div>
+</div>
+</div>
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-3.5 composer-shadow flex items-center justify-between">
+<span class="font-body-md text-body-md text-outline">Ask h-chat to edit files, run tests, or explain code…</span>
+<button class="w-8 h-8 rounded-lg bg-surface-container text-outline flex items-center justify-center cursor-not-allowed" disabled="" type="button">
+<span class="material-symbols-outlined" data-icon="arrow_upward">arrow_upward</span>
+</button>
+</div>
+</div>
+</section>
+<!-- (c) Interrupted turn -->
+<section class="space-y-2.5">
+<p class="font-label-md text-label-md text-outline">(c) Interrupted turn</p>
+<div class="space-y-3">
+<div class="flex items-center gap-2 px-1 text-outline">
+<span class="material-symbols-outlined text-outline" data-icon="stop_circle">stop_circle</span>
+<span class="font-body-sm text-body-sm">Stopped by you</span>
+</div>
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-3.5 composer-shadow flex items-center justify-between">
+<span class="font-body-md text-body-md text-outline">What should h-chat do instead?</span>
+<button class="w-8 h-8 rounded-lg bg-primary-container text-on-primary flex items-center justify-center hover:opacity-90 transition-opacity" type="button">
+<span class="material-symbols-outlined" data-icon="arrow_upward">arrow_upward</span>
+</button>
+</div>
+</div>
+</section>
+<!-- (d) Disconnected banner -->
+<section class="space-y-2.5">
+<p class="font-label-md text-label-md text-outline">(d) Disconnected banner</p>
+<div class="bg-error-container border border-error/20 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-error" data-icon="wifi_off">wifi_off</span>
+<span class="font-body-md text-body-md text-on-error-container font-medium">
+            Lost connection to h-chat on this computer. Reconnecting…
+          </span>
+</div>
+<button class="px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant font-label-lg text-label-lg text-primary hover:bg-surface-container-low transition-colors" id="retry-btn" type="button">
+          Retry
+        </button>
+</div>
+</section>
+<!-- (e) UltraCode warning -->
+<section class="space-y-2.5">
+<p class="font-label-md text-label-md text-outline">(e) UltraCode warning</p>
+<div class="space-y-2.5">
+<div class="bg-error-container border border-error/20 rounded-xl px-4 py-2.5 flex items-center gap-2.5">
+<span class="material-symbols-outlined text-error" data-icon="warning">warning</span>
+<span class="font-body-sm text-body-sm text-on-error-container font-medium">
+            UltraCode: nothing asks for permission, including file deletes and .env files.
+          </span>
+</div>
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-3.5 composer-shadow flex items-center justify-between">
+<div class="flex items-center gap-2.5">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-error-container border border-error/20">
+<span class="w-2 h-2 rounded-full bg-error"></span>
+<span class="font-label-md text-label-md text-error font-semibold">UltraCode</span>
+</span>
+<span class="font-body-md text-body-md text-outline">Type a command…</span>
+</div>
+<button class="w-8 h-8 rounded-lg bg-primary-container text-on-primary flex items-center justify-center" type="button">
+<span class="material-symbols-outlined" data-icon="arrow_upward">arrow_upward</span>
+</button>
+</div>
+</div>
+</section>
+<!-- (f) Update toast -->
+<section class="space-y-2.5">
+<p class="font-label-md text-label-md text-outline">(f) Update toast</p>
+<div class="flex justify-end">
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl px-4 py-3 composer-shadow inline-flex items-center gap-3">
+<span class="w-2.5 h-2.5 rounded-full bg-secondary shrink-0"></span>
+<span class="font-body-sm text-body-sm text-on-surface font-medium">
+            Update available · <button class="text-secondary hover:underline font-semibold" id="restart-btn" type="button">Restart to update</button>
+</span>
+</div>
+</div>
+</section>
+</main>
+<script>
+    (function () {
+      const secEl = document.getElementById('rate-limit-seconds');
+      const barEl = document.getElementById('rate-limit-bar');
+      let remaining = 8;
+
+      setInterval(() => {
+        remaining = remaining > 1 ? remaining - 1 : 8;
+        if (secEl) secEl.textContent = remaining;
+        if (barEl) barEl.style.width = `${(remaining / 8) * 100}%`;
+      }, 1000);
+
+      const retryBtn = document.getElementById('retry-btn');
+      if (retryBtn) {
+        retryBtn.addEventListener('click', () => {
+          retryBtn.textContent = 'Retrying…';
+          setTimeout(() => {
+            retryBtn.textContent = 'Retry';
+          }, 1200);
+        });
+      }
+
+      const restartBtn = document.getElementById('restart-btn');
+      if (restartBtn) {
+        restartBtn.addEventListener('click', () => {
+          restartBtn.textContent = 'Restarting…';
+          setTimeout(() => {
+            restartBtn.textContent = 'Restart to update';
+          }, 1500);
+        });
+      }
+    })();
+  </script>
+</body></html>
