@@ -4,7 +4,7 @@ An AI coding agent for your terminal. Ask it something in plain language and it 
 
 ```
   ▄▄ ▄█▄ ▄▄
- ▀▄▄  ▀  ▄▄▀    HeireisChat CLI v2.0.1
+ ▀▄▄  ▀  ▄▄▀    HeireisChat CLI v2.2.1
   ▄▄▄   ▄▄▄     qwen/qwen4-35b-a3b · NVIDIA NIM
   ███▄▄▄███     C:\Users\you\my-project
   ███   ███
