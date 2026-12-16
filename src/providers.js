@@ -14,17 +14,22 @@
 // `contextWindows` declares a model's context window when the provider's model list doesn't report one.
 
 const CONTEXT_400K = 400_000;
-// NVIDIA models pinned for quick switching (/model, or -m nvidia:<model>). All have a 400K context window.
-const NVIDIA_PINNED = ['moonshotai/kimi-k3.1-pro', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'z-ai/glm-5.3-flash'];
+// NVIDIA models pinned for quick switching (/model, or -m nvidia:<model>). The 400K ones are listed in
+// NVIDIA_400K; Qwen4's window comes from NIM's model list.
+const NVIDIA_DEFAULT = 'qwen/qwen4-35b-a3b';
+const NVIDIA_400K = ['moonshotai/kimi-k3.1-pro', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'z-ai/glm-5.3-flash'];
+const NVIDIA_PINNED = [NVIDIA_DEFAULT, 'moonshotai/kimi-k3.1-pro', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'z-ai/glm-5.3-flash'];
 
 const BUILTIN = {
   nvidia: {
     name: 'NVIDIA NIM', baseUrl: 'https://integrate.api.nvidia.com/v1', keyEnv: 'NVIDIA_API_KEY',
-    rpm: 40, maxTokens: 65536, defaultModel: 'moonshotai/kimi-k3.1-pro', site: 'https://build.nvidia.com',
-    models: NVIDIA_PINNED, contextWindows: Object.fromEntries(NVIDIA_PINNED.map((m) => [m, CONTEXT_400K])),
+    rpm: 40, maxTokens: 65536, defaultModel: NVIDIA_DEFAULT, site: 'https://build.nvidia.com',
+    models: NVIDIA_PINNED, contextWindows: Object.fromEntries(NVIDIA_400K.map((m) => [m, CONTEXT_400K])),
     // Request settings per model, from NVIDIA's model pages and live tests (see api.js streamChat).
     modelOptions: {
       // No NVIDIA page published; chat_template_kwargs.enable_thinking switches reasoning on and off.
+      // Default model. Qwen thinking is switched with chat_template_kwargs.enable_thinking.
+      [NVIDIA_DEFAULT]: {},
       'moonshotai/kimi-k3.1-pro': {},
       // build.nvidia.com: text sampling temperature 1.0, top_p 0.95; reasoning via enable_thinking.
       'nvidia/nemotron-3.5-super-vl-120b-a12b': { temperature: 1.0, top_p: 0.95 },

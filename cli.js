@@ -46,7 +46,7 @@ Usage:
   h-chat -v, --version                show the version
 
 Options:
-  -m, --model <spec>                  model, e.g. moonshotai/kimi-k3.1-pro, groq:llama-3.3-70b-versatile, ollama:llama3:8b
+  -m, --model <spec>                  model, e.g. qwen/qwen4-35b-a3b, groq:llama-3.3-70b-versatile, ollama:llama3:8b
   -p, --print                         non-interactive mode
   --output-format text|json|stream-json   print-mode output (default text)
   --include-partial-messages          stream-json: also emit text as it is generated

@@ -14,6 +14,12 @@
   ],
   "license": "MIT",
   "author": "HeireisTech",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Masood-zone/HeireisCode.git"
+  },
+  "homepage": "https://github.com/Masood-zone/HeireisCode#readme",
+  "bugs": "https://github.com/Masood-zone/HeireisCode/issues",
   "type": "module",
   "main": "sdk.js",
   "exports": {

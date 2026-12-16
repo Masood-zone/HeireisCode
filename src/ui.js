@@ -141,13 +141,16 @@ export function box(rows, color = c.accent, width = Math.min(cols() - 2, 76)) {
 }
 
 /** The brand glyph used inline (welcome, goodbye, thinking). */
-export const MARK = '✧';
+export const MARK = '✦';
 
-/** The compact halo H mascot: a halo over two uprights joined by a bar. */
+/**
+ * The compact logo (assets/icon.svg): a sparkle inside an open halo arc, over an H.
+ * Row 0 is drawn in the accent colour, the H rows in the light colour.
+ */
 const MASCOT = [
-  [' ╭─', '✧', '─╮ '],
-  ['█▌═══▐█'],
-  ['█▌   ▐█'],
+  ' ╭ ✦ ╮ ',
+  '█▌   ▐█',
+  '█▌▀▀▀▐█',
 ];
 
 /** "Auto" / "Manual" / "Plan" / "UltraCode", coloured. */
@@ -168,9 +171,8 @@ export function welcome({ version, modelSpec, model, provider, cwd, contextWindo
     c.grey(truncate(cwd, room)),
   ];
   line();
-  MASCOT.forEach((parts, i) => {
-    const art = parts.length === 3 ? c.accent(parts[0]) + c.light(parts[1]) + c.accent(parts[2]) : c.light(parts[0].slice(0, 2)) + c.accent(parts[0].slice(2, 5)) + c.light(parts[0].slice(5));
-    line(' ' + art + '    ' + right[i]);
+  MASCOT.forEach((row, i) => {
+    line(' ' + (i === 0 ? c.accent(row) : c.light(row)) + '    ' + right[i]);
   });
   line();
 }
@@ -253,7 +255,7 @@ export function planRows(text, w) {
 }
 
 // ── Spinner ─────────────────────────────────────────────────────────────────
-const FRAMES = ['·', '∘', '○', '◌', '✧', '◌', '○', '∘']; // a halo shimmering in and out
+const FRAMES = ['·', '∘', '○', '◌', '✦', '◌', '○', '∘']; // a halo shimmering in and out
 const VERBS = ['Thinking', 'Pondering', 'Brewing', 'Cogitating', 'Musing', 'Percolating', 'Mulling', 'Noodling', 'Conjuring', 'Simmering'];
 
 export class Spinner {

@@ -7,12 +7,12 @@
 
 # HeireisChat CLI (`h-chat`)
 
-An AI coding agent for your terminal. Ask it something in plain language and it reads your project, edits and creates files, and runs commands, asking you before it changes anything. It uses NVIDIA NIM models (default: `moonshotai/kimi-k3.1-pro`, 400K-token context; also `nvidia/nemotron-3.5-super-vl-120b-a12b` and `z-ai/glm-5.3-flash`).
+An AI coding agent for your terminal. Ask it something in plain language and it reads your project, edits and creates files, and runs commands, asking you before it changes anything. It uses NVIDIA NIM models (default: `qwen/qwen4-35b-a3b`; also `moonshotai/kimi-k3.1-pro` with a 400K-token context, `nvidia/nemotron-3.5-super-vl-120b-a12b` and `z-ai/glm-5.3-flash`).
 
 ```
-  ╭─✧─╮     HeireisChat CLI v2.0.0
- █▌═══▐█    moonshotai/kimi-k3.1-pro · NVIDIA NIM · 400k context
- █▌   ▐█    C:\Users\you\my-project
+  ╭ ✦ ╮     HeireisChat CLI v2.0.0
+ █▌   ▐█    qwen/qwen4-35b-a3b · NVIDIA NIM
+ █▌▀▀▀▐█    C:\Users\you\my-project
 
 │ /help for commands · @file to attach · shift+tab to cycle modes · esc to interrupt
 
@@ -151,7 +151,7 @@ NVIDIA's free tier allows **40 requests per minute per key**. Every agent step (
 | Setting | How to set | Default |
 |---|---|---|
 | API key | `h-chat login` or `NVIDIA_API_KEY` | — |
-| Model | `h-chat config set model <name>` or `HEIREIS_MODEL` | `moonshotai/kimi-k3.1-pro` |
+| Model | `h-chat config set model <name>` or `HEIREIS_MODEL` | `qwen/qwen4-35b-a3b` |
 | Max tokens per reply | `h-chat config set maxTokens <n>` or `HEIREIS_MAX_TOKENS` | 65536 |
 | Thinking shown | `h-chat config set thinking on/off` | on |
 | Data folder | `HEIREIS_HOME` | `~/.heireischat` |
@@ -164,7 +164,7 @@ Any OpenAI-compatible provider works. Put its key in `.env` (in the project, nex
 
 | Provider | Key variable | Example model spec |
 |---|---|---|
-| NVIDIA NIM (default) | `NVIDIA_API_KEY` | `nvidia:moonshotai/kimi-k3.1-pro` |
+| NVIDIA NIM (default) | `NVIDIA_API_KEY` | `nvidia:qwen/qwen4-35b-a3b` |
 | Extra NVIDIA keys | `NVIDIA_API_KEY_<NAME>` → provider `nvidia-<name>` | `nvidia-work:deepseek-ai/…` |
 | OpenAI / Anthropic | `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | `anthropic:claude-sonnet-5-5` |
 | OpenRouter / Groq / Together | `OPENROUTER_API_KEY` / `GROQ_API_KEY` / `TOGETHER_API_KEY` | `groq:<model>` |
