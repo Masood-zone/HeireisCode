@@ -1,0 +1,53 @@
+// Full-screen mode building blocks: the transcript buffer, the key parser and the input editor.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Transcript } from '../src/tui/vt.js';
+import { createKeyParser } from '../src/tui/keys.js';
+import { Editor } from '../src/tui/editor.js';
+import { wordmarkGrid } from '../src/wordmark.js';
+
+test('tui: the transcript handles spinner redraws, wrapping and menus that redraw upwards', () => {
+  const t = new Transcript(20);
+  t.write('hello\nspin 1');
+  t.write('\r\x1b[2Kspin 2\n');
+  t.write('a line that is longer than twenty\n');
+  t.write('menu 1\nmenu 2\n\x1b[2A\r\x1b[Jpicked\n');
+  assert.equal(t.text(), 'hello\nspin 2\na line that is longe\nr than twenty\npicked\n');
+});
+
+test('tui: the transcript keeps colours per cell', () => {
+  const t = new Transcript(10);
+  t.write('\x1b[1;38;2;255;0;0mred\x1b[0m ok');
+  assert.match(t.render(0, 6), /\x1b\[1;38;2;255;0;0mred\x1b\[0m ok/);
+});
+
+test('tui: keys, Shift+Enter, Shift+Tab, paste and the mouse wheel are parsed', async () => {
+  const ev = [];
+  const p = createKeyParser((e) => ev.push(e));
+  p.feed('a\x1b[13;2u\r\x1b[Z\x1b[200~x\r\ny\x1b[201~\x1b[<65;1;1M\x03');
+  p.feed('\x1b');
+  await new Promise((r) => setTimeout(r, 80));
+  const names = ev.map((e) => (e.type === 'key' ? (e.ctrl ? 'C-' : '') + (e.shift ? 'S-' : '') + e.name : `${e.type}:${e.text ?? e.dir}`));
+  assert.deepEqual(names, ['a', 'S-enter', 'return', 'S-tab', 'paste:x\ny', 'wheel:1', 'C-c', 'escape']);
+});
+
+test('tui: the editor inserts, moves, keeps history and wraps', () => {
+  const e = new Editor();
+  for (const ch of 'hello') e.key({ name: ch, ch });
+  e.key({ name: 'enter', shift: true });
+  for (const ch of 'world') e.key({ name: ch, ch });
+  assert.equal(e.text, 'hello\nworld');
+  e.key({ name: 'w', ctrl: true });
+  assert.equal(e.text, 'hello\n');
+  assert.equal(e.key({ name: 'return' }), 'submit');
+  e.remember('first'); e.clear();
+  e.key({ name: 'up' });
+  assert.equal(e.text, 'first');
+  e.set('abcdefgh');
+  assert.deepEqual(e.layout(3).rows, ['abc', 'def', 'gh']);
+});
+
+test('tui: the wordmark fits a 100-column terminal and has a narrow size', () => {
+  assert.ok(wordmarkGrid('HEIREIS', 'CHAT', 2).width <= 94);
+  assert.ok(wordmarkGrid('HEIREIS', 'CHAT', 1).width <= 60);
+});

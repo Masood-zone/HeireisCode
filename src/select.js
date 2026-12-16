@@ -2,7 +2,7 @@
 //   ↑ ↓ (or k j)  move      Enter  pick      1-9  pick that option at once      Esc  cancel (-1)
 // Keys are taken from readline while the menu is open (see `capture` in suggest.js), so nothing
 // typed ends up in the input line.
-import { c, out, cols, truncate, stripAnsi, width } from './ui.js';
+import { c, out, cols, truncate, stripAnsi, width, pickRow } from './ui.js';
 
 /**
  * capture(handler | null): route every key to handler(str, key) instead of readline.
@@ -10,7 +10,7 @@ import { c, out, cols, truncate, stripAnsi, width } from './ui.js';
  * Returns select({ question, options, initial, escHint, hint }) → Promise<index | -1>.
  */
 export function createSelect({ capture, onInterrupt }) {
-  return function select({ question, options, initial = 0, escHint = null, hint = 'Enter to confirm · Esc to cancel' }) {
+  return function select({ question, options, initial = 0, escHint = null, hint = '↑↓ select  enter confirm  esc cancel' }) {
     return new Promise((resolve) => {
       let sel = Math.max(0, Math.min(options.length - 1, initial));
       let drawn = 0;
@@ -18,13 +18,14 @@ export function createSelect({ capture, onInterrupt }) {
       const draw = (final = false) => {
         if (drawn) out(`\x1b[${drawn}A\r\x1b[J`);
         const rows = [];
-        if (question) rows.push(' ' + truncate(question, cols() - 2));
+        if (question) rows.push('  ' + truncate(question, cols() - 3));
+        // MiMoCode's dialog list: the selected option on a bar of the primary colour.
         options.forEach((o, i) => {
           const text = width(o) > w ? truncate(stripAnsi(String(o)), w) : String(o);
           const label = text + (i === escHint ? c.grey(' (esc)') : '');
-          rows.push(i === sel ? c.accent(` ❯ ${i + 1}. `) + c.accent(label) : `   ${c.grey(`${i + 1}.`)} ${label}`);
+          rows.push('  ' + pickRow(`${i === sel ? `${i + 1}.` : c.grey(`${i + 1}.`)} ${label}`, i === sel, cols() - 4));
         });
-        if (!final) rows.push(c.grey('   ' + hint));
+        if (!final) rows.push(c.grey('    ' + hint));
         out(rows.join('\n') + '\n');
         drawn = rows.length;
       };

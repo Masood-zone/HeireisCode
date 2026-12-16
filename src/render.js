@@ -66,14 +66,14 @@ export function createRenderer() {
         break;
       case 'retry':
         spinner.stop();
-        line(c.grey(`  ⎿  ${e.reason}${e.seconds ? `, retrying in ${e.seconds}s…` : ''}`));
+        line(c.grey(`    ${e.reason}${e.seconds ? `, retrying in ${e.seconds}s…` : ''}`));
         spinner.start('Waiting');
         break;
       case 'notice': {
         const wasSpinning = spinner.active;
         spinner.stop();
         const paint = e.level === 'error' ? c.red : e.level === 'warn' ? c.light : c.grey;
-        line(paint(`  ⎿  ${e.text}`));
+        line(paint(`    ${e.text}`));
         if (wasSpinning) spinner.start();
         break;
       }

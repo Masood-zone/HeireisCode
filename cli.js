@@ -10,7 +10,7 @@ import { listSessions, loadSession, ago, findSession } from './src/sessions.js';
 import { describeCall, resetPermissions, renderTodos } from './src/tools.js';
 import { requestsLastMinute, fetchModelInfo, modelsFor, verifyKey, isAbort, effortFields } from './src/api.js';
 import { applyCredentials, isDevCheckout, loadCredentials, saveKey, removeKeys, maskKey, loginTarget, askHidden, readPiped, EXTRA_LOGINS, CREDENTIALS_FILE } from './src/auth.js';
-import { c, MARK, welcome, headerNote, userEcho, statusLine, planRows, rightAligned, line, out, rule, cols, termCols, width, MarkdownStream, toolHeader, truncate, setTheme, THEMES, currentTheme, modeBadge, Spinner } from './src/ui.js';
+import { c, MARK, welcome, tipLine, userEcho, promptBar, promptFooter, planRows, rightAligned, line, out, rule, cols, termCols, width, MarkdownStream, toolHeader, truncate, setTheme, THEMES, currentTheme, modeBadge, modeColor, modeName, Spinner } from './src/ui.js';
 import { loadEnv, loadSettings, saveUserSetting, addUserSettingItem, maskSecrets, HOME, USER_SETTINGS, projectDir, warnings } from './src/config.js';
 import { createSession, setModel, resetHistory, refreshSystemPrompt, resumeInto, startSession, expandSlash, prepareInput, setPermissionMode } from './src/session.js';
 import { createRenderer } from './src/render.js';
@@ -28,6 +28,8 @@ import { MODES, MODE_INFO, normalizeMode, nextMode } from './src/permissions.js'
 import { createSelect } from './src/select.js';
 import { createTypeahead, wrap } from './src/typeahead.js';
 import { askAside } from './src/btw.js';
+import { createTui } from './src/tui/app.js';
+import { PassThrough, Writable } from 'node:stream';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const VERSION = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).version;
@@ -65,6 +67,7 @@ Options:
   --dangerously-skip-permissions      same as --mode ultracode
   --max-turns <n>                     stop after n model requests in a turn (default: no limit)
   --theme <name>                      ${Object.keys(THEMES).join(', ')}
+  --inline                            classic scrollback mode instead of full screen (or "tui": false in settings)
   --no-thinking                       hide/disable the model's reasoning
   --append-system-prompt <text>       add instructions to the system prompt
   --file <path> --lines <a-b>         attach an editor selection to the first prompt (IDE launchers)
@@ -114,7 +117,7 @@ if (has('-h', '--help') || cmd === 'help') { console.log(HELP_TEXT); process.exi
 if (has('-v', '--version') || cmd === 'version') { console.log(VERSION); process.exit(0); }
 if (cmd === 'update') process.exit(selfUpdate(here));
 if (cmd === 'resume') { flags.add('resume'); if (!opts.session && opts.positional[0]) opts.session = opts.positional.shift(); cmd = null; }
-const known = new Set(['-p', '--print', '-c', '--continue', 'resume', '--include-partial-messages', '--dangerously-skip-permissions', '--skip-permissions', '--no-thinking', '--thinking', '--verbose']);
+const known = new Set(['-p', '--print', '-c', '--continue', 'resume', '--include-partial-messages', '--dangerously-skip-permissions', '--skip-permissions', '--no-thinking', '--thinking', '--verbose', '--inline']);
 const SKILL_FLAGS = ['--bundle', '--project', '--user', '--force'];
 for (const f of flags) if (!known.has(f) && !(cmd === 'skills' && SKILL_FLAGS.includes(f))) die(`Unknown option ${f}. Run "h-chat --help" for the list.`);
 if (opts.mode && !normalizeMode(opts.mode)) die(`Unknown --mode "${opts.mode}". Modes: ${MODES.join(', ')}`);
@@ -354,10 +357,23 @@ if (printMode) {
 }
 
 // ── Interactive mode ────────────────────────────────────────────────────────
-/** The header: mascot, name, model and folder, then a hint line. */
+// One of these shows under the header at start-up. (The keys for every prompt are in the hint row.)
+const TIPS = [
+  'Esc twice on an empty prompt undoes the agent\'s file changes',
+  '/btw <question> asks something on the side while a reply runs',
+  'Alt+V pastes an image from the clipboard',
+  'Shift+Enter, or \\ at the end of a line, starts a new line',
+  '/plan has the agent plan first and touch no files until you approve',
+  '/init writes a memory file so the agent knows this project',
+  '/resume picks up an earlier conversation',
+  '/theme switches colours: dark, light, halo and more',
+  '/help lists every command',
+];
+
+/** The header: logo, name, model and folder, then a tip. */
 function showHeader() {
   welcome({ ...session, version: VERSION });
-  headerNote('/help for commands · @file to attach · shift+tab to cycle modes · esc to interrupt');
+  tipLine(TIPS[Math.floor(Math.random() * TIPS.length)]);
   line();
 }
 
@@ -400,15 +416,15 @@ function replay(d) {
   }
   const last = msgs[msgs.length - 1];
   const unfinished = last && (last.role !== 'assistant' || last.tool_calls || /\[interrupted by user\]$/.test(last.content || ''));
-  if (unfinished) line(c.light('  ⎿  The last task was stopped before it finished. Type ') + c.bold('continue') + c.light(' to pick it up.'));
-  else line(c.grey('  ⎿  Ready to continue.'));
+  if (unfinished) line(c.light('  The last task was stopped before it finished. Type ') + c.bold('continue') + c.light(' to pick it up.'));
+  else line(c.grey('  Ready to continue.'));
   line();
 }
 
 /** Show saved conversations for this folder and let the user choose one. Returns true if resumed. */
 async function pickSession() {
   const all = listSessions(session.cwd).filter((x) => x.id !== session.id);
-  if (!all.length) { line(c.grey('  ⎿  No saved conversations in this folder yet.')); return false; }
+  if (!all.length) { line(c.grey('  No saved conversations in this folder yet.')); return false; }
   const shown = all.slice(0, 15);
   const pick = await choose(`Resume a conversation ${c.grey(`(${session.cwd})`)}`, shown,
     (x) => truncate(x.title, cols() - 56) + c.grey(`  · ${ago(x.updated)} · ${x.messageCount} msgs · `) + c.light(x.id.slice(-6)),
@@ -421,18 +437,25 @@ async function pickSession() {
 /** Resume by full or partial session ID. If it belongs to another folder, switch to that folder. */
 function resumeById(query) {
   const found = findSession(query, session.cwd);
-  if (found.error) { line(c.red('  ⎿  ' + found.error)); return false; }
+  if (found.error) { line(c.red('  ' + found.error)); return false; }
   if (path.resolve(found.cwd).toLowerCase() !== path.resolve(session.cwd).toLowerCase()) {
-    try { switchFolder(found.cwd); } catch { line(c.red(`  ⎿  That session's folder no longer exists: ${found.cwd}`)); return false; }
-    line(c.light(`  ⎿  That session belongs to another folder; switched to ${found.cwd}`));
+    try { switchFolder(found.cwd); } catch { line(c.red(`  That session's folder no longer exists: ${found.cwd}`)); return false; }
+    line(c.light(`  That session belongs to another folder; switched to ${found.cwd}`));
   }
   resumeSession(found.id);
   return true;
 }
 
 // ── Terminal input ──────────────────────────────────────────────────────────
-const rl = readline.createInterface({ input: process.stdin, output: process.stdout, historySize: 200, terminal: true });
-const PROMPT = () => c.accent('❯ ');
+// Full-screen mode (MiMoCode style) is the default on a terminal; --inline (or "tui": false in
+// settings, or HEIREIS_INLINE=1) keeps the scrollback mode. In full-screen mode src/tui/app.js owns
+// the keyboard and the screen, so readline gets a dummy input and output and is never asked anything.
+const TUI = !!(process.stdin.isTTY && process.stdout.isTTY && !has('--inline') && settings.tui !== false && !process.env.HEIREIS_INLINE);
+const rl = TUI
+  ? readline.createInterface({ input: new PassThrough(), output: new Writable({ write: (_c, _e, cb) => cb() }), historySize: 200, terminal: true })
+  : readline.createInterface({ input: process.stdin, output: process.stdout, historySize: 200, terminal: true });
+let tui = null; // the full-screen app, once main() starts it
+const PROMPT = () => promptBar(session.permissions.mode);
 
 let busy = false;
 let controller = null;
@@ -445,7 +468,7 @@ const interrupt = () => {
     controller.abort();
     out('\r\x1b[2K');
     const queued = typeahead?.queue.length;
-    line(c.red('  ⎿  Interrupted') + c.grey(queued ? ` · sending your queued message${queued === 1 ? '' : 's'} next` : ' · what should HeireisChat do instead?'));
+    line(c.red('  Interrupted') + c.grey(queued ? ` · sending your queued message${queued === 1 ? '' : 's'} next` : ' · what should HeireisChat do instead?'));
     // Something may not respond to the stop (a stuck command or connection): don't keep the
     // keyboard hostage, return to the prompt anyway.
     const stopOf = forceStop;
@@ -472,6 +495,10 @@ process.stdin.on('keypress', (_s, key) => {
 
 let asking = false;
 async function ask(question) {
+  if (tui) {
+    asking = true;
+    try { return await tui.ask(question, { signal: controller?.signal }); } finally { asking = false; }
+  }
   asking = true;
   typeahead?.suspend(); // the question takes the keyboard; what you typed so far is kept
   try {
@@ -485,6 +512,10 @@ let selectMenu = null; // set once the key handler is attached (TTY only)
 let typeahead = null; // typing while a reply runs (TTY only): see src/typeahead.js
 /** Arrow-key menu; resolves to the chosen index or -1. */
 async function select(opts) {
+  if (tui) {
+    asking = true;
+    try { return await tui.select(opts); } finally { asking = false; }
+  }
   asking = true;
   typeahead?.suspend();
   try {
@@ -519,6 +550,7 @@ function startAside(question) {
 
 function exit() {
   try { session.persist(); } catch { /* ignore */ }
+  tui?.stop(); // back to the normal screen before saying goodbye
   line();
   if (session.messages.some((m) => m.role === 'user')) {
     line(c.grey('  Resume this conversation with: ') + c.light(`h-chat resume ${session.id.slice(-6)}`) + c.grey(`  (full ID ${session.id})`));
@@ -538,10 +570,10 @@ async function choose(title, items, render, { prompt: promptText = 'number (Ente
     const options = items.map(render);
     if (typeLabel) options.push(c.grey(typeLabel));
     const i = await select({ question: c.bold(title), options, initial });
-    if (i < 0) { line(c.grey('  ⎿  Cancelled')); return null; }
+    if (i < 0) { line(c.grey('  Cancelled')); return null; }
     if (typeLabel && i === items.length) {
       const a = (await rl.question(c.accent('  ❯ '))).trim();
-      if (!a) { line(c.grey('  ⎿  Cancelled')); return null; }
+      if (!a) { line(c.grey('  Cancelled')); return null; }
       return a;
     }
     return items[i];
@@ -552,7 +584,7 @@ async function choose(title, items, render, { prompt: promptText = 'number (Ente
   items.forEach((x, i) => line('  ' + c.accent(String(i + 1).padStart(3) + '.') + ' ' + render(x)));
   line();
   const a = (await rl.question(c.accent(`  ${promptText} ❯ `))).trim();
-  if (!a) { line(c.grey('  ⎿  Cancelled')); return null; }
+  if (!a) { line(c.grey('  Cancelled')); return null; }
   const n = Number(a);
   if (Number.isInteger(n) && n >= 1 && n <= items.length) return items[n - 1];
   return a;
@@ -560,9 +592,9 @@ async function choose(title, items, render, { prompt: promptText = 'number (Ente
 
 // ── Model, theme, provider pickers ──────────────────────────────────────────
 async function switchModel(spec) {
-  try { setModel(session, spec); } catch (e) { line(c.red('  ⎿  ' + e.message)); return; }
+  try { setModel(session, spec); } catch (e) { line(c.red('  ' + e.message)); return; }
   const p = session.provider;
-  if (!p.available) line(c.red(`  ⎿  Warning: ${p.name} has no API key (set ${p.keyEnv}). Requests will fail.`));
+  if (!p.available) line(c.red(`  Warning: ${p.name} has no API key (set ${p.keyEnv}). Requests will fail.`));
   const info = await loadModelInfo();
   refreshSystemPrompt(session);
   // A model the provider says doesn't exist is used for this session only, not saved as the default.
@@ -575,7 +607,7 @@ async function switchModel(spec) {
     addUserSettingItem('models', session.modelSpec);
     added = true;
   }
-  line(c.grey('  ⎿  Model set to ') + c.light(session.modelSpec) +
+  line(c.grey('  Model set to ') + c.light(session.modelSpec) +
     (info ? c.grey(session.contextWindow ? ` · ${fmtK(session.contextWindow)} context` : '') + (info.supports_tools === false ? c.red(' · no tool support!') : '')
       : info === null ? c.red(` · not in ${p.name}'s model list`) : '') + c.grey(info === null ? ' · this session only, not saved' : ' · saved as default') +
     (added ? c.grey(' · added to your model list') : ''));
@@ -595,13 +627,13 @@ async function pickModel() {
 async function browseModels(args) {
   const pid = session.providers[args[0]] ? args.shift() : session.provider.id;
   const p = session.providers[pid];
-  if (!p.available) { line(c.red(`  ⎿  ${p.name} has no API key (set ${p.keyEnv}).`)); return; }
+  if (!p.available) { line(c.red(`  ${p.name} has no API key (set ${p.keyEnv}).`)); return; }
   const full = args[0] === 'all' && !!args.shift();
   const filter = args.join(' ').toLowerCase();
   let all;
-  try { all = await modelsFor(p, { all: full }); } catch (e) { line(c.red(`  ⎿  Could not list ${p.name} models: ${e.message}`)); return; }
+  try { all = await modelsFor(p, { all: full }); } catch (e) { line(c.red(`  Could not list ${p.name} models: ${e.message}`)); return; }
   const matches = all.filter((m) => !filter || m.id.toLowerCase().includes(filter));
-  if (!matches.length) { line(c.grey(`  ⎿  No ${p.name} models match "${filter}".`)); return; }
+  if (!matches.length) { line(c.grey(`  No ${p.name} models match "${filter}".`)); return; }
   const shown = matches.slice(0, 40);
   const pick = await choose(`${p.name} models${filter ? ` matching "${filter}"` : ''} (${matches.length}${matches.length > 40 ? ', first 40 shown: add a filter to narrow' : ''})`,
     shown, (m) => m.id + (m.owned_by ? c.grey(`  · ${m.owned_by}`) : ''), { typeLabel: 'Type a provider:model…' });
@@ -610,41 +642,41 @@ async function browseModels(args) {
 
 async function pickTheme(name) {
   if (!name) {
-    const sample = (t) => { const was = currentTheme(); setTheme(t); const s = c.accent('■') + c.light('■') + c.green('■') + c.red('■') + c.grey('■'); setTheme(was); return s; };
+    const sample = (t) => { const was = currentTheme(); setTheme(t); const s = c.accent('■') + c.indigo('■') + c.light('■') + c.green('■') + c.red('■') + c.grey('■'); setTheme(was); return s; };
     const names = Object.keys(THEMES);
     const pick = await choose('Choose a theme', names, (t) => `${t.padEnd(14)} ${THEMES[t] ? sample(t) : c.grey('(no colour)')}${t === currentTheme() ? c.grey('  (current)') : ''}`,
       { initial: Math.max(0, names.indexOf(currentTheme())) });
     if (!pick) return;
     name = pick;
   }
-  if (!setTheme(name)) { line(c.red(`  ⎿  Unknown theme "${name}". Themes: ${Object.keys(THEMES).join(', ')}`)); return; }
+  if (!setTheme(name)) { line(c.red(`  Unknown theme "${name}". Themes: ${Object.keys(THEMES).join(', ')}`)); return; }
   saveUserSetting('theme', name);
-  line(c.accent('  ⎿  ') + `Theme set to ${c.bold(name)}` + c.grey(' · saved'));
+  line(c.accent('  ') + `Theme set to ${c.bold(name)}` + c.grey(' · saved'));
 }
 
 /** Switch permission mode. UltraCode must be confirmed by typing "yes". */
 async function pickMode(name) {
   let mode = name ? normalizeMode(name) : null;
-  if (name && !mode) { line(c.red(`  ⎿  Unknown mode "${name}". Modes: ${MODES.join(', ')}`)); return; }
+  if (name && !mode) { line(c.red(`  Unknown mode "${name}". Modes: ${MODES.join(', ')}`)); return; }
   if (!mode) {
     const pick = await choose('Permission mode', MODES, (m) => `${modeBadge(m)}${' '.repeat(Math.max(1, 11 - m.length))}${c.grey(MODE_INFO[m])}${m === session.permissions.mode ? c.grey('  (current)') : ''}`,
       { initial: Math.max(0, MODES.indexOf(session.permissions.mode)) });
     if (!pick) return;
     mode = normalizeMode(pick);
-    if (!mode) { line(c.red(`  ⎿  Unknown mode "${pick}".`)); return; }
+    if (!mode) { line(c.red(`  Unknown mode "${pick}".`)); return; }
   }
   if (mode === 'ultracode' && session.permissions.mode !== 'ultracode') {
     line();
     line(c.red(c.bold('  UltraCode: nothing will ask for approval.')));
     line(c.red('  The model can delete files, force-push, read .env secrets and touch any path on this computer.'));
     const a = (await rl.question(c.accent('  Type "yes" to switch to UltraCode ❯ '))).trim().toLowerCase();
-    if (a !== 'yes') { line(c.grey('  ⎿  Cancelled; still in ') + modeBadge(session.permissions.mode)); return; }
+    if (a !== 'yes') { line(c.grey('  Cancelled; still in ') + modeBadge(session.permissions.mode)); return; }
   }
   if (mode === 'plan' && session.permissions.mode !== 'plan') planReturnMode = session.permissions.mode;
   setPermissionMode(session, mode);
   // Plan mode is for one task at a time, so it is never saved as the default.
   if (mode !== 'plan') saveUserSetting('permissions', { ...(readUserPermissions()), mode });
-  line(c.grey('  ⎿  Permission mode: ') + modeBadge(mode) + c.grey(` · ${MODE_INFO[mode]}${mode === 'plan' ? '' : ' · saved as default'}`));
+  line(c.grey('  Permission mode: ') + modeBadge(mode) + c.grey(` · ${MODE_INFO[mode]}${mode === 'plan' ? '' : ' · saved as default'}`));
 }
 
 /** The permissions object in the user settings file (so saving the mode keeps allow/deny). */
@@ -657,6 +689,18 @@ function cycleMode() {
   const mode = nextMode(session.permissions.mode);
   if (mode === 'plan') planReturnMode = session.permissions.mode;
   setPermissionMode(session, mode);
+  if (atPrompt && !tui) recolorInput();
+}
+
+/** Repaint the input's bar in the current mode's colour (the footer under it is redrawn by the caller). */
+function recolorInput() {
+  if (!process.stdout.isTTY) return;
+  // The padding row sits above the lines already entered and the rows of this line before the cursor.
+  const { cursorRow } = inputRows(width(rl.getPrompt()), rl.line ?? '', rl.cursor ?? 0, termCols());
+  const up = lastInputRows + cursorRow + 1;
+  if (up < (process.stdout.rows || 24)) out(`\x1b7\x1b[${up}A\r` + promptBar(session.permissions.mode, true) + '\x1b8');
+  rl.setPrompt(PROMPT());
+  if (typeof rl._refreshLine === 'function') rl._refreshLine();
 }
 
 /** The mode to go back to when plan mode is turned off with /plan off. */
@@ -664,8 +708,8 @@ let planReturnMode = 'auto';
 
 /** Print the current plan, if there is one. */
 function showPlan() {
-  if (!session.plan) { line(c.grey('  ⎿  Already in plan mode. No plan written yet.')); return; }
-  line(c.grey('  ⎿  Current plan') + (session.plan.file ? c.grey(` · ${session.plan.file}`) : ''));
+  if (!session.plan) { line(c.grey('  Already in plan mode. No plan written yet.')); return; }
+  line(c.grey('  Current plan') + (session.plan.file ? c.grey(` · ${session.plan.file}`) : ''));
   line();
   for (const r of planRows(session.plan.text, cols() - 6)) line('     ' + r);
 }
@@ -678,7 +722,7 @@ function showPlan() {
 async function undoCommand(pick, arg) {
   const turns = listTurns(session);
   if (!turns.length) {
-    line(c.grey('  ⎿  Nothing to undo: HeireisChat has not changed any files in this session. (Changes made by shell commands are not tracked.)'));
+    line(c.grey('  Nothing to undo: HeireisChat has not changed any files in this session. (Changes made by shell commands are not tracked.)'));
     return;
   }
   const relPath = (f) => path.relative(session.cwd, f) || f;
@@ -689,18 +733,18 @@ async function undoCommand(pick, arg) {
       (t) => truncate(t.label || '(no message)', cols() - 44) + c.grey(`  · ${ago(t.at)} · ${count(t)} file${count(t) === 1 ? '' : 's'}`),
       { prompt: 'number (Enter to cancel)' });
     if (!chosen) return;
-    if (typeof chosen !== 'object') { line(c.grey('  ⎿  Cancelled')); return; }
+    if (typeof chosen !== 'object') { line(c.grey('  Cancelled')); return; }
     target = chosen;
   }
   let r = undoFrom(session, target.id, { force: /\bforce\b/.test(arg) });
   if (r.conflicts.length) {
-    line(c.light('  ⎿  These files were changed after HeireisChat wrote them:'));
-    for (const f of r.conflicts) line('     ' + c.light(relPath(f)));
+    line(c.light('  These files were changed after HeireisChat wrote them:'));
+    for (const f of r.conflicts) line('    ' + c.light(relPath(f)));
     const question = 'Undo anyway? Your later changes to these files will be lost.';
     const yes = selectMenu
       ? (await select({ question: c.bold(question), options: ['Undo anyway', 'Cancel'], initial: 1 })) === 0
       : /^y/i.test((await rl.question(c.accent(`  ${question} (y/N) ❯ `))).trim());
-    if (!yes) { line(c.grey('  ⎿  Nothing changed.')); return; }
+    if (!yes) { line(c.grey('  Nothing changed.')); return; }
     r = undoFrom(session, target.id, { force: true });
   }
   const rows = [
@@ -709,9 +753,9 @@ async function undoCommand(pick, arg) {
     ...r.moved.map((m) => c.green('  ↺ ') + c.light(m.split(' → ').map(relPath).join(' → '))),
     ...r.skipped.map((s) => c.grey('  · skipped ' + s)),
   ];
-  line(c.grey(`  ⎿  Undid the file changes of ${r.turns} repl${r.turns === 1 ? 'y' : 'ies'}`) + c.grey(target.label ? ` (from "${truncate(target.label, 50)}")` : ''));
+  line(c.grey(`  Undid the file changes of ${r.turns} repl${r.turns === 1 ? 'y' : 'ies'}`) + c.grey(target.label ? ` (from "${truncate(target.label, 50)}")` : ''));
   for (const row of rows) line('   ' + row);
-  line(c.grey('     Shell command effects are not undone.'));
+  line(c.grey('  Shell command effects are not undone.'));
   const changed = [...r.restored, ...r.deleted].map(relPath);
   session.pendingNotes = [...(session.pendingNotes ?? []),
     `The user undid your file changes from ${r.turns} earlier turn${r.turns === 1 ? '' : 's'}${target.label ? ` (starting with "${truncate(target.label, 80)}")` : ''}. ` +
@@ -769,6 +813,7 @@ async function onClipboard() {
 const HELP = [
   [c.bold('Conversation'), ''],
   ['/clear', 'start a new conversation (the old one stays saved)'],
+  ['/home', 'back to the home screen (your conversation carries on)'],
   ['/btw <question>', 'quick side question, answered without tools; works while a reply is running'],
   ['/terminal-setup', 'make Shift+Enter add a new line in Windows Terminal or VS Code'],
   ['/compact [focus]', 'summarize the conversation to free up context (also automatic near the limit)'],
@@ -828,7 +873,7 @@ function terminalSetup() {
   ];
   const inVsCode = process.env.TERM_PROGRAM === 'vscode';
   const inWt = !!process.env.WT_SESSION;
-  line(c.grey('  ⎿  Shift+Enter adds a new line when your terminal reports it. Ctrl+J and "\\" then Enter work everywhere; Alt+Enter where the terminal does not use it (Windows Terminal uses it for full screen).'));
+  line(c.grey('  Shift+Enter adds a new line when your terminal reports it. Ctrl+J and "\\" then Enter work everywhere; Alt+Enter where the terminal does not use it (Windows Terminal uses it for full screen).'));
   line();
   for (const r of inVsCode ? vs : inWt ? wt : [...wt, '', ...vs]) line('  ' + r);
   line();
@@ -864,17 +909,25 @@ async function command(input) {
       if (await (rest[0] ? Promise.resolve(resumeById(rest[0])) : pickSession())) await loadModelInfo();
       return;
     case '/id':
-      line(c.grey('  ⎿  Session ID ') + c.light(session.id) + c.grey(' · resume later with ') + c.light(`h-chat resume ${session.id.slice(-6)}`));
+      line(c.grey('  Session ID ') + c.light(session.id) + c.grey(' · resume later with ') + c.light(`h-chat resume ${session.id.slice(-6)}`));
       return;
     case '/clear':
       resetHistory(session);
       resetPermissions(session);
+      if (tui) { tui.goHome({ clear: true }); return; } // a new conversation starts on the home screen
       console.clear();
       showHeader();
-      line(c.grey('  ⎿  Conversation cleared'));
+      line(c.grey('  Conversation cleared'));
+      return;
+    case '/home':
+      // Full screen: show the home screen; the next message goes on with the same conversation.
+      if (tui) { tui.goHome(); return; }
+      console.clear();
+      showHeader();
+      if (session.messages.some((m) => m.role === 'user')) line(c.grey('  Your conversation carries on · /clear starts a new one'));
       return;
     case '/btw': {
-      if (!argText) { line(c.grey('  ⎿  Usage: /btw <question>. A quick side question, answered without tools and kept out of the conversation.')); return; }
+      if (!argText) { line(c.grey('  Usage: /btw <question>. A quick side question, answered without tools and kept out of the conversation.')); return; }
       busy = true;
       controller = new AbortController();
       const spin = new Spinner();
@@ -890,18 +943,18 @@ async function command(input) {
       terminalSetup();
       return;
     case '/compact': {
-      if (session.messages.length < 3) { line(c.grey('  ⎿  Nothing to compact yet.')); return; }
+      if (session.messages.length < 3) { line(c.grey('  Nothing to compact yet.')); return; }
       busy = true;
       controller = new AbortController();
       const r = createRenderer();
       try {
         const res = await compactHistory(session, { signal: controller.signal, instructions: argText, resume: r.resume, pause: r.pause });
         session.persist?.();
-        line(res ? c.grey(`  ⎿  Conversation compacted: ~${res.before.toLocaleString()} → ~${res.after.toLocaleString()} tokens · `) + c.grey(contextLabel())
-          : c.grey('  ⎿  Nothing to compact yet.'));
+        line(res ? c.grey(`  Conversation compacted: ~${res.before.toLocaleString()} → ~${res.after.toLocaleString()} tokens · `) + c.grey(contextLabel())
+          : c.grey('  Nothing to compact yet.'));
       } catch (e) {
         r.stop();
-        line(isAbort(e) ? c.grey('  ⎿  Compacting stopped.') : c.red('  ⎿  Could not compact: ' + String(e.message).slice(0, 800)));
+        line(isAbort(e) ? c.grey('  Compacting stopped.') : c.red('  Could not compact: ' + String(e.message).slice(0, 800)));
       } finally { busy = false; controller = null; }
       return;
     }
@@ -909,17 +962,17 @@ async function command(input) {
       const levels = session.provider.effortLevels ?? ['low', 'medium', 'high'];
       const want = argText.toLowerCase();
       if (!want) {
-        line(c.grey('  ⎿  Effort ') + c.light(session.effort ?? 'model default') + c.grey(` · choose ${levels.join(', ')} or off`));
+        line(c.grey('  Effort ') + c.light(session.effort ?? 'model default') + c.grey(` · choose ${levels.join(', ')} or off`));
         return;
       }
-      if (want === 'off' || want === 'default') { session.effort = undefined; line(c.grey('  ⎿  Effort: model default')); return; }
-      if (!levels.includes(want)) { line(c.red(`  ⎿  Unknown effort "${want}". Choose ${levels.join(', ')} or off.`)); return; }
+      if (want === 'off' || want === 'default') { session.effort = undefined; line(c.grey('  Effort: model default')); return; }
+      if (!levels.includes(want)) { line(c.red(`  Unknown effort "${want}". Choose ${levels.join(', ')} or off.`)); return; }
       if (session.provider.type !== 'anthropic' && effortFields(session.provider, session.model, want) === null) {
-        line(c.grey(`  ⎿  ${session.model} has no effort setting; nothing changes. Add one with "effort" in its modelOptions.`));
+        line(c.grey(`  ${session.model} has no effort setting; nothing changes. Add one with "effort" in its modelOptions.`));
         return;
       }
       session.effort = want;
-      line(c.grey('  ⎿  Effort ') + c.green(want));
+      line(c.grey('  Effort ') + c.green(want));
       return;
     }
     case '/think':
@@ -927,11 +980,11 @@ async function command(input) {
         const want = rest[1]?.toLowerCase();
         session.autoThinking = want === 'on' ? true : want === 'off' ? false : !session.autoThinking;
         saveUserSetting('autoThinking', session.autoThinking);
-        line(c.grey('  ⎿  Auto thinking ') + (session.autoThinking ? c.green('on') + c.grey(' · small, clear edits skip extended thinking') : c.grey('off · every message uses the thinking setting')) + c.grey(' · saved'));
+        line(c.grey('  Auto thinking ') + (session.autoThinking ? c.green('on') + c.grey(' · small, clear edits skip extended thinking') : c.grey('off · every message uses the thinking setting')) + c.grey(' · saved'));
         return;
       }
       session.thinking = !session.thinking;
-      line(c.grey('  ⎿  Thinking ') + (session.thinking ? c.green('on') : c.grey('off')) + (session.autoThinking ? c.grey(' · auto: small, clear edits skip it (/think auto to change)') : ''));
+      line(c.grey('  Thinking ') + (session.thinking ? c.green('on') : c.grey('off')) + (session.autoThinking ? c.grey(' · auto: small, clear edits skip it (/think auto to change)') : ''));
       return;
     case '/undo': case '/rewind':
       await undoCommand(name.toLowerCase() === '/rewind', argText.toLowerCase());
@@ -957,16 +1010,16 @@ async function command(input) {
     case '/plan': {
       const sub = argText.toLowerCase();
       if (['off', 'exit', 'stop', 'done'].includes(sub)) {
-        if (session.permissions.mode !== 'plan') { line(c.grey('  ⎿  Plan mode is not on.')); return; }
+        if (session.permissions.mode !== 'plan') { line(c.grey('  Plan mode is not on.')); return; }
         setPermissionMode(session, planReturnMode === 'plan' ? 'auto' : planReturnMode);
-        line(c.grey('  ⎿  Plan mode off · ') + modeBadge(session.permissions.mode));
+        line(c.grey('  Plan mode off · ') + modeBadge(session.permissions.mode));
         return;
       }
       if (sub === 'show' || sub === 'open') { showPlan(); return; }
       if (session.permissions.mode !== 'plan') {
         planReturnMode = session.permissions.mode;
         setPermissionMode(session, 'plan');
-        line(c.grey('  ⎿  ') + 'Turned on plan mode' + c.grey(argText ? '' : ' · describe the task and I\'ll explore and come back with a plan'));
+        line(c.grey('  ') + 'Turned on plan mode' + c.grey(argText ? '' : ' · describe the task and I\'ll explore and come back with a plan'));
         return argText || undefined;
       }
       if (argText) return argText;
@@ -974,54 +1027,54 @@ async function command(input) {
       return;
     }
     case '/todos':
-      if (!session.todos.length) line(c.grey('  ⎿  No tasks yet. The model creates a list for multi-step work.'));
+      if (!session.todos.length) line(c.grey('  No tasks yet. The model creates a list for multi-step work.'));
       else for (const r of renderTodos(session.todos)) line('  ' + r);
       return;
     case '/memory':
       if (rest[0] === 'add' && rest.length > 1) {
         const f = addMemory(session.cwd, argText.slice(3));
         refreshSystemPrompt(session);
-        line(c.grey('  ⎿  Added to ') + c.light(f));
+        line(c.grey('  Added to ') + c.light(f));
         return;
       }
-      if (!session.memory.length) line(c.grey(`  ⎿  No memory files. Run /init to create ${MEMORY_FILE}, or /memory add <note>.`));
-      for (const m of session.memory) line(c.grey(`  ⎿  ${m.scope.padEnd(8)} `) + c.light(m.file) + c.grey(` · ${m.content.split('\n').length} lines`));
+      if (!session.memory.length) line(c.grey(`  No memory files. Run /init to create ${MEMORY_FILE}, or /memory add <note>.`));
+      for (const m of session.memory) line(c.grey(`  ${m.scope.padEnd(8)} `) + c.light(m.file) + c.grey(` · ${m.content.split('\n').length} lines`));
       return;
     case '/skills': {
       if (rest[0] === 'add' || rest[0] === 'install') {
         const target = /--bundle\b/.test(argText) ? 'bundle' : /--project\b/.test(argText) ? 'project' : 'user';
         const spec = argText.replace(/^\S+/, '').replace(/--(bundle|project|user|force)\b/g, '');
-        line(c.grey('  ⎿  Fetching skills with claude-code-templates (this can take a minute)…'));
+        line(c.grey('  Fetching skills with claude-code-templates (this can take a minute)…'));
         busy = true;
         controller = new AbortController();
         try {
           const r = await installSkills(spec, { cwd: session.cwd, target, force: /--force\b/.test(argText), signal: controller.signal, log: (l) => line(c.grey('  │ ' + truncate(l, cols() - 6))) });
           reportInstall(r, (l) => line(l));
           refreshSystemPrompt(session);
-          line(c.grey(`\n  ⎿  ${session.skills.size} skills available now.`));
-        } catch (e) { line(c.red('  ⎿  ' + String(e.message).slice(0, 800))); }
+          line(c.grey(`\n  ${session.skills.size} skills available now.`));
+        } catch (e) { line(c.red('  ' + String(e.message).slice(0, 800))); }
         finally { busy = false; controller = null; }
         return;
       }
       if (rest[0] === 'remove' || rest[0] === 'rm') {
         const target = /--bundle\b/.test(argText) ? 'bundle' : /--project\b/.test(argText) ? 'project' : 'user';
-        try { line(c.grey('  ⎿  Removed ') + c.light(removeSkill(rest[1], { cwd: session.cwd, target }))); refreshSystemPrompt(session); }
-        catch (e) { line(c.red('  ⎿  ' + e.message)); }
+        try { line(c.grey('  Removed ') + c.light(removeSkill(rest[1], { cwd: session.cwd, target }))); refreshSystemPrompt(session); }
+        catch (e) { line(c.red('  ' + e.message)); }
         return;
       }
       if (rest[0] === 'new') {
         const n = (rest[1] || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '');
-        if (!n) { line(c.red('  ⎿  Usage: /skills new <name>')); return; }
+        if (!n) { line(c.red('  Usage: /skills new <name>')); return; }
         const dir = path.join(projectDir(session.cwd), 'skills', n);
         const file = path.join(dir, 'SKILL.md');
-        if (fs.existsSync(file)) { line(c.red(`  ⎿  ${file} already exists.`)); return; }
+        if (fs.existsSync(file)) { line(c.red(`  ${file} already exists.`)); return; }
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(file, SKILL_TEMPLATE(n));
         refreshSystemPrompt(session);
-        line(c.grey('  ⎿  Created ') + c.light(file) + c.grey('. Edit it, or ask me to fill it in using the skill-creator skill.'));
+        line(c.grey('  Created ') + c.light(file) + c.grey('. Edit it, or ask me to fill it in using the skill-creator skill.'));
         return;
       }
-      if (!session.skills.size) { line(c.grey('  ⎿  No skills found.')); return; }
+      if (!session.skills.size) { line(c.grey('  No skills found.')); return; }
       line();
       for (const s of session.skills.values()) {
         line('  ' + c.accent(('/' + s.name).padEnd(24)) + c.grey(`[${s.scope}] `) + truncate(s.description, cols() - 42));
@@ -1030,7 +1083,7 @@ async function command(input) {
       return;
     }
     case '/commands':
-      if (!session.commands.size) { line(c.grey(`  ⎿  No custom commands. Add Markdown files to ${path.join(projectDir(session.cwd), 'commands')} or ${path.join(HOME, 'commands')}.`)); return; }
+      if (!session.commands.size) { line(c.grey(`  No custom commands. Add Markdown files to ${path.join(projectDir(session.cwd), 'commands')} or ${path.join(HOME, 'commands')}.`)); return; }
       for (const x of session.commands.values()) line('  ' + c.accent(('/' + x.name).padEnd(24)) + c.grey(`[${x.scope}] `) + truncate(x.description, cols() - 42));
       return;
     case '/hooks': {
@@ -1040,22 +1093,22 @@ async function command(input) {
         any = true;
         line('  ' + c.accent(ev.padEnd(18)) + c.grey(h.matcher ? `[${h.matcher}] ` : '') + truncate(h.command ?? h.hooks?.map((x) => x.command).join(' && ') ?? '', cols() - 40));
       }
-      if (!any) line(c.grey('  ⎿  No hooks configured. Add a "hooks" section to settings.json (see README).'));
+      if (!any) line(c.grey('  No hooks configured. Add a "hooks" section to settings.json (see README).'));
       return;
     }
     case '/config':
-      line(c.grey('  ⎿  Settings files: ') + (settings._sources.length ? settings._sources.map((s) => c.light(s)).join(c.grey(', ')) : c.grey(`none yet (${USER_SETTINGS})`)));
+      line(c.grey('  Settings files: ') + (settings._sources.length ? settings._sources.map((s) => c.light(s)).join(c.grey(', ')) : c.grey(`none yet (${USER_SETTINGS})`)));
       for (const l of JSON.stringify(maskSecrets(settings), null, 2).split('\n')) line('     ' + c.grey(l));
       return;
     case '/status':
-      line(c.grey('  ⎿  ') + `provider ${c.light(session.provider.name)} · model ${c.light(session.model)} · thinking ${session.thinking ? 'on' : 'off'}${session.autoThinking ? ' (auto)' : ''} · ` +
+      line(c.grey('  ') + `provider ${c.light(session.provider.name)} · model ${c.light(session.model)} · thinking ${session.thinking ? 'on' : 'off'}${session.autoThinking ? ' (auto)' : ''} · ` +
         `${session.messages.length - 1} messages · ${contextLabel()} · max ${fmtK(session.maxTokens)} tokens/reply` +
         (session.provider.rpm ? ` · ${requestsLastMinute(session.provider)}/${session.provider.rpm} requests this minute` : '') +
         ` · ${session.skills.size} skills · ${session.memory.length} memory files · mode ` + modeBadge(session.permissions.mode));
       return;
     case '/stats': {
       const t = session.totals;
-      if (!t?.requests) { line(c.grey('  ⎿  No model replies yet in this session.')); return; }
+      if (!t?.requests) { line(c.grey('  No model replies yet in this session.')); return; }
       const cachePct = t.inTokens ? Math.round((t.cachedTokens / t.inTokens) * 100) : 0;
       const ttft = avgTtftMs(t), tps = avgTokensPerSec(t);
       const rows = [
@@ -1066,7 +1119,7 @@ async function command(input) {
           (session.settings.fallbackModel ? ` (fallback model ${session.settings.fallbackModel})` : ' (no fallbackModel set)') +
           (t.textToolCalls ? ` · ${t.textToolCalls} tool call${t.textToolCalls === 1 ? '' : 's'} recovered from text` : ''),
       ];
-      rows.forEach((r, i) => line(c.grey(i ? '     ' : '  ⎿  ') + r));
+      rows.forEach((r) => line('  ' + r));
       return;
     }
     case '/exit': case '/quit':
@@ -1075,7 +1128,7 @@ async function command(input) {
     default: {
       const expanded = expandSlash(session, input);
       if (expanded) {
-        if (expanded.kind === 'skill') line(c.grey(`  ⎿  Using skill ${name.slice(1)}`));
+        if (expanded.kind === 'skill') line(c.grey(`  Using skill ${name.slice(1)}`));
         return expanded.text;
       }
       line(c.red(`  Unknown command ${name}.`) + c.grey(' Type /help for the list.'));
@@ -1086,7 +1139,8 @@ async function command(input) {
 // ── Main loop ───────────────────────────────────────────────────────────────
 let atPrompt = false;
 let firstLine = true; // on the first line of a message ("/command" runs only from there)
-const suggestions = attachSuggestions(rl, {
+const NO_SUGGESTIONS = { hide() {}, clear() {}, refresh() {}, capture: null, takeNewline: () => false, insert() {} };
+const suggestions = TUI ? NO_SUGGESTIONS : attachSuggestions(rl, {
   getItems: suggestionItems,
   isActive: () => atPrompt && !busy && !asking,
   isFirstLine: () => firstLine,
@@ -1096,20 +1150,20 @@ const suggestions = attachSuggestions(rl, {
   // Esc twice on an empty prompt: undo the agent's file changes (pick how far back).
   onDoubleEscape: () => (listTurns(session).length ? '/rewind' : null),
   getCwd: () => session.cwd, // "@" lists this folder's files and folders
-  // Under the input: a closing rule, then the mode on the left and how full the context is on the right.
-  footer: () => [
-    c.grey('─'.repeat(cols())),
-    statusLine(session.permissions.mode, session.contextTokens ? contextLabel() : ''),
-    ...(promptNote ? ['  ' + c.grey(truncate(promptNote, cols() - 4))] : []),
-  ],
+  // Under the input: the bar carries on to a meta row (mode · model · provider · context), then key hints.
+  footer: () => promptFooter({
+    mode: session.permissions.mode, model: session.model, provider: session.provider?.name ?? session.provider?.id,
+    context: session.contextTokens ? contextLabel() : '', note: promptNote,
+  }),
 });
+if (TUI) selectMenu = (o) => tui.select(o); // choose() then uses the full-screen dialog
 if (suggestions.capture) {
   selectMenu = createSelect({ capture: suggestions.capture, onInterrupt: interrupt });
   typeahead = createTypeahead({ capture: suggestions.capture, onInterrupt: interrupt, onBtw: startAside, getItems: suggestionItems });
 }
 // Ask the terminal to report Shift+Enter as its own key (xterm modifyOtherKeys) and to mark pastes
 // (bracketed paste), so a pasted path or block of text arrives as one piece. Ignored where unsupported.
-if (process.stdout.isTTY) {
+if (process.stdout.isTTY && !TUI) {
   out('\x1b[>4;1m\x1b[?2004h');
   process.on('exit', () => process.stdout.write('\x1b[>4m\x1b[?2004l'));
 }
@@ -1119,6 +1173,7 @@ let lastInputRows = 1;
 
 /** Read one message. initial: text typed during the last reply and not sent (it is put back). */
 async function readInput(initial = '') {
+  if (tui) return tui.readInput(initial);
   let text = '';
   let prompt = PROMPT();
   const earlier = initial ? initial.split('\n') : [];
@@ -1126,9 +1181,9 @@ async function readInput(initial = '') {
   const rowsOf = (p, s) => inputRows(width(p), s, s.length, termCols()).rows;
   lastInputRows = 0;
   if (earlier.length) {
-    earlier.forEach((l, i) => { const p = i ? c.grey('… ') : PROMPT(); line(p + l); lastInputRows += rowsOf(p, l); });
+    earlier.forEach((l, i) => { const p = PROMPT(); line(p + l); lastInputRows += rowsOf(p, l); });
     text = earlier.join('\n') + '\n';
-    prompt = c.grey('… ');
+    prompt = PROMPT();
   }
   for (;;) {
     atPrompt = true;
@@ -1146,16 +1201,16 @@ async function readInput(initial = '') {
     } finally { atPrompt = false; suggestions.clear(); }
     lastInputRows += rowsOf(prompt, part ?? '');
     // Shift+Enter, or "\" at the end of the line: keep writing the same message on a new line.
-    if (suggestions.takeNewline()) { text += part + '\n'; prompt = c.grey('… '); continue; }
-    if (part.endsWith('\\')) { text += part.slice(0, -1) + '\n'; prompt = c.grey('… '); continue; }
+    if (suggestions.takeNewline()) { text += part + '\n'; prompt = PROMPT(); continue; }
+    if (part.endsWith('\\')) { text += part.slice(0, -1) + '\n'; prompt = PROMPT(); continue; }
     return text + part;
   }
 }
 
-/** One dim line after each answer: time, tokens, requests. (Mode and context live on the status line.) */
+/** One dim line after each answer, MiMoCode style: "▣ Auto · model · 4.2s · ↑ 12k ↓ 800 tokens · …". */
 function footer(stats) {
   const secs = stats.ms >= 60_000 ? `${Math.floor(stats.ms / 60_000)}m ${Math.round((stats.ms % 60_000) / 1000)}s` : `${(stats.ms / 1000).toFixed(1)}s`;
-  const parts = [`${stats.interrupted ? 'Stopped after' : 'Done in'} ${secs}`];
+  const parts = [session.model, `${stats.interrupted ? 'stopped after ' : ''}${secs}`];
   if (stats.inTokens || stats.outTokens) parts.push(`↑ ${fmtK(stats.inTokens)} ↓ ${fmtK(stats.outTokens)} tokens` + (stats.cachedTokens ? ` (${fmtK(stats.cachedTokens)} cached)` : ''));
   parts.push(`${stats.requests} request${stats.requests === 1 ? '' : 's'}`);
   const tps = avgTokensPerSec(stats);
@@ -1167,7 +1222,8 @@ function footer(stats) {
     const used = requestsLastMinute(p);
     if (used >= p.rpm * 0.5) rpm = c.grey(' · ') + (used >= p.rpm * 0.8 ? c.red(`${used}/${p.rpm} req/min`) : c.grey(`${used}/${p.rpm} req/min`));
   }
-  line(c.accent('  ✻ ') + c.grey(parts.join(' · ')) + rpm);
+  const mode = session.permissions.mode;
+  line('  ' + modeColor(mode)('▣') + ' ' + c.light(modeName(mode)) + c.grey(' · ' + parts.join(' · ')) + rpm);
 }
 
 // ── Notices above the input ─────────────────────────────────────────────────
@@ -1218,7 +1274,7 @@ async function runPrompt(text, images = []) {
     } else if (!stats.blocked) footer(stats);
   } catch (e) {
     r.stop();
-    line(c.red('  ⎿  Error: ') + c.red(String(e.message).slice(0, 800)));
+    line(c.red('  Error: ') + c.red(String(e.message).slice(0, 800)));
   } finally {
     forceStop = null;
     controller = null;
@@ -1231,10 +1287,40 @@ async function runPrompt(text, images = []) {
 
 /** The next message from the queue: one queued command, or every queued message up to the next command, joined. */
 function nextQueued() {
-  const q = typeahead.queue;
+  const q = tui ? tui.queue : typeahead.queue;
   if (q[0].startsWith('/')) return q.shift();
   const n = q.findIndex((m) => m.startsWith('/'));
   return q.splice(0, n === -1 ? q.length : n).join('\n\n');
+}
+
+/** Start full-screen mode: it shows the home screen until the first message, then the session. */
+function startTui(getTip) {
+  const home = process.env.USERPROFILE || process.env.HOME || '';
+  const short = (p) => (home && p.toLowerCase().startsWith(home.toLowerCase()) ? '~' + p.slice(home.length) : p);
+  let files = [], filesAt = 0;
+  const t = createTui({
+    getState: () => {
+      if (Date.now() - filesAt > 500) { // the changed-files list, at most twice a second
+        filesAt = Date.now();
+        files = [...new Set(listTurns(session).flatMap((x) => x.files))];
+      }
+      return {
+        mode: session.permissions.mode, model: session.model, provider: session.provider?.name ?? session.provider?.id,
+        busy, contextTokens: session.contextTokens, contextWindow: session.contextWindow, todos: session.todos,
+        files, cwd: short(session.cwd), version: VERSION, note: promptNote, tip: getTip(),
+      };
+    },
+    getItems: suggestionItems,
+    getCwd: () => session.cwd,
+    onInterrupt: () => { if (busy) interrupt(); },
+    onExit: exit,
+    onShiftTab: cycleMode,
+    onDoubleEscape: () => (listTurns(session).length ? '/rewind' : null),
+    onPaste,
+    onClipboard,
+  });
+  t.start();
+  return t;
 }
 
 async function main() {
@@ -1243,35 +1329,51 @@ async function main() {
     try { setModel(session, loadSession(session.cwd, saved[0].id).model || session.modelSpec); } catch { /* keep current */ }
   }
   await loadModelInfo();
-  console.clear();
-  showHeader();
-  for (const w of [...warnings, ...await startSession(session)]) line(c.light('  ⚠ ' + w));
+  let homeTip = TIPS[Math.floor(Math.random() * TIPS.length)];
+  if (TUI) { tui = startTui(() => homeTip); }
+  else { console.clear(); showHeader(); }
+  const startWarnings = [...warnings, ...await startSession(session)];
+  for (const w of startWarnings) line(c.light('  ⚠ ' + w));
+  if (tui && startWarnings.length) homeTip = startWarnings[0];
 
   if (flagContinue) {
     if (saved.length) resumeSession(saved[0].id);
-    else line(c.grey('  ⎿  No earlier conversation in this folder; starting a new one.\n'));
+    else line(c.grey('  No earlier conversation in this folder; starting a new one.\n'));
   } else if (flagResume && opts.session) {
     if (resumeById(opts.session)) await loadModelInfo();
-    else line(c.grey('  ⎿  Starting a new conversation instead.\n'));
+    else line(c.grey('  Starting a new conversation instead.\n'));
   } else if (flagResume) {
     if (await pickSession()) await loadModelInfo();
     line();
+  } else if (saved.length && tui) {
+    const title = String(saved[0].title).replace(/<system-note>[\s\S]*?(<\/system-note>|$)/g, '').trim() || 'your last conversation';
+    homeTip = `Last: ${truncate(title, 40)} (${ago(saved[0].updated)}) · /resume to continue it`;
   } else if (saved.length) {
-    line(c.grey(`  Last conversation: "${truncate(saved[0].title, 50)}" (${ago(saved[0].updated)}). Type `) + c.light('/resume') + c.grey(' to continue it.'));
+    line('  ' + c.grey('●') + ' ' + c.light('Last') + '  ' + c.light(truncate(saved[0].title, 50)) + c.grey(` · ${ago(saved[0].updated)} · `) + c.accent('/resume') + c.grey(' to continue'));
     line();
   }
 
   // A prompt given on the command line (h-chat "fix the tests") runs first.
   let pending = opts.positional.join(' ').trim() || null;
+  if (tui && (pending || session.messages.some((m) => m.role === 'user'))) {
+    tui.setTitle(String(pending ?? session.messages.find((m) => m.role === 'user')?.content ?? '').split('\n')[0].slice(0, 120));
+    tui.showSession();
+  }
 
   for (;;) {
     let input;
-    if (pending) { input = pending; pending = null; userEcho(input); }
-    else if (typeahead?.queue.length) { input = nextQueued(); userEcho(input); }
-    else {
+    if (pending) { input = pending; pending = null; userEcho(input, session.permissions.mode); }
+    else if ((tui ? tui.queue : typeahead?.queue)?.length) { input = nextQueued(); userEcho(input, session.permissions.mode); }
+    else if (tui) {
+      pasted = [];
+      promptNote = '';
+      input = await readInput();
+      if (!input.trim()) continue;
+      userEcho(input.trim(), session.permissions.mode);
+    } else {
       const n = notice();
       if (n) line(rightAligned(n));
-      rule();
+      line(promptBar(session.permissions.mode, true)); // the padding row at the top of the input
       pasted = [];
       promptNote = '';
       try { input = await readInput(typeahead?.takeDraft() ?? ''); } catch { exit(); }
@@ -1283,7 +1385,7 @@ async function main() {
       const fits = rows < (process.stdout.rows || 24);
       if (fits) out(`\x1b[${rows}A\r\x1b[J`);
       if (!t) { if (!fits) line(); continue; }
-      if (fits) userEcho(t);
+      if (fits) userEcho(t, session.permissions.mode);
     }
     // Chips from pastes ([Image #1], [Pasted text #2 +40 lines]) become their content.
     const chips = pasted.length ? expandChips(input, pasted, session.cwd) : null;
@@ -1303,7 +1405,7 @@ async function main() {
     }
     const isInit = /^\/init\b/i.test(trimmed);
     await runPrompt(prompt, images);
-    if (isInit) { refreshSystemPrompt(session); line(c.grey(`  ⎿  Memory reloaded (${session.memory.length} file${session.memory.length === 1 ? '' : 's'})`)); }
+    if (isInit) { refreshSystemPrompt(session); line(c.grey(`  Memory reloaded (${session.memory.length} file${session.memory.length === 1 ? '' : 's'})`)); }
     line();
   }
 }
