@@ -219,6 +219,28 @@ async function relativeImports(cwd, full, isDir) {
 
 const cap = (s) => (s.length > MAX_OUTPUT ? s.slice(0, MAX_OUTPUT) + `\n… [truncated ${s.length - MAX_OUTPUT} chars]` : s);
 
+/**
+ * Number lines from `start` (1-based) for read_file, stopping at whole lines once the output would
+ * pass MAX_OUTPUT characters, so the model always knows exactly where to read on. A single line longer
+ * than the budget is shortened rather than skipped. Returns { body, count }.
+ */
+export function numberedLines(all, start, limit, budget = MAX_OUTPUT) {
+  const out = [];
+  let size = 0;
+  for (let i = start - 1; i < all.length && out.length < limit; i++) {
+    let l = all[i];
+    const room = budget - size - 7;
+    if (l.length > room) {
+      if (out.length) break;
+      l = l.slice(0, Math.max(0, room - 40)) + ` … [line cut, ${all[i].length} chars]`;
+    }
+    const row = `${String(i + 1).padStart(5)}\t${l}`;
+    out.push(row);
+    size += row.length + 1;
+  }
+  return { body: out.join('\n'), count: out.length };
+}
+
 // ── Permission prompt ───────────────────────────────────────────────────────
 /**
  * Ask the user to approve an action. Returns { ok: true } or { ok: false, feedback }.
@@ -286,10 +308,13 @@ const impl = {
     const text = await fs.readFile(full, 'utf8');
     const all = text.split(/\r?\n/);
     const start = Math.max(1, offset);
-    const slice = all.slice(start - 1, start - 1 + Math.min(limit, 2000));
-    const body = slice.map((l, i) => `${String(start + i).padStart(5)}\t${l}`).join('\n');
-    const more = start - 1 + slice.length < all.length ? `\n… (${all.length} lines total; use offset to read more)` : '';
-    return { summary: `Read ${slice.length} lines`, result: cap(body + more) || '(empty file)' };
+    if (start > all.length && all.length > 1) throw new ToolError(`offset ${start} is past the end of the file (${all.length} lines).`);
+    const { body, count } = numberedLines(all, start, Math.min(Number(limit) || 2000, 2000));
+    const next = start + count;
+    const more = next - 1 < all.length
+      ? `\n… (showing lines ${start}-${next - 1} of ${all.length}; read on with offset ${next})`
+      : '';
+    return { summary: `Read ${count} lines`, result: (body + more) || '(empty file)' };
   },
 
   async list_dir({ path: p = '.', depth = 1 }, ctx) {

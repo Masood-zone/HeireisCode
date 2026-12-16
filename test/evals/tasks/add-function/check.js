@@ -1,0 +1,10 @@
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import assert from 'node:assert/strict';
+const mod = await import(pathToFileURL(path.join(process.argv[2], 'text.js')).href);
+assert.equal(typeof mod.slugify, 'function', 'slugify is not exported');
+assert.equal(mod.slugify('  Hello, World! 2026 '), 'hello-world-2026');
+assert.equal(mod.slugify('Already-slugged'), 'already-slugged');
+assert.equal(mod.slugify('--A__B--'), 'a-b');
+assert.equal(mod.slugify(''), '');
+assert.equal(mod.capitalize('x'), 'X', 'capitalize was broken');

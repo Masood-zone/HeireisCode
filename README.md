@@ -96,6 +96,7 @@ h-chat
 | `/plan [task]` | Turn on plan mode (and start planning a task); `/plan` again shows the plan, `/plan off` leaves |
 | `/mode [name]` | Switch permission mode |
 | `/status` | Model, context used, requests used this minute |
+| `/stats` | Tokens, cached input, time to first token, tokens per second, retries and fallbacks this session |
 | `/config` | Show the settings in effect |
 | `/id` | Show this conversation's ID |
 | `/btw <question>` | A quick side question, answered without tools and kept out of the conversation. Works while a reply is running |
@@ -170,6 +171,8 @@ Any OpenAI-compatible provider works. Log in with `h-chat login <provider>`, the
 - `h-chat providers` shows where you are logged in; `h-chat models nvidia llama` lists matching models.
 - If an NVIDIA key is refused for a model (401/403), your other NVIDIA keys are tried automatically. Turn this off with `"keyFailover": false` in settings.
 - The model must support tool calling. `/model <name>` warns you if it doesn't.
+- Set a backup with `"fallbackModel": "nvidia:z-ai/glm-5.3-flash"` in settings. When the main model is busy (429/503), down, unreachable, stalls or refuses your key, h-chat switches to the backup for the rest of that task and goes back to the main model on your next message.
+- If a model writes a tool call as `<tool_call>…</tool_call>` text instead of a real call, h-chat runs it anyway. Turn this off per model with `"textToolCalls": false` in that provider's `modelOptions`.
 
 ## Configuration
 
@@ -178,6 +181,8 @@ Any OpenAI-compatible provider works. Log in with `h-chat login <provider>`, the
 | API keys | `h-chat login`, or environment variables | — |
 | Model | `/model`, `-m`, `"model"` in settings, or `HEIREIS_MODEL` | `qwen/qwen4-35b-a3b` |
 | Max tokens per reply | `HEIREIS_MAX_TOKENS` | 65536 |
+| Stream idle timeout | `"streamIdleTimeout"` (seconds) or `HEIREIS_STREAM_IDLE_MS` | 120 s. A reply that sends nothing for this long is retried (up to 3 times) if nothing has been shown yet |
+| Fallback model | `"fallbackModel"` in settings | none |
 | Thinking shown | `/think`, `--thinking` / `--no-thinking` | on |
 | Data folder | `HEIREIS_CONFIG_DIR` | `~/.heireischat` |
 

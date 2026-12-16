@@ -136,7 +136,7 @@ function sanitize(messages) {
  * Callbacks: onReasoning(text), onContent(text), onToolDelta(name, args), onRetry(seconds, reason), onFirstToken().
  * Resolves to { content, toolCalls, usage, finishReason }.
  */
-export async function streamChat({ provider, keys, model, messages, tools, thinking, maxTokens = DEFAULT_MAX_TOKENS, signal, on = {} }) {
+export async function streamChat({ provider, keys, model, messages, tools, thinking, maxTokens = DEFAULT_MAX_TOKENS, signal, on = {}, idleMs = DEFAULT_IDLE_MS, busyRetries }) {
   const isNvidia = provider.type === 'nvidia';
   const payload = {
     model,
@@ -161,58 +161,145 @@ export async function streamChat({ provider, keys, model, messages, tools, think
   Object.assign(payload, mo.extraBody ?? {}, (thinking ? mo.whenThinking : mo.whenNotThinking) ?? {}, provider.extraBody ?? {});
 
   const keyList = keys?.length ? keys : [provider.apiKey ?? null];
-  let keyIdx = 0;
-  let response;
-  for (let attempt = 0; ; attempt++) {
-    const key = keyList[keyIdx];
-    await throttle(provider, key, (s) => on.onRetry?.(s, `local rate limit (${provider.rpm} req/min)`), signal);
-    if (provider.rpm || key) stamps(key ?? provider.id).push(Date.now());
+  const state = { keyIdx: 0 };
+  const toolNames = new Set((tools ?? []).map((t) => t.function?.name).filter(Boolean));
+
+  // A stream that breaks or goes silent before anything arrived is retried with a fresh request.
+  // Once text has been shown it can't be taken back, so a later failure is reported instead.
+  for (let streamAttempt = 0; ; streamAttempt++) {
+    const idle = idleController(idleMs, signal);
+    const t0 = Date.now();
+    let progress = { gotFirst: false };
     try {
-      response = await axios.post(base(provider) + '/chat/completions', payload, {
+      const response = await connect({ provider, keyList, state, payload, signal: idle.signal, idle, on, busyRetries, userSignal: signal });
+      const out = await consume({ response, provider, idle, on, progress, userSignal: signal });
+      const ms = Date.now() - t0;
+      const genMs = out.firstAt ? Date.now() - out.firstAt : 0;
+      const outTokens = out.usage?.completion_tokens ?? 0;
+      let { content, toolCalls } = out;
+      let textCalls = false;
+      if (!toolCalls.length && provider.modelOptions?.[model]?.textToolCalls !== false) {
+        const parsed = parseTextToolCalls(content, toolNames);
+        if (parsed.calls.length) { content = parsed.content; toolCalls = parsed.calls; textCalls = true; }
+      }
+      return {
+        content, toolCalls, usage: out.usage, finishReason: out.finishReason, textToolCalls: textCalls,
+        cachedTokens: cachedTokensOf(out.usage),
+        timing: {
+          ms,
+          ttftMs: out.firstAt ? out.firstAt - t0 : null,
+          tokensPerSec: outTokens && genMs > 250 ? Math.round((outTokens / genMs) * 10_000) / 10 : null,
+          streamRetries: streamAttempt,
+        },
+      };
+    } catch (err) {
+      idle.clear();
+      if (signal?.aborted) {
+        const e = abortError();
+        e.partial = progress.content ?? '';
+        throw e;
+      }
+      if (isAbort(err) && !idle.fired) throw abortError();
+      const broken = idle.fired || err.streamBroken;
+      if (!broken) throw err;
+      const why = idle.fired ? `no data from ${provider.name} for ${Math.round(idleMs / 1000)}s` : `stream from ${provider.name} broke (${err.message})`;
+      if (progress.gotFirst || streamAttempt >= STREAM_RETRIES) {
+        const e = new Error(progress.gotFirst ? `${why} partway through the reply` : `${why}; gave up after ${streamAttempt + 1} attempts`);
+        e.status = 0;
+        e.partial = progress.content ?? '';
+        throw e;
+      }
+      const waitS = Math.min(2 ** (streamAttempt + 1), 10);
+      on.onRetry?.(waitS, idle.fired ? 'stream stalled' : 'stream interrupted');
+      await sleep(waitS * 1000, signal);
+    } finally {
+      idle.clear();
+    }
+  }
+}
+
+/** Default: give up on a stream after this long without a single byte (HEIREIS_STREAM_IDLE_MS overrides). */
+export const DEFAULT_IDLE_MS = Number(process.env.HEIREIS_STREAM_IDLE_MS) || 120_000;
+const STREAM_RETRIES = 3;
+
+/**
+ * An AbortController that fires when nothing arrives for `ms` (call touch() on every chunk), or
+ * when the user's signal aborts. `fired` tells the two apart.
+ */
+function idleController(ms, userSignal) {
+  const ac = new AbortController();
+  const self = { fired: false, signal: ac.signal, timer: null };
+  const onUser = () => ac.abort();
+  if (userSignal?.aborted) ac.abort();
+  else userSignal?.addEventListener('abort', onUser, { once: true });
+  self.touch = () => {
+    clearTimeout(self.timer);
+    if (ms > 0 && Number.isFinite(ms)) self.timer = setTimeout(() => { self.fired = true; ac.abort(); }, ms);
+  };
+  self.clear = () => { clearTimeout(self.timer); userSignal?.removeEventListener('abort', onUser); };
+  self.touch();
+  return self;
+}
+
+/** POST the request, retrying rate limits, server errors and refused keys. Resolves to the stream response. */
+async function connect({ provider, keyList, state, payload, signal, idle, on, busyRetries, userSignal }) {
+  for (let attempt = 0; ; attempt++) {
+    const key = keyList[state.keyIdx];
+    await throttle(provider, key, (s) => on.onRetry?.(s, `local rate limit (${provider.rpm} req/min)`), userSignal);
+    if (provider.rpm || key) stamps(key ?? provider.id).push(Date.now());
+    idle.touch();
+    try {
+      return await axios.post(base(provider) + '/chat/completions', payload, {
         headers: { ...headersFor(provider, key), Accept: 'text/event-stream' },
         responseType: 'stream',
         signal,
         timeout: 0,
       });
-      break;
     } catch (err) {
-      if (isAbort(err)) throw abortError();
+      if (isAbort(err)) throw err;
       const status = err.response?.status;
       // A key that isn't allowed this model: try the next NVIDIA key, if there is one.
-      if ((status === 401 || status === 403) && keyIdx + 1 < keyList.length) {
+      if ((status === 401 || status === 403) && state.keyIdx + 1 < keyList.length) {
         await readErrorBody(err);
-        keyIdx++;
+        state.keyIdx++;
         on.onRetry?.(0, `key refused (HTTP ${status}), trying another ${provider.name} key`);
         attempt--;
         continue;
       }
       const retryable = status === 429 || (status >= 500 && status < 600) || !status;
-      // 503/429 mean the hosted model is busy: allow more (capped) retries than for other errors.
-      const maxAttempts = status === 503 || status === 429 ? 7 : 4;
+      // 503/429 mean the hosted model is busy: allow more (capped) retries than for other errors,
+      // unless the caller has a fallback model and wants to give up sooner.
+      const busy = status === 503 || status === 429;
+      const maxAttempts = busy ? busyRetries ?? 7 : Math.min(4, busyRetries ?? 4);
       if (!retryable || attempt >= maxAttempts) {
         const body = await readErrorBody(err);
-        if (!status) throw new Error(`Network error reaching ${provider.name} (${base(provider)}): ${err.message}`);
-        throw new Error(`${provider.name} HTTP ${status}: ${body}`);
+        const e = new Error(status ? `${provider.name} HTTP ${status}: ${body}` : `Network error reaching ${provider.name} (${base(provider)}): ${err.message}`);
+        e.status = status ?? 0;
+        throw e;
       }
       const retryAfter = Number(err.response?.headers?.['retry-after']);
       const waitS = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : Math.min(2 ** (attempt + 1), 30);
       await readErrorBody(err); // drain the stream
       on.onRetry?.(waitS, status === 429 ? 'rate limited by server' : status ? `server error ${status}` : 'network error');
-      await sleep(waitS * 1000, signal);
+      await sleep(waitS * 1000, userSignal);
     }
   }
+}
 
+/** Read the SSE stream. Records progress (gotFirst, content) so the caller knows whether a retry is safe. */
+async function consume({ response, provider, idle, on, progress, userSignal }) {
   let buffer = '';
   let content = '';
   let usage = null;
   let finishReason = null;
-  let gotFirst = false;
+  let firstAt = 0;
   const calls = []; // indexed by tool_call.index
 
-  const first = () => { if (!gotFirst) { gotFirst = true; on.onFirstToken?.(); } };
+  const first = () => { if (!progress.gotFirst) { progress.gotFirst = true; firstAt = Date.now(); on.onFirstToken?.(); } };
 
   try {
     for await (const chunk of response.data) {
+      idle.touch();
       buffer += chunk.toString();
       const lines = buffer.split('\n');
       buffer = lines.pop();
@@ -225,7 +312,12 @@ export async function streamChat({ provider, keys, model, messages, tools, think
 
         let json;
         try { json = JSON.parse(data); } catch { continue; }
-        if (json.error) throw new Error(`${provider.name}: ${json.error.message ?? JSON.stringify(json.error)}`);
+        if (json.error) {
+          const e = new Error(`${provider.name}: ${json.error.message ?? JSON.stringify(json.error)}`);
+          e.status = Number(json.error.code) || Number(json.error.status) || undefined;
+          e.providerError = true;
+          throw e;
+        }
         if (json.usage) usage = json.usage;
         const choice = json.choices?.[0];
         if (!choice) continue;
@@ -234,7 +326,7 @@ export async function streamChat({ provider, keys, model, messages, tools, think
 
         const reasoning = delta.reasoning_content ?? delta.reasoning;
         if (reasoning) { first(); on.onReasoning?.(reasoning); }
-        if (delta.content) { first(); content += delta.content; on.onContent?.(delta.content); }
+        if (delta.content) { first(); content += delta.content; progress.content = content; on.onContent?.(delta.content); }
         for (const tc of delta.tool_calls ?? []) {
           first();
           const slot = (calls[tc.index ?? 0] ??= { id: '', type: 'function', function: { name: '', arguments: '' } });
@@ -246,14 +338,52 @@ export async function streamChat({ provider, keys, model, messages, tools, think
       }
     }
   } catch (err) {
-    if (isAbort(err) || signal?.aborted) {
-      const e = abortError();
-      e.partial = content;
-      throw e;
-    }
+    if (userSignal?.aborted || (isAbort(err) && !idle.fired)) throw abortError();
+    if (idle.fired || isAbort(err)) throw err;
+    // An error event from the provider (json.error) is a real failure, not a broken connection.
+    if (err.providerError) throw err;
+    err.streamBroken = true;
     throw err;
   }
 
+  // The connection closed before the reply finished (no finish_reason, nothing at all): treat as broken.
+  if (!progress.gotFirst && !finishReason && !usage) {
+    throw Object.assign(new Error('the connection closed before any reply arrived'), { streamBroken: true });
+  }
+
   const toolCalls = calls.filter(Boolean).map((tc, i) => ({ ...tc, id: tc.id || `call_${Date.now()}_${i}` }));
-  return { content, toolCalls, usage, finishReason };
+  return { content, toolCalls, usage, finishReason, firstAt };
+}
+
+/** Input tokens the provider served from its prompt cache, if it says. */
+export function cachedTokensOf(usage) {
+  if (!usage) return 0;
+  return usage.prompt_tokens_details?.cached_tokens   // OpenAI, NIM, Gemini, OpenRouter
+    ?? usage.prompt_cache_hit_tokens                   // DeepSeek
+    ?? usage.cache_read_input_tokens                   // Anthropic
+    ?? 0;
+}
+
+/**
+ * Some open models (Qwen, Hermes-style templates) sometimes write tool calls into the reply text
+ * as <tool_call>{"name": …, "arguments": {…}}</tool_call> instead of using tool_calls. Turn those
+ * back into real calls. Only names of tools on offer count, so example text in an answer is left alone.
+ * Returns { content (the text without the calls), calls }.
+ */
+export function parseTextToolCalls(content, toolNames) {
+  const calls = [];
+  if (!content || !content.includes('<tool_call>') || !toolNames?.size) return { content, calls };
+  const re = /<tool_call>\s*([\s\S]*?)\s*(?:<\/tool_call>|$)/g;
+  const kept = content.replace(re, (whole, body) => {
+    const json = body.replace(/^```(?:json)?\s*|\s*```$/g, '');
+    let v;
+    try { v = JSON.parse(json); } catch { return whole; }
+    const name = v?.name ?? v?.function?.name;
+    let args = v?.arguments ?? v?.parameters ?? v?.function?.arguments ?? {};
+    if (!toolNames.has(name)) return whole;
+    if (typeof args === 'string') { if (!isJsonObject(args)) return whole; } else args = JSON.stringify(args ?? {});
+    calls.push({ id: `call_text_${Date.now()}_${calls.length}`, type: 'function', function: { name, arguments: args } });
+    return '';
+  });
+  return calls.length ? { content: kept.trim(), calls } : { content, calls };
 }

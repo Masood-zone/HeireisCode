@@ -4,7 +4,7 @@ import readline from 'node:readline/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runTurn } from './src/agent.js';
+import { runTurn, avgTtftMs, avgTokensPerSec } from './src/agent.js';
 import { compactHistory } from './src/compact.js';
 import { listSessions, loadSession, ago, findSession } from './src/sessions.js';
 import { describeCall, resetPermissions, renderTodos } from './src/tools.js';
@@ -688,6 +688,7 @@ const HELP = [
   ['/hooks', 'list configured hooks'],
   ['/config', 'show settings files and values'],
   ['/status', 'model, provider, context and rate usage'],
+  ['/stats', 'tokens, cache hits, speed and retries for this session'],
   ['/exit', 'quit (or Ctrl+C twice)'],
   ['', ''],
   [c.bold('Shortcuts'), ''],
@@ -914,6 +915,22 @@ async function command(input) {
         (session.provider.rpm ? ` · ${requestsLastMinute(session.provider)}/${session.provider.rpm} requests this minute` : '') +
         ` · ${session.skills.size} skills · ${session.memory.length} memory files · mode ` + modeBadge(session.permissions.mode));
       return;
+    case '/stats': {
+      const t = session.totals;
+      if (!t?.requests) { line(c.grey('  ⎿  No model replies yet in this session.')); return; }
+      const cachePct = t.inTokens ? Math.round((t.cachedTokens / t.inTokens) * 100) : 0;
+      const ttft = avgTtftMs(t), tps = avgTokensPerSec(t);
+      const rows = [
+        `${t.turns} turn${t.turns === 1 ? '' : 's'} · ${t.requests} model replies`,
+        `tokens ↑ ${fmtK(t.inTokens)} ↓ ${fmtK(t.outTokens)} · cached input ${fmtK(t.cachedTokens)} (${cachePct}%)`,
+        `first token after ${ttft == null ? 'n/a' : (ttft / 1000).toFixed(1) + 's'} on average · ${tps == null ? 'n/a' : tps + ' tokens/s'} while writing`,
+        `${t.retries} retr${t.retries === 1 ? 'y' : 'ies'} · ${t.fallbacks} fallback${t.fallbacks === 1 ? '' : 's'}` +
+          (session.settings.fallbackModel ? ` (fallback model ${session.settings.fallbackModel})` : ' (no fallbackModel set)') +
+          (t.textToolCalls ? ` · ${t.textToolCalls} tool call${t.textToolCalls === 1 ? '' : 's'} recovered from text` : ''),
+      ];
+      rows.forEach((r, i) => line(c.grey(i ? '     ' : '  ⎿  ') + r));
+      return;
+    }
     case '/exit': case '/quit':
       exit();
       return;
@@ -983,8 +1000,11 @@ async function readInput(initial = '') {
 function footer(stats) {
   const secs = stats.ms >= 60_000 ? `${Math.floor(stats.ms / 60_000)}m ${Math.round((stats.ms % 60_000) / 1000)}s` : `${(stats.ms / 1000).toFixed(1)}s`;
   const parts = [`${stats.interrupted ? 'Stopped after' : 'Done in'} ${secs}`];
-  if (stats.inTokens || stats.outTokens) parts.push(`↑ ${fmtK(stats.inTokens)} ↓ ${fmtK(stats.outTokens)} tokens`);
+  if (stats.inTokens || stats.outTokens) parts.push(`↑ ${fmtK(stats.inTokens)} ↓ ${fmtK(stats.outTokens)} tokens` + (stats.cachedTokens ? ` (${fmtK(stats.cachedTokens)} cached)` : ''));
   parts.push(`${stats.requests} request${stats.requests === 1 ? '' : 's'}`);
+  const tps = avgTokensPerSec(stats);
+  if (tps != null) parts.push(`${tps} tok/s`);
+  if (stats.fallback) parts.push(`fallback ${stats.fallback}`);
   const p = session.provider;
   let rpm = '';
   if (p.rpm) {

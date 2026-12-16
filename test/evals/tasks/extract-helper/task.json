@@ -1,0 +1,1 @@
+{ "prompt": "src/orders.js and src/invoices.js both contain the same money-formatting code. Move it into one exported function formatMoney(cents, currency) in a new file src/money.js, and make both files import and use it. Behaviour must stay the same: `node main.js` must print exactly what it prints now.", "timeout": 300 }

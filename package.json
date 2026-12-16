@@ -38,7 +38,8 @@
   },
   "scripts": {
     "start": "node cli.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "eval": "node test/evals/run.js"
   },
   "publishConfig": {
     "access": "public"

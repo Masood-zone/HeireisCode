@@ -1,0 +1,52 @@
+{
+  "version": "2.0.1",
+  "date": "2026-12-16T03:54:08.275Z",
+  "runs": 1,
+  "summary": [
+    {
+      "model": "nvidia:qwen/qwen4-35b-a3b",
+      "passRate": "2/2",
+      "tokensPerPass": 15875,
+      "avgRequests": 3.5,
+      "avgSeconds": 5.122,
+      "avgTtftMs": 907,
+      "avgTokensPerSec": 123.4,
+      "cachedShare": 0.673254701944533,
+      "retries": 0
+    }
+  ],
+  "rows": [
+    {
+      "task": "answer-question",
+      "model": "nvidia:qwen/qwen4-35b-a3b",
+      "pass": true,
+      "error": null,
+      "check": null,
+      "ms": 2665,
+      "requests": 2,
+      "inTokens": 8694,
+      "outTokens": 51,
+      "cachedTokens": 4224,
+      "ttftMs": 1103,
+      "tokensPerSec": null,
+      "retries": 0,
+      "fallback": null
+    },
+    {
+      "task": "fix-failing-test",
+      "model": "nvidia:qwen/qwen4-35b-a3b",
+      "pass": true,
+      "error": null,
+      "check": null,
+      "ms": 7579,
+      "requests": 5,
+      "inTokens": 22676,
+      "outTokens": 328,
+      "cachedTokens": 16896,
+      "ttftMs": 711,
+      "tokensPerSec": 123.4,
+      "retries": 0,
+      "fallback": null
+    }
+  ]
+}

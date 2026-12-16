@@ -1,0 +1,1 @@
+{ "prompt": "In handlers.js, the function handler_1377 returns the wrong value: it should return the input multiplied by 3, not by 2. Fix only that function.", "timeout": 300 }

@@ -1,0 +1,1 @@
+{ "prompt": "Add an exported function slugify(text) to text.js. It lowercases the text, turns every run of characters that aren't a-z or 0-9 into a single hyphen, and trims hyphens from both ends. Example: slugify('  Hello, World! 2026 ') returns 'hello-world-2026'.", "timeout": 240 }

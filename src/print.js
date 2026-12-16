@@ -2,7 +2,7 @@
 //   --output-format text         the final answer only (default)
 //   --output-format json         one JSON object with the answer, usage and session ID
 //   --output-format stream-json  newline-delimited JSON events as they happen, then the result
-import { runTurn } from './agent.js';
+import { runTurn, avgTtftMs, avgTokensPerSec } from './agent.js';
 import { enabledToolSchemas } from './tools.js';
 
 export const FORMATS = ['text', 'json', 'stream-json'];
@@ -18,7 +18,10 @@ export function resultEvent(session, stats, error) {
     model: session.modelSpec,
     num_requests: stats?.requests ?? 0,
     duration_ms: stats?.ms ?? 0,
-    usage: { input_tokens: stats?.inTokens ?? 0, output_tokens: stats?.outTokens ?? 0 },
+    usage: { input_tokens: stats?.inTokens ?? 0, output_tokens: stats?.outTokens ?? 0, cached_input_tokens: stats?.cachedTokens ?? 0 },
+    timing: { avg_ttft_ms: stats ? avgTtftMs(stats) : null, avg_tokens_per_sec: stats ? avgTokensPerSec(stats) : null },
+    retries: stats?.retries ?? 0,
+    fallback_model: stats?.fallback ?? null,
   };
 }
 
@@ -35,7 +38,11 @@ export function initEvent(session) {
 export function streamEvent(session, e, partial) {
   const sid = session.id;
   switch (e.type) {
-    case 'assistant': return { type: 'assistant', session_id: sid, message: { role: 'assistant', content: e.content, tool_calls: e.tool_calls ?? [] }, usage: e.usage ?? null };
+    case 'assistant': return {
+      type: 'assistant', session_id: sid, model: e.model, message: { role: 'assistant', content: e.content, tool_calls: e.tool_calls ?? [] },
+      usage: e.usage ?? null, cached_input_tokens: e.cachedTokens ?? 0,
+      timing: e.timing ? { ttft_ms: e.timing.ttftMs, duration_ms: e.timing.ms, tokens_per_sec: e.timing.tokensPerSec, stream_retries: e.timing.streamRetries } : null,
+    };
     case 'tool_result': return { type: 'tool_result', session_id: sid, tool_use_id: e.id, name: e.name, is_error: e.isError, content: e.content };
     case 'notice': return { type: 'system', subtype: 'notice', session_id: sid, level: e.level, text: e.text };
     case 'compacted': return { type: 'system', subtype: 'compact', session_id: sid, tokens_before: e.before, tokens_after: e.after };

@@ -1,7 +1,7 @@
 // A conversation session, shared by the interactive CLI, print mode and the SDK.
 import fs from 'node:fs';
 import path from 'node:path';
-import { systemPrompt, fixDanglingToolCalls } from './agent.js';
+import { systemPrompt, fixDanglingToolCalls, replyLimit } from './agent.js';
 import { getProviders, resolveModel, specOf } from './providers.js';
 import { DEFAULT_MAX_TOKENS } from './api.js';
 import { saveSession, newSessionId } from './sessions.js';
@@ -65,8 +65,7 @@ export function setModel(session, spec) {
   session.provider = provider;
   session.model = model;
   session.modelSpec = specOf(provider, model);
-  // NVIDIA keeps the old default (HEIREIS_MAX_TOKENS or 64k); other providers use their own safe limit.
-  session.maxTokens = session.settings.maxTokens ?? (provider.type === 'nvidia' ? DEFAULT_MAX_TOKENS : provider.maxTokens ?? 8192);
+  session.maxTokens = replyLimit(provider, session.settings);
   session.contextWindow = null;
   session._windowLookedUp = false;
   return session;
