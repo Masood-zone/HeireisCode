@@ -116,7 +116,7 @@ Menus (permission prompts, plan approval, `/mode`, `/model`, `/theme`, `/resume`
 
 The prompt grows with what you type: long lines wrap, the frame and status line stay under the last row, and the message shows in full in the transcript.
 
-**Images.** The model has to be able to read images: Anthropic, Gemini, GPT-4o/4.1/5, and models with `vl` or `vision` in the name (such as `nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b`). Mark others with `"visionModels": ["provider:model"]` in settings, or `"vision": true` in a model's `modelOptions`. Other models are told an image was attached but don't see it. Images must be under 5 MB (PNG, JPEG, GIF, WebP). Clipboard images are saved to `~/.heireischat/images/`.
+**Images and files.** Every model is sent images as pictures (PNG, JPEG, GIF, WebP); set `"vision": false` in a model's `modelOptions` to send it a note instead. The attachments in one message can add up to 10 GB. Clipboard images are saved to `~/.heireischat/images/`.
 
 **Quick edits skip thinking.** A short, clear edit such as "make the submit button blue" runs with extended thinking off and low effort, so it is done in seconds. Questions, bugs, refactors, multi-step or project-wide work keep your normal setting, and "think hard" (or "ultrathink") in a message asks for more. Turn this off with `/think auto` or `"autoThinking": false`.
 
@@ -206,7 +206,7 @@ Any OpenAI-compatible provider works. Log in with `h-chat login <provider>`, the
 | Effort | `"effort"` in settings, or `/effort` | model default |
 | Thinking shown | `/think`, `--thinking` / `--no-thinking` | on |
 | Skip thinking on quick edits | `/think auto`, `"autoThinking": false` | on |
-| Models that read images | `"visionModels": ["provider:model"]` (added to the built-in list) | see above |
+| Models that read images | `"vision": false` in a model's `modelOptions` turns images off for it | all models |
 | Data folder | `HEIREIS_CONFIG_DIR` | `~/.heireischat` |
 
 Settings files: `~/.heireischat/settings.json` (yours), `.heireischat/settings.json` (per project, commit it) and `.heireischat/settings.local.json` (per project, personal). Later files win; `/config` shows what is in effect.

@@ -191,11 +191,19 @@ test('attachments: chips expand to images, file contents and pasted text', () =>
   assert.deepEqual(att.expandChips('nothing here', list, dir).images, []);
 });
 
-test('attachments: oversized images are refused', () => {
+test('attachments: large files attach; the message total is capped at 10 GB', () => {
   const dir = fs.mkdtempSync(path.join(tmp, 'big-'));
-  const img = path.join(dir, 'huge.png');
-  fs.writeFileSync(img, Buffer.alloc(att.MAX_IMAGE_BYTES + 1));
-  assert.match(att.fileAttachment(img).error, /must be under/);
+  const img = path.join(dir, 'big.png');
+  const doc = path.join(dir, 'big.txt');
+  fs.writeFileSync(img, Buffer.alloc(6 * 1024 * 1024)); // over the old 5 MB image limit
+  fs.writeFileSync(doc, 'x'.repeat(300_000)); // over the old 200 KB file limit
+  const a = att.fileAttachment(img);
+  const b = att.fileAttachment(doc, a.size);
+  assert.equal(a.kind, 'image');
+  assert.equal(b.kind, 'file');
+  assert.equal(att.attachedBytes([a, b, { kind: 'paste', text: 'x' }]), a.size + b.size);
+  assert.equal(att.MAX_ATTACHMENT_BYTES, 10 * 1024 ** 3);
+  assert.match(att.fileAttachment(doc, att.MAX_ATTACHMENT_BYTES).error, /past 10\.0 GB/);
 });
 
 test('attachments: vision models get image parts; others get a note; Anthropic gets image blocks', () => {
@@ -215,12 +223,9 @@ test('attachments: vision models get image parts; others get a note; Anthropic g
   assert.equal(a.content[1].source.media_type, 'image/png');
 });
 
-test('supportsVision: known vision models and overrides', () => {
-  assert.equal(att.supportsVision({ id: 'nvidia', type: 'nvidia' }, 'nvidia/nemotron-3.5-super-vl-120b-a12b'), true);
-  assert.equal(att.supportsVision({ id: 'nvidia', type: 'nvidia' }, 'qwen/qwen4-35b-a3b'), false);
+test('supportsVision: every model unless its modelOptions say vision: false', () => {
+  assert.equal(att.supportsVision({ id: 'nvidia', type: 'nvidia' }, 'qwen/qwen4-35b-a3b'), true);
   assert.equal(att.supportsVision({ id: 'anthropic', type: 'anthropic' }, 'claude-sonnet-5-5'), true);
-  assert.equal(att.supportsVision({ id: 'openai', type: 'openai' }, 'gpt-4o-mini'), true);
-  assert.equal(att.supportsVision({ id: 'nvidia', type: 'nvidia' }, 'qwen/qwen4-35b-a3b', { visionModels: ['nvidia:qwen/qwen4-35b-a3b'] }), true);
-  assert.equal(att.supportsVision({ id: 'x', type: 'nvidia', modelOptions: { m: { vision: false } } }, 'm-vl'), true);
-  assert.equal(att.supportsVision({ id: 'x', type: 'nvidia', modelOptions: { 'm-vl': { vision: false } } }, 'm-vl'), false);
+  assert.equal(att.supportsVision({ id: 'x', type: 'nvidia', modelOptions: { m: { vision: false } } }, 'other'), true);
+  assert.equal(att.supportsVision({ id: 'x', type: 'nvidia', modelOptions: { m: { vision: false } } }, 'm'), false);
 });

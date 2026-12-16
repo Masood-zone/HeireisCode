@@ -22,7 +22,7 @@ import { getProviders, pinnedContextWindow } from './src/providers.js';
 import { SKILL_TEMPLATE, loadSkills } from './src/skills.js';
 import { installSkills, removeSkill } from './src/skillinstall.js';
 import { attachSuggestions, inputRows } from './src/suggest.js';
-import { pastedFiles, fileAttachment, chipLabel, expandChips, readClipboard, imageMime, supportsVision, PASTE_CHIP_LINES, PASTE_CHIP_CHARS } from './src/attachments.js';
+import { pastedFiles, fileAttachment, attachedBytes, chipLabel, expandChips, readClipboard, imageMime, supportsVision, PASTE_CHIP_LINES, PASTE_CHIP_CHARS } from './src/attachments.js';
 import { listTurns, undoFrom, conflictsFrom } from './src/checkpoint.js';
 import { MODES, MODE_INFO, normalizeMode, nextMode } from './src/permissions.js';
 import { createSelect } from './src/select.js';
@@ -733,7 +733,7 @@ function onPaste(text) {
       const r = path.relative(session.cwd, f);
       // A text file inside the project: an @mention, the same as typing it.
       if (!imageMime(f) && !r.startsWith('..') && !path.isAbsolute(r)) { chips.push('@' + r.replace(/\\/g, '/')); continue; }
-      const a = fileAttachment(f);
+      const a = fileAttachment(f, attachedBytes(pasted));
       if (a.error) { promptNote = a.error; continue; }
       pasted.push(a);
       chips.push(chipLabel(a, pasted.length));

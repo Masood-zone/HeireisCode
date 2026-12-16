@@ -10,10 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { HOME } from './config.js';
 
 export const IMAGES_DIR = path.join(HOME, 'images');
-/** Images larger than this are refused (most providers reject bigger ones). */
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-/** Text files larger than this are refused. */
-export const MAX_TEXT_BYTES = 200_000;
+/** Attachments (images and files together) in one message may add up to this much. */
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 ** 3; // 10 GB
 /** Pastes with at least this many lines, or this many characters, become a [Pasted text] chip. */
 export const PASTE_CHIP_LINES = 2;
 export const PASTE_CHIP_CHARS = 800;
@@ -24,18 +22,11 @@ const IMAGE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image
 export const imageMime = (p) => IMAGE_TYPES[path.extname(String(p)).toLowerCase()] ?? null;
 
 /**
- * Whether a model can read images: modelOptions.vision, settings.visionModels, else known families
- * (Anthropic, Gemini, GPT-4o/4.1/5, and names with "vl", "vision", "llava", "pixtral", "gemma-3", "llama-4").
+ * Whether a model can read images. Every model is treated as able to, unless its modelOptions
+ * say `"vision": false`.
  */
-export function supportsVision(provider, model, settings = {}) {
-  const mo = provider?.modelOptions?.[model];
-  if (typeof mo?.vision === 'boolean') return mo.vision;
-  const spec = `${provider?.id}:${model}`;
-  if ((settings.visionModels ?? []).some((m) => m === model || m === spec)) return true;
-  if (provider?.type === 'anthropic' || provider?.type === 'gemini') return true;
-  const m = String(model ?? '').toLowerCase();
-  if (provider?.type === 'openai' && /^(gpt-4o|gpt-4\.1|gpt-5|o[134])/.test(m)) return true;
-  return /(^|[-_/.])vl([-_/.]|$)|vision|llava|pixtral|gemma-?3|llama-?4|qwen[\d.]*-?vl|phi-?[34](\.\d)?-?(multimodal|vision)|kimi-k2\.5|gpt-4o/.test(m);
+export function supportsVision(provider, model) {
+  return provider?.modelOptions?.[model]?.vision !== false;
 }
 
 /** A data: URL for an image file, or null when it can't be read. */
@@ -92,18 +83,26 @@ export function pastedFiles(text, cwd = process.cwd()) {
   return files;
 }
 
-/** Make a pasted or dropped file an attachment: { kind: 'image'|'file', path, mime?, name } or { error }. */
-export function fileAttachment(full) {
+const gb = (n) => `${(n / 1024 ** 3).toFixed(n < 1024 ** 3 ? 2 : 1)} GB`;
+
+/**
+ * Make a pasted or dropped file an attachment: { kind: 'image'|'file', path, mime?, name, size } or
+ * { error }. usedBytes: what the message's other attachments already add up to.
+ */
+export function fileAttachment(full, usedBytes = 0) {
   let st;
   try { st = fs.statSync(full); } catch { return { error: `${full} not found` }; }
-  const mime = imageMime(full);
-  if (mime) {
-    if (st.size > MAX_IMAGE_BYTES) return { error: `${path.basename(full)} is ${(st.size / 1048576).toFixed(1)} MB; images must be under ${MAX_IMAGE_BYTES / 1048576} MB` };
-    return { kind: 'image', path: full, mime, name: path.basename(full) };
+  const name = path.basename(full);
+  if (usedBytes + st.size > MAX_ATTACHMENT_BYTES) {
+    return { error: `${name} (${gb(st.size)}) would take this message's attachments past ${gb(MAX_ATTACHMENT_BYTES)}` };
   }
-  if (st.size > MAX_TEXT_BYTES) return { error: `${path.basename(full)} is too large to attach (over ${MAX_TEXT_BYTES / 1000} KB)` };
-  return { kind: 'file', path: full, name: path.basename(full) };
+  const mime = imageMime(full);
+  if (mime) return { kind: 'image', path: full, mime, name, size: st.size };
+  return { kind: 'file', path: full, name, size: st.size };
 }
+
+/** Bytes the file attachments in a list add up to. */
+export const attachedBytes = (list) => list.reduce((n, a) => n + (a.size ?? 0), 0);
 
 /** A chip's label at the prompt. */
 export function chipLabel(a, n) {
@@ -141,7 +140,9 @@ export function expandChips(text, attachments, cwd = process.cwd()) {
     if (looksBinary(buf)) { notes.push(`${a.name} is a binary file; only its path was sent`); blocks.push(`<file path="${a.path}">(binary file, content not included)</file>`); return; }
     const shown = path.relative(cwd, a.path);
     const p = (shown.startsWith('..') || path.isAbsolute(shown) ? a.path : shown).replace(/\\/g, '/');
-    blocks.push(`<file path="${p}">\n${buf.toString('utf8')}\n</file>`);
+    let body;
+    try { body = buf.toString('utf8'); } catch { notes.push(`${a.name} is too large to turn into text; only its path was sent`); blocks.push(`<file path="${p}">(too large to include)</file>`); return; }
+    blocks.push(`<file path="${p}">\n${body}\n</file>`);
     notes.push(`Attached ${a.name}`);
   });
   return { text: blocks.length ? `${out}\n\n${blocks.join('\n\n')}` : out, images, notes };
