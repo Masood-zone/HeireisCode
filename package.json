@@ -1,6 +1,6 @@
 {
   "name": "@heireistechcompany/heireischat-cli",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "HeireisChat (h-chat): an AI coding agent for your terminal. Reads, edits and creates files, runs commands, searches the web and uses skills, powered by NVIDIA NIM and other model providers.",
   "keywords": [
     "cli",
