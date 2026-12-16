@@ -10,5 +10,11 @@
     "mac": "cmd+shift+escape",
     "command": "workbench.action.tasks.runTask",
     "args": "HeireisChat: continue"
+  },
+  {
+    "key": "shift+enter",
+    "command": "workbench.action.terminal.sendSequence",
+    "args": { "text": "\u001b[13;2u" },
+    "when": "terminalFocus"
   }
 ]

@@ -58,6 +58,15 @@ export function saveUserSetting(key, value) {
   fs.writeFileSync(USER_SETTINGS, JSON.stringify(s, null, 2) + '\n');
 }
 
+/** Add value to a list in the user settings file (if it isn't there yet). Returns true if added. */
+export function addUserSettingItem(key, value) {
+  const s = readJson(USER_SETTINGS) ?? {};
+  const list = Array.isArray(s[key]) ? s[key] : [];
+  if (list.includes(value)) return false;
+  saveUserSetting(key, [...list, value]);
+  return true;
+}
+
 /**
  * Load .env files. Variables already set in the environment win, and earlier folders win
  * over later ones (process.loadEnvFile never overwrites).

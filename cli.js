@@ -9,8 +9,8 @@ import { compactHistory } from './src/compact.js';
 import { listSessions, loadSession, ago, findSession } from './src/sessions.js';
 import { describeCall, resetPermissions, renderTodos } from './src/tools.js';
 import { requestsLastMinute, fetchModelInfo, modelsFor, isAbort } from './src/api.js';
-import { c, MARK, welcome, headerNote, userEcho, statusLine, planRows, rightAligned, line, out, rule, cols, MarkdownStream, toolHeader, truncate, setTheme, THEMES, currentTheme, modeBadge } from './src/ui.js';
-import { loadEnv, loadSettings, saveUserSetting, maskSecrets, HOME, USER_SETTINGS, projectDir, warnings } from './src/config.js';
+import { c, MARK, welcome, headerNote, userEcho, statusLine, planRows, rightAligned, line, out, rule, cols, MarkdownStream, toolHeader, truncate, setTheme, THEMES, currentTheme, modeBadge, Spinner } from './src/ui.js';
+import { loadEnv, loadSettings, saveUserSetting, addUserSettingItem, maskSecrets, HOME, USER_SETTINGS, projectDir, warnings } from './src/config.js';
 import { createSession, setModel, resetHistory, refreshSystemPrompt, resumeInto, startSession, expandSlash, prepareInput, setPermissionMode } from './src/session.js';
 import { createRenderer } from './src/render.js';
 import { runPrint, FORMATS } from './src/print.js';
@@ -23,6 +23,8 @@ import { installSkills, removeSkill } from './src/skillinstall.js';
 import { attachSuggestions } from './src/suggest.js';
 import { MODES, MODE_INFO, normalizeMode, nextMode } from './src/permissions.js';
 import { createSelect } from './src/select.js';
+import { createTypeahead, wrap } from './src/typeahead.js';
+import { askAside } from './src/btw.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const VERSION = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).version;
@@ -372,7 +374,10 @@ const interrupt = () => {
   if (busy && controller && !controller.signal.aborted) {
     controller.abort();
     out('\r\x1b[2K');
-    line(c.red('  ⎿  Interrupted') + c.grey(' · what should HeireisChat do instead?'));
+    const queued = typeahead?.queue.length;
+    line(c.red('  ⎿  Interrupted') + c.grey(queued ? ` · sending your queued message${queued === 1 ? '' : 's'} next` : ' · what should HeireisChat do instead?'));
+  } else if (busy && !controller && aside && !aside.a.done) {
+    aside.ctl.abort(); // Esc while the side question finishes after the reply
   }
 };
 
@@ -392,21 +397,48 @@ process.stdin.on('keypress', (_s, key) => {
 let asking = false;
 async function ask(question) {
   asking = true;
+  typeahead?.suspend(); // the question takes the keyboard; what you typed so far is kept
   try {
     rl.write(null, { ctrl: true, name: 'u' }); // clear anything typed while busy
     // Ctrl+C during a permission prompt aborts the question too (it throws, never answers "yes").
     return await rl.question(question, controller ? { signal: controller.signal } : undefined);
-  } finally { asking = false; }
+  } finally { asking = false; typeahead?.resume(); }
 }
 
 let selectMenu = null; // set once the key handler is attached (TTY only)
+let typeahead = null; // typing while a reply runs (TTY only): see src/typeahead.js
 /** Arrow-key menu; resolves to the chosen index or -1. */
 async function select(opts) {
   asking = true;
+  typeahead?.suspend();
   try {
     rl.write(null, { ctrl: true, name: 'u' }); // clear anything typed while busy
     return await selectMenu(opts);
-  } finally { asking = false; }
+  } finally { asking = false; typeahead?.resume(); }
+}
+
+// ── /btw side questions ─────────────────────────────────────────────────────
+let aside = null; // { a: { question, text, done, error }, ctl, promise } while one is shown
+
+/** The finished side question, printed into the transcript (it isn't part of the conversation). */
+function printAside(a) {
+  line(c.accent('  ✻ btw ') + c.light(a.question));
+  const body = a.error ? [a.error] : a.text.trim() ? wrap(a.text.trim(), cols() - 6) : ['(cancelled)'];
+  for (const r of body) line((a.error ? c.red : c.grey)('    ' + r));
+  line();
+}
+
+/** Ask a side question while a reply runs; the answer streams into the rows under the output. */
+function startAside(question) {
+  aside?.ctl.abort();
+  const a = { question, text: '', done: false, error: '' };
+  const ctl = new AbortController();
+  const show = () => { if (aside?.a === a) typeahead?.setAside(a); };
+  const promise = askAside(session, question, { signal: ctl.signal, onText: (t) => { a.text += t; show(); } })
+    .catch((e) => { if (!isAbort(e)) a.error = 'Error: ' + String(e.message).slice(0, 300); })
+    .finally(() => { a.done = true; show(); });
+  aside = { a, ctl, promise };
+  show();
 }
 
 function exit() {
@@ -457,10 +489,20 @@ async function switchModel(spec) {
   if (!p.available) line(c.red(`  ⎿  Warning: ${p.name} has no API key (set ${p.keyEnv}). Requests will fail.`));
   const info = await loadModelInfo();
   refreshSystemPrompt(session);
-  saveUserSetting('model', session.modelSpec);
+  // A model the provider says doesn't exist is used for this session only, not saved as the default.
+  if (info !== null) saveUserSetting('model', session.modelSpec);
+  // A model that isn't in your list yet joins it (settings.models), unless the provider says it doesn't exist.
+  let added = false;
+  if (info !== null && !(p.models ?? []).includes(session.model)) {
+    p.models = [...(p.models ?? []), session.model];
+    settings.models = [...new Set([...(settings.models ?? []), session.modelSpec])];
+    addUserSettingItem('models', session.modelSpec);
+    added = true;
+  }
   line(c.grey('  ⎿  Model set to ') + c.light(session.modelSpec) +
     (info ? c.grey(session.contextWindow ? ` · ${fmtK(session.contextWindow)} context` : '') + (info.supports_tools === false ? c.red(' · no tool support!') : '')
-      : info === null ? c.red(` · not in ${p.name}'s model list`) : '') + c.grey(' · saved as default'));
+      : info === null ? c.red(` · not in ${p.name}'s model list`) : '') + c.grey(info === null ? ' · this session only, not saved' : ' · saved as default') +
+    (added ? c.grey(' · added to your model list') : ''));
 }
 
 async function pickModel() {
@@ -556,6 +598,8 @@ function showPlan() {
 const HELP = [
   [c.bold('Conversation'), ''],
   ['/clear', 'start a new conversation (the old one stays saved)'],
+  ['/btw <question>', 'quick side question, answered without tools; works while a reply is running'],
+  ['/terminal-setup', 'make Shift+Enter add a new line in Windows Terminal or VS Code'],
   ['/compact [focus]', 'summarize the conversation to free up context (also automatic near the limit)'],
   ['/resume [id]', 'continue an earlier conversation (lists them if no ID given)'],
   ['/id', 'show this conversation\'s session ID'],
@@ -584,9 +628,34 @@ const HELP = [
   ['@path[#L1-20]', 'attach a file (or lines of it) to your message'],
   ['Shift+Tab', 'cycle modes: auto → manual → plan'],
   ['Esc / Ctrl+C', 'interrupt the current response'],
-  ['\\ at line end', 'continue typing on a new line'],
+  ['Shift+Enter', 'new line in your message (also Ctrl+J, or \\ at line end; see /terminal-setup)'],
+  ['Typing while busy', 'Enter queues the message: queued messages are sent when the reply finishes'],
   ['↑ / ↓', 'previous inputs'],
 ];
+
+/**
+ * How to make Shift+Enter add a new line. Most terminals send the same key for Enter and Shift+Enter,
+ * so the terminal is told to send ESC[13;2u for Shift+Enter instead, which HeireisChat reads as "new line".
+ */
+function terminalSetup() {
+  const seq = '\\u001b[13;2u';
+  const wt = [
+    c.bold('Windows Terminal') + c.grey(' · Settings → Open JSON file, then add to "actions" and "keybindings":'),
+    c.light(`  "actions":     [ { "command": { "action": "sendInput", "input": "${seq}" }, "id": "User.hchat.newline" } ],`),
+    c.light('  "keybindings": [ { "id": "User.hchat.newline", "keys": "shift+enter" } ]'),
+  ];
+  const vs = [
+    c.bold('VS Code terminal') + c.grey(' · Command Palette → "Preferences: Open Keyboard Shortcuts (JSON)", then add:'),
+    c.light(`  { "key": "shift+enter", "command": "workbench.action.terminal.sendSequence", "args": { "text": "${seq}" }, "when": "terminalFocus" }`),
+  ];
+  const inVsCode = process.env.TERM_PROGRAM === 'vscode';
+  const inWt = !!process.env.WT_SESSION;
+  line(c.grey('  ⎿  Shift+Enter adds a new line when your terminal reports it. Ctrl+J and "\\" then Enter work everywhere; Alt+Enter where the terminal does not use it (Windows Terminal uses it for full screen).'));
+  line();
+  for (const r of inVsCode ? vs : inWt ? wt : [...wt, '', ...vs]) line('  ' + r);
+  line();
+  line(c.grey('  Then restart HeireisChat. (Kitty, WezTerm, Ghostty and iTerm2 with CSI u already report Shift+Enter.)'));
+}
 
 /** Everything the "/" suggestion list can offer: built-ins, then custom commands and skills. */
 function suggestionItems() {
@@ -625,6 +694,22 @@ async function command(input) {
       console.clear();
       showHeader();
       line(c.grey('  ⎿  Conversation cleared'));
+      return;
+    case '/btw': {
+      if (!argText) { line(c.grey('  ⎿  Usage: /btw <question>. A quick side question, answered without tools and kept out of the conversation.')); return; }
+      busy = true;
+      controller = new AbortController();
+      const spin = new Spinner();
+      spin.start('Answering');
+      const a = { question: argText, text: '', done: false, error: '' };
+      try { a.text = await askAside(session, argText, { signal: controller.signal }); }
+      catch (e) { if (!isAbort(e)) a.error = 'Error: ' + String(e.message).slice(0, 300); }
+      finally { spin.stop(); busy = false; controller = null; }
+      printAside(a);
+      return;
+    }
+    case '/terminal-setup':
+      terminalSetup();
       return;
     case '/compact': {
       if (session.messages.length < 3) { line(c.grey('  ⎿  Nothing to compact yet.')); return; }
@@ -783,22 +868,46 @@ const suggestions = attachSuggestions(rl, {
   getItems: suggestionItems,
   isActive: () => atPrompt && !busy && !asking,
   onShiftTab: cycleMode,
+  getCwd: () => session.cwd, // "@" lists this folder's files and folders
   // Under the input: a closing rule, then the mode on the left and how full the context is on the right.
   footer: () => [c.grey('─'.repeat(cols())), statusLine(session.permissions.mode, session.contextTokens ? contextLabel() : '')],
 });
-if (suggestions.capture) selectMenu = createSelect({ capture: suggestions.capture, onInterrupt: interrupt });
+if (suggestions.capture) {
+  selectMenu = createSelect({ capture: suggestions.capture, onInterrupt: interrupt });
+  typeahead = createTypeahead({ capture: suggestions.capture, onInterrupt: interrupt, onBtw: startAside });
+}
+// Ask the terminal to report Shift+Enter as its own key (xterm modifyOtherKeys; ignored where unsupported).
+if (process.stdout.isTTY) {
+  out('\x1b[>4;1m');
+  process.on('exit', () => process.stdout.write('\x1b[>4m'));
+}
 
-async function readInput() {
+/** Read one message. initial: text typed during the last reply and not sent (it is put back). */
+async function readInput(initial = '') {
   let text = '';
   let prompt = PROMPT();
+  const earlier = initial ? initial.split('\n') : [];
+  let prefill = earlier.pop() ?? '';
+  if (earlier.length) {
+    earlier.forEach((l, i) => line((i ? c.grey('… ') : PROMPT()) + l));
+    text = earlier.join('\n') + '\n';
+    prompt = c.grey('… ');
+  }
   for (;;) {
     atPrompt = !text; // suggestions only on the first line of a message
     let part;
+    suggestions.takeNewline(); // forget a Shift+Enter pressed in a question since the last line
     try {
       const answer = rl.question(prompt);
+      // Keys typed in the moment between two lines are already in rl.line, but question() put the
+      // cursor at its start: move it to the end so the next keys follow them.
+      if (rl.line) rl.write(null, { ctrl: true, name: 'e' });
+      if (prefill) { rl.write(prefill); prefill = ''; }
       suggestions.refresh(); // draw the frame and status line under the prompt
       part = await answer;
     } finally { atPrompt = false; suggestions.clear(); }
+    // Shift+Enter, or "\" at the end of the line: keep writing the same message on a new line.
+    if (suggestions.takeNewline()) { text += part + '\n'; prompt = c.grey('… '); continue; }
     if (part.endsWith('\\')) { text += part.slice(0, -1) + '\n'; prompt = c.grey('… '); continue; }
     return text + part;
   }
@@ -843,6 +952,7 @@ async function runPrompt(text) {
   busy = true;
   controller = new AbortController();
   const r = createRenderer();
+  typeahead?.start(); // type, queue messages and ask /btw while the reply runs
   try {
     const stats = await runTurn(session, content, { ask, select: selectMenu ? select : undefined, emit: r.emit, pause: r.pause, resume: r.resume }, controller.signal);
     if (!stats.blocked) footer(stats);
@@ -850,9 +960,20 @@ async function runPrompt(text) {
     r.stop();
     line(c.red('  ⎿  Error: ') + c.red(String(e.message).slice(0, 800)));
   } finally {
-    busy = false;
     controller = null;
+    if (aside && !aside.a.done) await aside.promise; // the side question is still answering (Esc stops it)
+    typeahead?.stop();
+    busy = false;
   }
+  if (aside) { printAside(aside.a); typeahead?.setAside(null); aside = null; }
+}
+
+/** The next message from the queue: one queued command, or every queued message up to the next command, joined. */
+function nextQueued() {
+  const q = typeahead.queue;
+  if (q[0].startsWith('/')) return q.shift();
+  const n = q.findIndex((m) => m.startsWith('/'));
+  return q.splice(0, n === -1 ? q.length : n).join('\n\n');
 }
 
 async function main() {
@@ -885,11 +1006,12 @@ async function main() {
   for (;;) {
     let input;
     if (pending) { input = pending; pending = null; userEcho(input); }
+    else if (typeahead?.queue.length) { input = nextQueued(); userEcho(input); }
     else {
       const n = notice();
       if (n) line(rightAligned(n));
       rule();
-      try { input = await readInput(); } catch { exit(); }
+      try { input = await readInput(typeahead?.takeDraft() ?? ''); } catch { exit(); }
       const t = input.trim();
       // Replace the input frame (and the notice over it) with the message on a shaded bar, like a transcript.
       const up = `\x1b[${n ? 3 : 2}A\r\x1b[J`;

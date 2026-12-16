@@ -33,12 +33,14 @@ const { attachSuggestions } = await import('../src/suggest.js');
 const { createSelect } = await import('../src/select.js');
 const { statusLine } = await import('../src/ui.js');
 const { nextMode } = await import('../src/permissions.js');
+const { createTypeahead } = await import('../src/typeahead.js');
+const { setLive, out } = await import('../src/ui.js');
 
-const KEYS = { up: '\x1b[A', down: '\x1b[B', enter: '\r', shiftTab: '\x1b[Z', tab: '\t', ctrlC: '\x03' };
+const KEYS = { shiftEnter: '\x1b[13;2u', xtermShiftEnter: '\x1b[27;2;13~', ctrlJ: '\n', backspace: '\x7f', esc: '\x1b', up: '\x1b[A', down: '\x1b[B', enter: '\r', shiftTab: '\x1b[Z', tab: '\t', ctrlC: '\x03' };
 const tick = () => new Promise((r) => setTimeout(r, 20));
 
 /** A readline on a fake TTY, with suggestions attached, and everything drawn collected in `screen.text`. */
-function terminal() {
+function terminal({ cwd } = {}) {
   const input = new PassThrough();
   input.isTTY = true;
   input.setRawMode = () => {};
@@ -54,6 +56,7 @@ function terminal() {
     isActive: () => state.atPrompt,
     onShiftTab: () => { state.mode = nextMode(state.mode); },
     footer: () => ['─'.repeat(100), statusLine(state.mode, '1k/1M context')],
+    ...(cwd ? { getCwd: () => cwd } : {}),
   });
   const press = async (...keys) => { for (const k of keys) { input.write(KEYS[k] ?? k); await tick(); } };
   const close = () => { rl.close(); process.stdout.write = realWrite; };
@@ -130,11 +133,143 @@ test('tty: arrow-key menu picks with ↓ + Enter or a number, and keeps keys out
   } finally { t.close(); }
 });
 
+/** A small project folder for the "@" scenarios. */
+async function project() {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-at-'));
+  fs.mkdirSync(path.join(dir, 'src'));
+  fs.mkdirSync(path.join(dir, '.git'));
+  fs.writeFileSync(path.join(dir, 'README.md'), '# hi');
+  fs.writeFileSync(path.join(dir, 'src', 'api.js'), '');
+  fs.writeFileSync(path.join(dir, 'src', 'app.js'), '');
+  return dir;
+}
+
+test('tty: typing "@" lists the folder\'s files and folders; Enter inserts the file', async () => {
+  const t = terminal({ cwd: await project() });
+  try {
+    t.state.atPrompt = true;
+    const answer = t.rl.question('❯ ');
+    t.ui.refresh();
+    await t.press('l', 'o', 'o', 'k', ' ', 'a', 't', ' ', '@');
+    assert.match(t.screen.text, /❯ @src\/ +folder/); // folders first, highlighted
+    assert.match(t.screen.text, /@README\.md/);
+    assert.doesNotMatch(t.screen.text, /@\.git/);
+    assert.match(t.screen.text, /Tab\/Enter insert/);
+    await t.press('down', 'enter');
+    assert.equal(t.rl.line, 'look at @README.md ');
+    await t.press('enter'); // the list is closed, so Enter now sends the line
+    assert.equal(await answer, 'look at @README.md '); // the space after a mention stays; cli.js trims input
+  } finally { t.close(); }
+});
+
+test('tty: picking a folder after "@" opens it; typing narrows; Esc closes the list', async () => {
+  const t = terminal({ cwd: await project() });
+  try {
+    t.state.atPrompt = true;
+    const answer = t.rl.question('❯ ');
+    t.ui.refresh();
+    await t.press('@', 'tab');
+    assert.equal(t.rl.line, '@src/');
+    await t.press('a', 'p');
+    t.screen.text = '';
+    await t.press('p');
+    assert.match(t.screen.text, /❯ @src\/app\.js/);
+    assert.doesNotMatch(t.screen.text, /@src\/api\.js/);
+    await t.press('tab');
+    assert.equal(t.rl.line, '@src/app.js ');
+    await t.press('@', 'esc');
+    await new Promise((r) => setTimeout(r, 600)); // readline waits this long to tell a lone Esc from a key sequence
+    t.screen.text = '';
+    await t.press('enter'); // Esc closed the list, so Enter sends
+    assert.equal(await answer, '@src/app.js @');
+  } finally { t.close(); }
+});
+
+test('tty: Shift+Enter (both encodings) and Ctrl+J end the line without sending the message', async () => {
+  const t = terminal();
+  try {
+    t.state.atPrompt = true;
+    for (const k of ['shiftEnter', 'xtermShiftEnter', 'ctrlJ']) {
+      t.ui.takeNewline();
+      const answer = t.rl.question('❯ ');
+      await t.press('a', k);
+      assert.equal(await answer, 'a', k);
+      assert.equal(t.ui.takeNewline(), true, k); // cli.js keeps reading the same message
+      assert.equal(t.ui.takeNewline(), false, k); // only once
+    }
+    const answer = t.rl.question('❯ ');
+    await t.press('b', 'enter');
+    assert.equal(await answer, 'b');
+    assert.equal(t.ui.takeNewline(), false); // plain Enter sends
+  } finally { t.close(); }
+});
+
+test('tty: while a reply runs, typing is kept under the output; Enter queues, /btw asks on the side', async () => {
+  const t = terminal();
+  const asked = [];
+  let interrupted = 0;
+  const ta = createTypeahead({ capture: t.ui.capture, onInterrupt: () => { interrupted++; }, onBtw: (q) => asked.push(q) });
+  try {
+    ta.start();
+    await t.press('f', 'i', 'x', ' ', 'i', 't');
+    assert.match(t.screen.text, /❯ fix it▌/);
+    assert.match(t.screen.text, /enter to queue/);
+    assert.equal(t.rl.line, ''); // nothing reached readline
+    await t.press('enter');
+    assert.deepEqual(ta.queue, ['fix it']);
+    assert.match(t.screen.text, /⧗ fix it {2}queued/);
+    await t.press('t', 'w', 'o', 'shiftEnter', 'l', 'i', 'n', 'e', 's', 'enter');
+    assert.deepEqual(ta.queue, ['fix it', 'two\nlines']);
+    assert.match(t.screen.text, /⧗ two \(\+1 line\) {2}queued/);
+    await t.press('backspace'); // empty draft: take the last queued message back
+    assert.deepEqual(ta.queue, ['fix it']);
+    await t.press('ctrlC'); // clears the draft…
+    assert.equal(interrupted, 0);
+    await t.press('ctrlC'); // …and on an empty draft interrupts
+    assert.equal(interrupted, 1);
+    for (const ch of '/btw what is x?') await t.press(ch);
+    await t.press('enter');
+    assert.deepEqual(asked, ['what is x?']);
+    assert.deepEqual(ta.queue, ['fix it']); // /btw is not queued
+    ta.setAside({ question: 'what is x?', text: 'x is ten', done: true, error: '' });
+    assert.match(t.screen.text, /✻ btw what is x\?/);
+    assert.match(t.screen.text, /x is ten/);
+    ta.stop();
+    assert.deepEqual(ta.takeQueue(), ['fix it']);
+    // After stop(), keys go back to readline.
+    const answer = t.rl.question('❯ ');
+    await t.press('o', 'k', 'enter');
+    assert.equal(await answer, 'ok');
+  } finally { ta.stop(); t.close(); }
+});
+
+test('tty: the live rows are lifted before output that reaches them and drawn again after it', async () => {
+  const t = terminal();
+  try {
+    setLive(['ROW-A', 'ROW-B']);
+    assert.match(t.screen.text, /\x1bD\x1bD\x1b\[2A\x1b7\x1b\[1E\x1b\[J ?ROW-A\r\nROW-B\x1b8/);
+    t.screen.text = '';
+    out('\r\x1b[2Kspinner'); // stays on its line: the rows stay put
+    assert.equal(t.screen.text, '\r\x1b[2Kspinner');
+    t.screen.text = '';
+    out('a full line\n'); // reaches the rows: erase first…
+    assert.ok(t.screen.text.startsWith('\x1b7\x1b[1E\x1b[J\x1b8a full line\n'), JSON.stringify(t.screen.text));
+    await new Promise((r) => setTimeout(r, 60));
+    assert.match(t.screen.text, /ROW-A\r\nROW-B/); // …and redraw shortly after
+    t.screen.text = '';
+    setLive([]);
+    assert.equal(t.screen.text, '\x1b7\x1b[1E\x1b[J\x1b8');
+  } finally { setLive([]); t.close(); }
+});
+
 if (DRIVER) {
   const realWrite = process.stdout.write.bind(process.stdout);
   const results = [];
   for (const { name, fn } of scenarios) {
-    try { await fn(); results.push(`ok ${name}`); } catch (e) { results.push(`fail ${name}: ${String(e.message).split('\n')[0]}`); }
+    try { await fn(); results.push(`ok ${name}`); } catch (e) { results.push(`fail ${name}: ${String(e.message).replace(/\s*\n\s*/g, ' ⏎ ').slice(0, 400)}`); }
   }
   process.stdout.write = realWrite;
   realWrite('\n' + results.join('\n') + '\n');

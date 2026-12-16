@@ -17,6 +17,9 @@ Open **Preferences: Open Keyboard Shortcuts (JSON)** and add the entries from `k
 |---|---|
 | `Ctrl+Esc` (`Cmd+Esc` on macOS) | open HeireisChat in a terminal panel |
 | `Ctrl+Shift+Esc` | continue the last conversation (`h-chat -c`) |
+| `Shift+Enter` (in the terminal) | new line in your HeireisChat message instead of sending it |
+
+The `Shift+Enter` entry sends `ESC[13;2u` to whatever runs in the terminal. Leave it out if another program in your VS Code terminal needs Shift+Enter for something else; `Ctrl+J` or `\` then Enter also start a new line.
 
 ## Mention files
 

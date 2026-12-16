@@ -10,6 +10,7 @@
 //                  "my-proxy":    { "baseUrl": "https://example.com/v1", "keyEnv": "PROXY_KEY" } }
 //
 // `models` pins models to a provider: they show in the /model picker and a bare name resolves to it.
+// Models you switch to with /model are saved in settings.models ("provider:model") and join the list.
 // `contextWindows` declares a model's context window when the provider's model list doesn't report one.
 
 const CONTEXT_400K = 400_000;
@@ -67,6 +68,13 @@ export function getProviders(settings = {}) {
   for (const [id, p] of Object.entries(settings.providers ?? {})) {
     const base = list[id] ?? list[p.type] ?? {};
     list[id] = { ...base, ...p, id, type: p.type || base.type || 'openai-compatible', name: p.name || base.name || id };
+  }
+
+  // Models you switched to (saved as "provider:model" in settings.models) join that provider's list.
+  for (const spec of settings.models ?? []) {
+    const i = String(spec).indexOf(':');
+    const p = i > 0 ? list[spec.slice(0, i)] : null;
+    if (p && !(p.models ?? []).includes(spec.slice(i + 1))) p.models = [...(p.models ?? []), spec.slice(i + 1)];
   }
 
   for (const p of Object.values(list)) {

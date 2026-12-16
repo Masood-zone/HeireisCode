@@ -167,12 +167,26 @@ export function expandSlash(session, input) {
 const MAX_ATTACH = 200_000;
 const isSecret = (p) => { const b = path.basename(p).toLowerCase(); return b === '.env' || b.startsWith('.env.'); };
 
+const MAX_LISTED = 500;
+
+/** A folder named with @dir/: what's directly inside it (folders end in "/"). */
+function folderBlock(full, r) {
+  let entries;
+  try { entries = fs.readdirSync(full, { withFileTypes: true }); } catch { return null; }
+  const names = entries.filter((e) => e.name !== '.git').map((e) => e.name + (e.isDirectory() ? '/' : ''))
+    .sort((a, b) => (b.endsWith('/') - a.endsWith('/')) || a.localeCompare(b));
+  const shown = names.slice(0, MAX_LISTED).join('\n') + (names.length > MAX_LISTED ? `\n… ${names.length - MAX_LISTED} more` : '');
+  const p = (r || '.').replace(/\\/g, '/');
+  return { block: `<folder path="${p}">\n${shown}\n</folder>`, note: `${p}/ (folder, ${names.length} entries)` };
+}
+
 function fileBlock(cwd, rel, from, to) {
   const full = path.resolve(cwd, rel);
   const r = path.relative(cwd, full);
   if (r.startsWith('..') || path.isAbsolute(r) || isSecret(full)) return null;
   let st;
   try { st = fs.statSync(full); } catch { return null; }
+  if (st.isDirectory()) return folderBlock(full, r);
   if (!st.isFile() || st.size > MAX_ATTACH) return null;
   const lines = fs.readFileSync(full, 'utf8').split(/\r?\n/);
   const a = Math.max(1, from || 1);

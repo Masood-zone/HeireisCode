@@ -495,3 +495,69 @@ test('project-architecture skill is bundled and loads with its references', asyn
   assert.match(text, /restructure-playbook\.md/);
   assert.match(text, /references\/express-api\.md/);
 });
+
+test('fileSuggestions lists folders first, narrows by name, and stays inside the project', async () => {
+  const { fileSuggestions } = await import('../src/suggest.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-fs-'));
+  fs.mkdirSync(path.join(dir, 'src'));
+  fs.mkdirSync(path.join(dir, '.git'));
+  fs.writeFileSync(path.join(dir, 'a.md'), '');
+  fs.writeFileSync(path.join(dir, 'src', 'api.js'), '');
+  fs.writeFileSync(path.join(dir, 'src', 'zap.js'), '');
+  assert.deepEqual(fileSuggestions(dir, '').map((x) => x.name), ['src/', 'a.md']);
+  assert.deepEqual(fileSuggestions(dir, 'src/').map((x) => x.name), ['src/api.js', 'src/zap.js']);
+  assert.deepEqual(fileSuggestions(dir, 'src/ap').map((x) => x.name), ['src/api.js', 'src/zap.js']); // starts-with first, then contains
+  assert.deepEqual(fileSuggestions(dir, 'src/z').map((x) => x.name), ['src/zap.js']);
+  assert.deepEqual(fileSuggestions(dir, '../'), []);
+  assert.deepEqual(fileSuggestions(dir, 'nope/'), []);
+});
+
+test('an @folder/ mention attaches what is inside the folder', async () => {
+  const { prepareInput } = await import('../src/session.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-fm-'));
+  fs.mkdirSync(path.join(dir, 'src', 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'src', 'api.js'), '');
+  const r = prepareInput({ cwd: dir }, 'what is in @src/ ?');
+  assert.match(r.content, /<folder path="src">\nlib\/\napi\.js\n<\/folder>/);
+  assert.deepEqual(r.notes, ['Attached src/ (folder, 2 entries)']);
+});
+
+test('/btw asks with a copy of the history, closing tool calls that are still running', async () => {
+  const { asideMessages, BTW_INSTRUCTION, IN_PROGRESS } = await import('../src/btw.js');
+  const history = [
+    { role: 'system', content: 'sys' },
+    { role: 'user', content: 'build it' },
+    { role: 'assistant', content: '', tool_calls: [{ id: 't1', type: 'function', function: { name: 'run_command', arguments: '{}' } }, { id: 't2', type: 'function', function: { name: 'read_file', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 't1', content: 'done' },
+  ];
+  const m = asideMessages(history, 'what port?');
+  assert.equal(history.length, 4); // the real history is untouched
+  assert.deepEqual(m.slice(4, 5), [{ role: 'tool', tool_call_id: 't2', content: 'Still running (the main task is in progress).' }]);
+  assert.deepEqual(m.slice(-2), [{ role: 'assistant', content: IN_PROGRESS }, { role: 'user', content: `<btw>what port?</btw>\n${BTW_INSTRUCTION}` }]);
+  // Before the reply starts, the waiting request also gets the stand-in, so only the side question is answered.
+  const early = asideMessages(history.slice(0, 2), 'q');
+  assert.deepEqual(early.map((x) => x.role), ['system', 'user', 'assistant', 'user']);
+  // After a finished reply, nothing is added in between.
+  const after = asideMessages([...history.slice(0, 2), { role: 'assistant', content: 'done' }], 'q');
+  assert.deepEqual(after.map((x) => x.role), ['system', 'user', 'assistant', 'user']);
+  assert.equal(after[2].content, 'done');
+});
+
+test('isNewlineKey: Shift+Enter encodings, Alt+Enter and Ctrl+J; not plain Enter', async () => {
+  const { isNewlineKey } = await import('../src/suggest.js');
+  assert.equal(isNewlineKey('\x1b[13;2u', { sequence: '\x1b[13;2u' }), true);
+  assert.equal(isNewlineKey('\x1b[27;2;13~', { sequence: '\x1b[27;2;13~' }), true);
+  assert.equal(isNewlineKey('\r', { name: 'return', meta: true, sequence: '\x1b\r' }), true);
+  assert.equal(isNewlineKey('\n', { name: 'enter', sequence: '\n' }), true);
+  assert.equal(isNewlineKey('\r', { name: 'return', sequence: '\r' }), false);
+});
+
+test('models saved in settings.models join their provider\'s list', async () => {
+  const { getProviders, resolveModel } = await import('../src/providers.js');
+  const ps = getProviders({ models: ['nvidia:meta/llama-4-maverick', 'groq:llama-3.3-70b-versatile', 'nope:x'] });
+  assert.deepEqual(ps.nvidia.models.slice(-1), ['meta/llama-4-maverick']);
+  assert.ok(ps.nvidia.models.includes('moonshotai/kimi-k3.1-pro')); // the pinned ones stay
+  assert.deepEqual(ps.groq.models, ['llama-3.3-70b-versatile']);
+  assert.equal(resolveModel('meta/llama-4-maverick', ps).provider.id, 'nvidia');
+  assert.equal(getProviders({}).nvidia.models.includes('meta/llama-4-maverick'), false); // nothing leaks between calls
+});

@@ -81,12 +81,15 @@ h-chat
 | `/clear` | Start a new conversation (the old one stays saved) |
 | `/compact [focus]` | Summarize the conversation to free up context; optional text says what the summary should focus on |
 | `/think` | Show or hide the model's reasoning |
-| `/model <name>` | Switch model for this session |
+| `/model <name>` | Switch model (saved as your default). A model that is not in your list yet is added to it, so it shows in `/model` and `h-chat models` from then on |
 | `/plan [task]` | Turn on plan mode (and start planning a task); `/plan` again shows the plan, `/plan off` leaves |
 | `/status` | Model, context used, requests used this minute |
 | `/id` | Show this conversation's ID |
 | `Esc` or `Ctrl+C` | Interrupt the current answer; `Ctrl+C` twice at the prompt to quit |
-| `\` at end of line | Continue typing on a new line |
+| `/btw <question>` | A quick side question, answered without tools and kept out of the conversation. Works while a reply is running: the answer shows under the output |
+| `Shift+Enter` | New line in your message. `Ctrl+J` and `\` at the end of a line do the same in any terminal; run `/terminal-setup` if Shift+Enter sends instead |
+| `@` | List the files and folders here: ↑ ↓ to choose, Tab or Enter to insert (a folder opens it) |
+| Typing while a reply runs | What you type shows under the output. **Enter** queues it: queued messages are sent together when the reply finishes. **Backspace** on an empty line takes the last queued message back to edit; **Esc** still interrupts (queued messages then run next) |
 | `Shift+Tab` | Cycle modes: Auto → Manual → Plan; the line under the input shows the current one |
 
 Menus (permission prompts, plan approval, `/mode`, `/model`, `/theme`, `/resume`) work with the arrow keys: **↑ ↓** to move, **Enter** to pick, a number to pick at once, **Esc** to cancel.

@@ -63,8 +63,65 @@ export const stripAnsi = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
 /** Visible width (ANSI codes removed). */
 export const width = (s) => [...stripAnsi(String(s))].length;
 export const cols = () => Math.max(40, Math.min(process.stdout.columns || 100, 120));
-export const out = (s = '') => process.stdout.write(s);
-export const line = (s = '') => process.stdout.write(s + '\n');
+
+// ── Live area ───────────────────────────────────────────────────────────────
+// A few rows kept under the output while a reply streams (what you type meanwhile, queued
+// messages, a /btw answer). Every write goes through out(): it lifts the rows off first when
+// the text could reach them (a newline, or a line long enough to wrap), then draws them again
+// under wherever the output ended. A write that stays on the current line (the spinner) leaves them.
+const live = { rows: [], shown: 0, col: 0, timer: null };
+const rawWrite = (s) => process.stdout.write(s);
+// Control sequences, for measuring how far a write moves the cursor.
+const CONTROL = /\x1b\[[0-9;?>]*[A-Za-z]|\x1b[78DEM]|\x1b\][^\x07]*\x07/g;
+export const termCols = () => process.stdout.columns || 80;
+
+const eraseLive = () => {
+  if (!live.shown) return;
+  rawWrite('\x1b7\x1b[1E\x1b[J\x1b8'); // save cursor, next line, clear to the end of the screen, restore
+  live.shown = 0;
+};
+
+const drawLive = () => {
+  live.timer = null;
+  eraseLive();
+  const rows = live.rows;
+  if (!rows.length || !process.stdout.isTTY) return;
+  const n = rows.length;
+  // ESC D moves down one row (scrolling at the bottom) and keeps the column; then come back up.
+  // That leaves n free rows under the cursor without moving the output's own position.
+  rawWrite('\x1bD'.repeat(n) + `\x1b[${n}A` + '\x1b7\x1b[1E\x1b[J' + rows.join('\r\n') + '\x1b8');
+  live.shown = n;
+};
+
+/** Show these rows under the output (each must already fit on one screen row); [] removes them. */
+export function setLive(rows) {
+  live.rows = rows;
+  if (live.timer) { clearTimeout(live.timer); live.timer = null; }
+  if (live.rows.length) drawLive(); else eraseLive();
+}
+
+/** Track the cursor's column after writing s (good enough to know when a write could wrap). */
+function advance(s) {
+  const plain = String(s).replace(CONTROL, '');
+  const cut = Math.max(plain.lastIndexOf('\n'), plain.lastIndexOf('\r'));
+  live.col = cut >= 0 ? [...plain.slice(cut + 1)].length : live.col + [...plain].length;
+}
+
+export const out = (s = '') => {
+  s = String(s);
+  if (!live.shown && !live.rows.length) { advance(s); return rawWrite(s); }
+  const plain = s.replace(CONTROL, '');
+  const fromCol = /[\r]/.test(plain) ? 0 : live.col;
+  const tail = plain.slice(Math.max(plain.lastIndexOf('\r'), -1) + 1);
+  const staysOnLine = !plain.includes('\n') && fromCol + [...tail].length < termCols();
+  if (!staysOnLine) eraseLive();
+  advance(s);
+  const r = rawWrite(s);
+  // Redraw a moment later, so a burst of streamed text redraws once.
+  if (!staysOnLine && live.rows.length && !live.timer) live.timer = setTimeout(drawLive, 30);
+  return r;
+};
+export const line = (s = '') => out(s + '\n');
 
 export function truncate(s, n) {
   s = String(s);
