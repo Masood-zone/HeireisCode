@@ -3,24 +3,20 @@
 An AI coding agent for your terminal. Ask it something in plain language and it reads your project, edits and creates files, and runs commands, asking you before it changes anything. It uses NVIDIA NIM models by default (`qwen/qwen4-35b-a3b`; also `moonshotai/kimi-k3.1-pro` with a 400K-token context, `nvidia/nemotron-3.5-super-vl-120b-a12b` and `z-ai/glm-5.3-flash`) and works with other providers too.
 
 ```
-  ▄▄ ▄█▄ ▄▄
- ▀▄▄  ▀  ▄▄▀    HeireisChat CLI v2.2.1
-  ▄▄▄   ▄▄▄     qwen/qwen4-35b-a3b · NVIDIA NIM
-  ███▄▄▄███     C:\Users\you\my-project
-  ███   ███
+                                                                           HeireisTechCompany
+ ██    ██ ████████ ██████ ██████   ████████ ██████   ██████   ██████ ██    ██   ████   ██████
+ ██    ██│██───────  ██┌──██────██ ██───────  ██┌──██ ──────██ ──────██    ██│██ ───██   ██┌──
+ ████████│██████     ██│  ██████ ──██████     ██│    ████   ██│      ████████│████████│  ██│
+ ██┌───██│██─────    ██│  ██┌─██   ██─────    ██│     ───██ ██│      ██┌───██│██┌───██│  ██│
+ ██│   ██│████████ ██████ ██│   ██ ████████ ██████ ██████ ──  ██████ ██│   ██│██│   ██│  ██│
+  ─┘    ─┘ ──────── ────── ─┘    ── ──────── ────── ──────     ────── ─┘    ─┘ ─┘    ─┘   ─┘
 
-│ /help for commands · @file to attach · shift+tab to cycle modes · esc to interrupt
-
-❯ add a dark-mode toggle to index.html
-
-⏺ Read(index.html)
-  ⎿  Read 240 lines
-⏺ Update(index.html)
-  ⎿  Updated index.html: +18 -2 lines
-────────────────────────────────────────────────────────────
-❯
-────────────────────────────────────────────────────────────
-  ⏵⏵ auto mode on (shift+tab to cycle)        4k/400k context (1%)
+ ┃
+ ┃   add a dark-mode toggle to index.html
+ ┃
+ ┃   Auto · qwen/qwen4-35b-a3b NVIDIA NIM
+ ┃
+  shift+tab switch mode   /model model               @ attach file   alt+v image   / commands
 ```
 
 ## Install
@@ -88,6 +84,7 @@ h-chat
 | `/help` | All commands and shortcuts |
 | `/resume [id]` | Switch to an earlier conversation |
 | `/clear` | Start a new conversation (the old one stays saved) |
+| `/home` | Back to the home screen; your next message carries on the same conversation |
 | `/compact [focus]` | Summarize the conversation to free up context; optional text says what the summary should focus on |
 | `/think` | Show or hide the model's reasoning. `/think auto` turns automatic skipping on or off (see below) |
 | `/undo` | Put back every file the last reply changed (files it created are removed) |
@@ -111,6 +108,8 @@ h-chat
 | `Alt+V` (or `Ctrl+V` where the terminal passes it on) | Attach the image (or the files) on the clipboard, e.g. a screenshot |
 | Typing while a reply runs | **Enter** queues your message; queued messages are sent together when the reply finishes. **Backspace** on an empty line takes the last one back to edit; **Esc** still interrupts |
 | `Shift+Tab` | Cycle modes: Auto → Manual → Plan |
+
+**Full screen.** `h-chat` opens full screen: a home screen with the input in the middle, then, once you send a message, the conversation with the input pinned to the bottom and a sidebar on the right (title, context used, mode and model, changed files, todos). **Ctrl+B** shows or hides the sidebar (it hides itself in windows under about 110 columns); the **mouse wheel** or **PgUp/PgDn** scrolls back. Because the mouse is used for scrolling, hold **Shift** while dragging to select text. `h-chat --inline` (or `"tui": false` in settings) keeps the classic scrollback mode, where `/btw` and taking back a queued message with Backspace also work.
 
 Menus (permission prompts, plan approval, `/mode`, `/model`, `/theme`, `/resume`) work with the arrow keys: **↑ ↓** to move, **Enter** to pick, a number to pick at once, **Esc** to cancel.
 
@@ -207,6 +206,7 @@ Any OpenAI-compatible provider works. Log in with `h-chat login <provider>`, the
 | Thinking shown | `/think`, `--thinking` / `--no-thinking` | on |
 | Skip thinking on quick edits | `/think auto`, `"autoThinking": false` | on |
 | Models that read images | `"vision": false` in a model's `modelOptions` turns images off for it | all models |
+| Full screen | `"tui": false`, `--inline` or `HEIREIS_INLINE=1` for the classic scrollback mode | on |
 | Data folder | `HEIREIS_CONFIG_DIR` | `~/.heireischat` |
 
 Settings files: `~/.heireischat/settings.json` (yours), `.heireischat/settings.json` (per project, commit it) and `.heireischat/settings.local.json` (per project, personal). Later files win; `/config` shows what is in effect.
@@ -227,7 +227,7 @@ In print mode nobody can answer permission prompts, so whatever the mode would a
 
 | Feature | How |
 |---|---|
-| Themes | `/theme` (dark, light, ocean, forest, purple, high-contrast, mono), or `--theme` |
+| Themes | `/theme` (dark, light, halo, halo-light, ocean, forest, purple, high-contrast, mono), or `--theme` |
 | Project memory | `/init` writes `HEIREIS.md`; `/memory add <note>`. Also reads `~/.heireischat/HEIREIS.md` and `HEIREIS.local.md`, and falls back to `AGENTS.md` / `CLAUDE.md` |
 | Custom commands | Markdown files in `.heireischat/commands/` or `~/.heireischat/commands/`; `/name args`, with `$ARGUMENTS` and `$1…$9` in the file |
 | Skills | Folders with a `SKILL.md` (see below); `/skills`, `/skills new <name>`, `/skills add <list>`, `/<skill> <task>` |

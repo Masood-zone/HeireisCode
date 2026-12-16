@@ -7,7 +7,7 @@
 //   Ctrl+U           clear the draft          Ctrl+C   clear the draft, or interrupt if it's empty
 //   "/"              lists commands (at the start) or skills (later in the draft); ↑ ↓ select, Tab inserts
 // Esc is left to the global handler in cli.js, which interrupts the reply.
-import { c, setLive, termCols } from './ui.js';
+import { c, setLive, termCols, pickRow } from './ui.js';
 import { isNewlineKey, rankSuggestions, slashAt } from './suggest.js';
 
 const DRAFT_ROWS = 4;
@@ -67,7 +67,7 @@ export function createTypeahead({ capture, onInterrupt, onBtw, getItems = () => 
       const lines = st.draft.split('\n');
       const start = Math.max(0, lines.length - DRAFT_ROWS);
       lines.slice(start).forEach((l, i) => {
-        const head = start + i === 0 ? c.accent('❯ ') : c.grey('… ');
+        const head = c.accent('┃ ');
         const last = start + i === lines.length - 1;
         out.push(head + c.light(fit(l, w - 3)) + (last ? c.accent('▌') : ''));
       });
@@ -78,7 +78,7 @@ export function createTypeahead({ capture, onInterrupt, onBtw, getItems = () => 
         sug.items.slice(start, start + SUGGEST_ROWS).forEach((it, i) => {
           const on = start + i === sel;
           const name = fit('/' + it.name, 28).padEnd(30);
-          out.push((on ? c.accent('  ❯ ' + name) : c.light('    ' + name)) + c.grey(fit(it.desc || '', Math.max(10, w - 36))));
+          out.push('  ' + pickRow(c.light(name) + c.grey(fit(it.desc || '', Math.max(10, w - 36))), on, w - 2));
         });
         out.push(c.grey(fit('  ↑↓ select · tab insert', w)));
         return out;

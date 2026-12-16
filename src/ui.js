@@ -8,19 +8,39 @@ const rgb = (hex, layer = 38) => {
 };
 
 // ── Themes ──────────────────────────────────────────────────────────────────
-// Each theme sets seven colours: five for text, `plan` for plan mode and `bar`, the background
-// of your echoed messages. `mono` (null) turns colour off but keeps bold/italic.
+// Roles: accent (primary), light (text), grey (muted), green (success / diff added),
+// red (error), plan (plan mode and headings), bar (panel background behind your messages).
+// Optional roles fall back when a theme leaves them out (see ROLE_FALLBACK): secondary,
+// indigo (structure: headings), warn (bold text, warnings), panel, element, border,
+// addBg/delBg (diff line backgrounds; none when a theme leaves them out), onAccent (text on a
+// primary-coloured row: the highlighted item of a list).
+// `mono` (null) turns colour off but keeps bold/italic.
 export const THEMES = {
-  // dark/light use the HeireisChat brand colours: halo gold, ivory and deep navy.
-  dark: { accent: '#E8C468', light: '#F5F1E6', grey: '#8A93A8', green: '#7FB069', red: '#D16969', plan: '#5FB3B3', bar: '#2A2F3A' },
-  light: { accent: '#8A6C22', light: '#14213D', grey: '#5B6478', green: '#3E7A2A', red: '#B03030', plan: '#1F6F6F', bar: '#E4E0D4' },
+  // dark/light follow MiMoCode's default theme: neutral greys, orange primary, indigo structure.
+  dark: {
+    accent: '#FF6A00', light: '#EEEEEE', grey: '#808080', green: '#4FD6BE', red: '#FB7185', plan: '#818CF8', bar: '#1E1E1E',
+    secondary: '#FF8A3C', indigo: '#818CF8', warn: '#FBBF24', panel: '#141414', element: '#1E1E1E', border: '#484848',
+    addBg: '#20303B', delBg: '#37222C', onAccent: '#0A0A0A',
+  },
+  light: {
+    accent: '#C45200', light: '#1A1A1A', grey: '#8A8A8A', green: '#1E725C', red: '#E11D48', plan: '#4338CA', bar: '#F0F0F0',
+    secondary: '#C45200', indigo: '#4338CA', warn: '#B45309', panel: '#F5F5F5', element: '#EBEBEB', border: '#B8B8B8',
+    addBg: '#D5E5D5', delBg: '#F7D8DB', onAccent: '#FFFFFF',
+  },
+  // The earlier HeireisChat brand palettes: halo gold, ivory and deep navy.
+  halo: { accent: '#E8C468', light: '#F5F1E6', grey: '#8A93A8', green: '#7FB069', red: '#D16969', plan: '#5FB3B3', bar: '#2A2F3A' },
+  'halo-light': { accent: '#8A6C22', light: '#14213D', grey: '#5B6478', green: '#3E7A2A', red: '#B03030', plan: '#1F6F6F', bar: '#E4E0D4' },
   ocean: { accent: '#4FA3D9', light: '#8CC8EE', grey: '#7D8A96', green: '#5FBF9F', red: '#E06C75', plan: '#56C2C2', bar: '#1E2A36' },
   forest: { accent: '#6FAF5B', light: '#A8D69A', grey: '#87907F', green: '#4FC08D', red: '#D16969', plan: '#5FB3B3', bar: '#232B22' },
   purple: { accent: '#BD93F9', light: '#FF79C6', grey: '#7A80A8', green: '#50FA7B', red: '#FF5555', plan: '#8BE9FD', bar: '#2B2640' },
   'high-contrast': { accent: '#FFB000', light: '#FFFFFF', grey: '#C8C8C8', green: '#00FF66', red: '#FF4040', plan: '#00E5FF', bar: '#303030' },
   mono: null,
 };
-let palette = THEMES.dark;
+// Optional roles a theme may leave out, and the role each one borrows instead.
+const ROLE_FALLBACK = { secondary: 'accent', indigo: 'plan', warn: 'accent', panel: 'bar', element: 'bar', border: 'grey', onAccent: 'bar' };
+const resolve = (t) => (t ? { ...Object.fromEntries(Object.entries(ROLE_FALLBACK).map(([k, from]) => [k, t[from]])), ...t } : null);
+
+let palette = resolve(THEMES.dark);
 let themeName = 'dark';
 export const currentTheme = () => themeName;
 
@@ -34,9 +54,18 @@ export const c = {
   green: paint('green'),
   red: paint('red'),
   plan: paint('plan'),
+  secondary: paint('secondary'),
+  indigo: paint('indigo'),
+  warn: paint('warn'),
+  border: paint('border'),
   bold: style('\x1b[1m', '\x1b[22m'),
   italic: style('\x1b[3m', '\x1b[23m'),
 };
+
+// Raw open codes: a role as foreground or background ('' without colour or when the theme lacks it).
+export const fg = (k) => (ttyColor && palette?.[k] ? rgb(palette[k]) : '');
+export const bg = (k) => (ttyColor && palette?.[k] ? rgb(palette[k], 48) : '');
+export const RESET = ttyColor ? '\x1b[0m' : '';
 
 // Raw open codes for the streaming renderer (it switches styles mid-stream).
 const ON = {};
@@ -44,7 +73,10 @@ function refreshOn() {
   const col = (k) => (ttyColor && palette ? rgb(palette[k]) : '');
   const st = (s) => (ttyColor ? s : '');
   Object.assign(ON, {
-    bold: st('\x1b[1m'), code: col('light'), fence: col('light'), head: st('\x1b[1m') + col('accent'),
+    // MiMoCode's markdown roles: bold in warning orange, inline code in primary, headings in indigo.
+    bold: st('\x1b[1m') + col('warn'), code: col('accent'), head: st('\x1b[1m') + col('indigo'),
+    // Code blocks sit on the panel background; `bar` is the thin rule beside thinking.
+    fence: col('light') + bg('panel'), fenceLabel: col('grey') + bg('panel'), bullet: col('accent'), bar: col('border'),
     grey: col('grey') + st('\x1b[3m'), reset: st('\x1b[0m'),
   });
 }
@@ -53,7 +85,7 @@ refreshOn();
 /** Switch theme. Returns false for an unknown name. */
 export function setTheme(name) {
   if (!name || !(name in THEMES)) return false;
-  palette = THEMES[name];
+  palette = resolve(THEMES[name]);
   themeName = name;
   refreshOn();
   return true;
@@ -62,7 +94,12 @@ export function setTheme(name) {
 export const stripAnsi = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
 /** Visible width (ANSI codes removed). */
 export const width = (s) => [...stripAnsi(String(s))].length;
-export const cols = () => Math.max(40, Math.min(process.stdout.columns || 100, 120));
+// Full-screen mode sends output to its transcript and has its own width (see setSink).
+let sink = null;
+let widthOverride = null;
+/** Send everything out() writes to fn instead of the terminal, with cols() = colsFn(); setSink(null) undoes it. */
+export function setSink(fn, colsFn = null) { sink = fn; widthOverride = fn ? colsFn : null; }
+export const cols = () => (widthOverride ? widthOverride() : Math.max(40, Math.min(process.stdout.columns || 100, 120)));
 
 // ── Live area ───────────────────────────────────────────────────────────────
 // A few rows kept under the output while a reply streams (what you type meanwhile, queued
@@ -73,7 +110,7 @@ const live = { rows: [], shown: 0, col: 0, timer: null };
 const rawWrite = (s) => process.stdout.write(s);
 // Control sequences, for measuring how far a write moves the cursor.
 const CONTROL = /\x1b\[[0-9;?>]*[A-Za-z]|\x1b[78DEM]|\x1b\][^\x07]*\x07/g;
-export const termCols = () => process.stdout.columns || 80;
+export const termCols = () => (widthOverride ? widthOverride() : process.stdout.columns || 80);
 
 const eraseLive = () => {
   if (!live.shown) return;
@@ -109,6 +146,7 @@ function advance(s) {
 
 export const out = (s = '') => {
   s = String(s);
+  if (sink) { sink(s); return true; }
   if (!live.shown && !live.rows.length) { advance(s); return rawWrite(s); }
   const plain = s.replace(CONTROL, '');
   const fromCol = /[\r]/.test(plain) ? 0 : live.col;
@@ -128,16 +166,33 @@ export function truncate(s, n) {
   return s.length > n ? s.slice(0, Math.max(0, n - 1)) + '…' : s;
 }
 
-/** Draw a rounded box. `rows` may contain ANSI codes; they must already fit the width. */
+/**
+ * A panel, MiMoCode style (it replaced the rounded box): rows on the panel background with a
+ * thick bar in `color` down the left and a padding row above and below. `rows` may contain ANSI
+ * codes; they must already fit. Returns the inner width.
+ */
 export function box(rows, color = c.accent, width = Math.min(cols() - 2, 76)) {
   const inner = width - 4;
-  line(color('╭' + '─'.repeat(width - 2) + '╮'));
-  for (const r of rows) {
-    const pad = Math.max(0, inner - stripAnsi(r).length);
-    line(color('│') + ' ' + r + ' '.repeat(pad) + ' ' + color('│'));
-  }
-  line(color('╰' + '─'.repeat(width - 2) + '╯'));
+  const back = bg('panel');
+  // Styled text resets the background at its end: put the panel colour back after every reset.
+  const keep = (r) => (back ? String(r).split(RESET).join(RESET + back) : String(r));
+  const row = (r = '') => line(back + color('┃') + back + ' ' + keep(r) + back + ' '.repeat(Math.max(0, inner - width_(r))) + '  ' + RESET);
+  row();
+  rows.forEach((r) => row(r));
+  row();
   return inner;
+}
+const width_ = (s) => [...stripAnsi(String(s))].length;
+
+/**
+ * One row of a pick list. The selected row is a bar of the primary colour across the list, as in
+ * MiMoCode's dialogs; without colour it is marked "❯ " instead.
+ */
+export function pickRow(text, selected, w = cols() - 2) {
+  if (!selected) return '  ' + text;
+  if (!(ttyColor && palette)) return '❯ ' + text;
+  const plain = truncate(stripAnsi(String(text)), w - 2);
+  return bg('accent') + fg('onAccent') + '\x1b[1m' + '❯ ' + plain + ' '.repeat(Math.max(0, w - 2 - [...plain].length)) + RESET;
 }
 
 /** The brand glyph used inline (welcome, goodbye, thinking). */
@@ -186,60 +241,69 @@ export function logoLines() {
 
 /** "Auto" / "Manual" / "Plan" / "UltraCode", coloured. */
 export function modeBadge(mode) {
-  return mode === 'ultracode' ? c.red(c.bold('UltraCode')) : mode === 'manual' ? c.accent('Manual') : mode === 'plan' ? c.plan('Plan') : c.green('Auto');
+  return mode === 'ultracode' ? c.red(c.bold('UltraCode')) : modeColor(mode)(modeName(mode));
 }
 
+/** The painter for a permission mode's colour. */
+// Like MiMoCode's agents: the everyday mode (Auto, its "Build") in the primary orange, Plan in indigo.
+export const modeColor = (mode) => (mode === 'ultracode' ? c.red : mode === 'manual' ? c.warn : mode === 'plan' ? c.plan : c.accent);
+/** "Auto" / "Manual" / "Plan" / "UltraCode". */
+export const modeName = (mode) => ({ ultracode: 'UltraCode', manual: 'Manual', plan: 'Plan' })[mode] ?? 'Auto';
+
 /**
- * The header: the mascot on the left, name and version, model and folder on the right.
- * info: { version, model, provider, cwd, contextWindow, thinking }
+ * The header: the logo on the left; name and version, model and folder beside it, in MiMoCode's
+ * quiet style (text for what matters, muted for the rest).
+ * info: { version, model, modelSpec, provider, cwd, contextWindow, thinking }
  */
 export function welcome({ version, modelSpec, model, provider, cwd, contextWindow, thinking }) {
   const k = (n) => (n >= 1_000_000 ? `${+(n / 1_048_576).toFixed(2)}M` : `${Math.round(n / 1000)}k`);
   const logo = logoLines();
   const room = cols() - width(logo[0]) - 6;
+  const home = process.env.USERPROFILE || process.env.HOME;
+  const where = home && String(cwd).toLowerCase().startsWith(home.toLowerCase()) ? '~' + String(cwd).slice(home.length) : String(cwd);
+  const rest = [provider?.name ?? provider?.id, contextWindow && `${k(contextWindow)} context`, !thinking && 'thinking off'].filter(Boolean);
+  const name = model || modelSpec || '?';
   // The three text lines sit beside the middle of the logo.
   const right = [
     '',
-    c.bold('HeireisChat CLI') + (version ? c.grey(` v${version}`) : ''),
-    c.grey(truncate(`${modelSpec || model} · ${provider?.name ?? provider?.id ?? '?'}${contextWindow ? ` · ${k(contextWindow)} context` : ''}${thinking ? '' : ' · thinking off'}`, room)),
-    c.grey(truncate(cwd, room)),
+    c.bold(c.light('HeireisChat')) + (version ? c.grey(` v${version}`) : ''),
+    c.light(truncate(name, room)) + c.grey(truncate(rest.length ? ' · ' + rest.join(' · ') : '', Math.max(0, room - name.length))),
+    c.grey(truncate(where, room)),
   ];
   line();
   logo.forEach((row, i) => line(' ' + row + '    ' + (right[i] ?? '')));
   line();
 }
 
-/** A grey side-bar note under the header, e.g. "│ /help for commands · …". */
-export function headerNote(text) {
-  line(c.grey('│ ') + c.grey(text));
+/** One tip under the header, MiMoCode style: "● Tip  Esc twice on an empty prompt undoes file changes". */
+export function tipLine(text) {
+  line('  ' + c.accent('●') + ' ' + c.light('Tip') + '  ' + c.grey(text));
 }
 
 export function rule() {
   line(c.grey('─'.repeat(cols())));
 }
 
-/** Your message as it appears in the transcript: on a shaded bar across the screen. */
-export function userEcho(text) {
+/**
+ * Your message as it appears in the transcript, MiMoCode style: a panel with a thick bar in the
+ * mode's colour down its left edge and a padding row above and below the text.
+ */
+export function userEcho(text, mode = 'auto') {
   const w = cols();
-  // Long lines wrap onto more rows of the bar, so the whole message stays visible.
+  const barFg = fg({ ultracode: 'red', manual: 'warn', plan: 'plan' }[mode] ?? 'accent');
+  const n = Math.max(1, w - 4); // "┃ " + text + one space of right padding
+  // Long lines wrap onto more rows of the panel, so the whole message stays visible.
   const rows = String(text).split('\n').flatMap((r) => {
     const a = [...r];
-    const n = Math.max(1, w - 3);
     if (a.length <= n) return [r];
     const out = [];
     for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n).join(''));
     return out;
   });
-  const bar = ttyColor && palette ? rgb(palette.bar, 48) : '';
-  const fg = ttyColor && palette ? rgb(palette.light) : '';
-  const dim = ttyColor && palette ? rgb(palette.grey) : '';
-  const reset = ttyColor ? '\x1b[0m' : '';
-  rows.forEach((r, i) => {
-    const head = i === 0 ? '❯ ' : '  ';
-    const body = truncate(r, w - 3);
-    const pad = ' '.repeat(Math.max(0, w - 2 - [...body].length));
-    line(bar + dim + head + fg + body + pad + reset);
-  });
+  const row = (body = '') => line(bg('bar') + barFg + '┃ ' + fg('light') + body + ' '.repeat(Math.max(0, w - 2 - [...body].length)) + RESET);
+  row();
+  rows.forEach((r) => row(truncate(r, n)));
+  row();
 }
 
 /** A line pushed to the right edge, for notices above the input ("✔ Update installed · Restart to update"). */
@@ -247,15 +311,24 @@ export function rightAligned(text) {
   return ' '.repeat(Math.max(0, cols() - 2 - width(text))) + text;
 }
 
-/** The status line under the input: mode on the left, extra info (context) on the right. */
-export function statusLine(mode, rightText = '') {
-  const cyc = c.grey(' (shift+tab to cycle)');
-  const left = mode === 'plan' ? c.plan('⏸ plan mode on') + cyc
-    : mode === 'manual' ? c.accent('◉ manual approval on') + cyc
-    : mode === 'ultracode' ? c.red(c.bold('⏵⏵⏵ UltraCode on')) + c.grey(' · nothing asks · /mode to change')
-    : c.green('⏵⏵ auto mode on') + cyc;
-  const gap = cols() - 2 - width(left) - width(rightText);
-  return '  ' + left + (rightText && gap > 1 ? ' '.repeat(gap) + c.grey(rightText) : '');
+/** The bar down the left of the input, in the mode's colour: "┃ " (or "┃" alone for a padding row). */
+export const promptBar = (mode, padding = false) => modeColor(mode)(padding ? '┃' : '┃ ');
+
+/**
+ * The rows under the input, MiMoCode style: the bar continues to a meta row (mode · model ·
+ * provider, with context use on the right), then a muted row of key hints.
+ * note: a one-off message shown instead of the hints (why a paste wasn't attached, …).
+ */
+export function promptFooter({ mode, model, provider, context = '', note = '' }) {
+  const w = cols() - 2;
+  const left = promptBar(mode) + modeColor(mode)(modeName(mode)) + '  ' + c.light(model ?? '') + (provider ? '  ' + c.grey(provider) : '');
+  const gap = w - width(left) - width(context);
+  const meta = gap > 1 ? left + ' '.repeat(gap) + c.grey(context) : truncate(stripAnsi(left), w);
+  const hints = mode === 'ultracode'
+    ? c.red('UltraCode: nothing asks') + c.grey(' · /mode to change')
+    : c.grey('shift+tab ') + c.light('mode') + c.grey('  / ') + c.light('commands') + c.grey('  @ ') + c.light('files') + c.grey('  esc ') + c.light('interrupt');
+  const last = note ? '  ' + c.grey(truncate(note, w - 2)) : ' '.repeat(Math.max(0, w - width(hints))) + hints;
+  return [meta, last];
 }
 
 // ── Plan rendering (inside the approval box) ────────────────────────────────
@@ -278,7 +351,7 @@ function wrapText(text, w) {
 /** Style one line of Markdown: headings, bullets, **bold** and `code`. */
 function styleMd(l) {
   const h = /^(#{1,6})\s+(.*)$/.exec(l);
-  if (h) return c.bold(h[1].length <= 2 ? c.accent(h[2]) : c.light(h[2]));
+  if (h) return c.bold(h[1].length <= 2 ? c.indigo(h[2]) : c.light(h[2]));
   let s = l.replace(/^(\s*)[-*]\s+/, '$1• ').replace(/^(\s*)(\d+)\.\s+/, '$1$2. ');
   let bold = false, code = false, o = '';
   for (let i = 0; i < s.length; i++) {
@@ -295,8 +368,23 @@ export function planRows(text, w) {
 }
 
 // ── Spinner ─────────────────────────────────────────────────────────────────
-const FRAMES = ['·', '∘', '○', '◌', '✦', '◌', '○', '∘']; // a halo shimmering in and out
+// MiMoCode's working indicator: a short block sliding back and forth along a track, with a fading tail.
+const TRACK = 8;
 const VERBS = ['Thinking', 'Pondering', 'Brewing', 'Cogitating', 'Musing', 'Percolating', 'Mulling', 'Noodling', 'Conjuring', 'Simmering'];
+
+/** Frame i of the sliding block: "■■■⬝⬝⬝⬝⬝" with the head in primary and the tail dimmer. */
+export function spinnerFrame(i) {
+  const span = TRACK - 1;
+  const step = i % (span * 2);
+  const head = step <= span ? step : span * 2 - step;
+  const dir = step < span ? -1 : 1; // the tail trails behind the way the block is moving
+  let s = '';
+  for (let x = 0; x < TRACK; x++) {
+    const d = (x - head) * dir;
+    s += d === 0 ? c.accent('■') : d === 1 ? c.secondary('■') : d === 2 ? c.grey('■') : c.border('⬝');
+  }
+  return s;
+}
 
 export class Spinner {
   constructor() { this.timer = null; }
@@ -311,10 +399,10 @@ export class Spinner {
     const draw = () => {
       const secs = Math.floor((Date.now() - t0) / 1000);
       const detail = this.detail ? ` · ${this.detail}` : '';
-      out('\r\x1b[2K' + c.accent(FRAMES[i++ % FRAMES.length]) + ' ' + c.light(this.verb + '…') + c.grey(` (${secs}s${detail} · esc to interrupt)`));
+      out('\r\x1b[2K  ' + spinnerFrame(i++) + '  ' + c.light(this.verb + '…') + c.grey(`  ${secs}s${detail} · esc interrupt`));
     };
     draw();
-    this.timer = setInterval(draw, 120);
+    this.timer = setInterval(draw, 80);
   }
   stop() {
     if (!this.timer) return;
@@ -327,9 +415,9 @@ export class Spinner {
 
 // ── Streaming markdown renderer ─────────────────────────────────────────────
 /**
- * Renders assistant text as it streams. Handles **bold**, `code`, # headings and
- * ``` fences. Lines after the first are indented to sit under the ⏺ marker.
- * Characters whose meaning depends on what comes next are held back until known.
+ * Renders assistant text as it streams, MiMoCode style: plain text indented two columns (no
+ * marker), **bold**, `code`, # headings, list bullets in the primary colour, and ``` fences as a
+ * panel. Characters whose meaning depends on what comes next are held back until known.
  */
 export class MarkdownStream {
   constructor() {
@@ -339,6 +427,8 @@ export class MarkdownStream {
     this.bold = false;
     this.code = false;
     this.fence = false;
+    this.panel = false; // the current screen line is a panel row (padded to the panel width at its end)
+    this.pcol = 0;      // characters written on the current panel row
   }
 
   style() {
@@ -349,6 +439,20 @@ export class MarkdownStream {
     return s;
   }
 
+  /** Start a panel row (the text indent is already written). */
+  openPanel(label = '') {
+    this.panel = true;
+    this.pcol = 1 + [...label].length;
+    return ON.reset + ON.fence + ' ' + (label ? ON.fenceLabel + label + ON.fence : '');
+  }
+
+  /** Fill the rest of a panel row with the panel colour. */
+  closePanel() {
+    if (!this.panel) return '';
+    this.panel = false;
+    return ' '.repeat(Math.max(0, cols() - 2 - this.pcol)) + ON.reset;
+  }
+
   write(text) {
     this.buf += text;
     this.flush(false);
@@ -356,7 +460,7 @@ export class MarkdownStream {
 
   end() {
     this.flush(true);
-    if (this.started) out(ON.reset + '\n');
+    if (this.started) out(this.closePanel() + ON.reset + '\n');
   }
 
   flush(final) {
@@ -367,36 +471,49 @@ export class MarkdownStream {
       if (!this.started) {
         // Skip leading blank lines before the first visible text.
         if (b[i] === '\n') { i++; continue; }
-        o += c.accent('⏺') + ' ';
+        o += '  ';
         this.started = true;
       }
 
       if (this.lineStart) {
         const nl = b.indexOf('\n', i);
         const rest = b.slice(i, nl === -1 ? undefined : nl);
-        // Whole-line constructs need the full line before we can style them.
-        if ((rest.startsWith('```') || /^#{1,6}( |$)/.test(rest) || rest === '`' || rest === '``' || /^#+$/.test(rest)) && nl === -1 && !final) break;
+        // Whole-line constructs need the full line (or at least their prefix) before we can style them.
+        const partial = rest.startsWith('```') || /^#{1,6}( |$)/.test(rest) || rest === '`' || rest === '``' || /^#+$/.test(rest)
+          || (!this.fence && /^\s*([-*]|\d+\.?)$/.test(rest));
+        if (partial && nl === -1 && !final) break;
         if (rest.trimStart().startsWith('```')) {
-          this.fence = !this.fence;
-          o += ON.reset + ON.grey + (this.fence ? '┌ ' + rest.trim().slice(3) : '└') + ON.reset + this.style();
+          // Opening fence: a panel row with the language; closing fence: an empty panel row.
+          const opening = !this.fence;
+          this.fence = opening;
+          o += this.openPanel(opening ? rest.trim().slice(3).trim() : '');
+          if (!opening) o += this.closePanel() + this.style();
           i = nl === -1 ? b.length : nl;
           this.lineStart = false;
           continue;
         }
-        if (!this.fence && /^#{1,6} /.test(rest)) {
-          o += ON.reset + ON.head + rest.replace(/^#+ /, '') + ON.reset + this.style();
-          i = nl === -1 ? b.length : nl;
-          this.lineStart = false;
-          continue;
+        if (this.fence) {
+          o += this.openPanel();
+        } else {
+          if (/^#{1,6} /.test(rest)) {
+            o += ON.reset + ON.head + rest.replace(/^#+ /, '') + ON.reset + this.style();
+            i = nl === -1 ? b.length : nl;
+            this.lineStart = false;
+            continue;
+          }
+          const li = /^(\s*)([-*]|\d+\.) /.exec(rest);
+          if (li) {
+            o += li[1] + ON.reset + ON.bullet + (/\d/.test(li[2]) ? li[2] : '•') + ' ' + this.style();
+            i += li[0].length;
+          }
         }
-        if (this.fence) o += ON.grey + '│ ' + ON.reset + this.style();
         this.lineStart = false;
       }
 
       const ch = b[i];
       if (ch === '\n') {
         this.code = false;
-        o += ON.reset + '\n  ' + this.style();
+        o += this.closePanel() + ON.reset + '\n  ' + this.style();
         this.lineStart = true;
         i++;
         continue;
@@ -407,6 +524,7 @@ export class MarkdownStream {
       }
       if (!this.fence && ch === '`') { this.code = !this.code; o += this.style(); i++; continue; }
       o += ch;
+      if (this.panel) this.pcol++;
       i++;
     }
     this.buf = b.slice(i);
@@ -414,18 +532,18 @@ export class MarkdownStream {
   }
 }
 
-/** Grey italic stream for the model's reasoning. */
+/** The model's reasoning: muted italic text beside a thin rule, headed "Thinking:". */
 export class ThinkingStream {
   constructor() { this.started = false; this.lastNl = true; }
   write(text) {
+    const lead = ON.reset + '  ' + ON.bar + '│ ' + ON.grey;
     if (!this.started) {
       text = text.replace(/^\s+/, '');
       if (!text) return;
-      line(c.accent(MARK) + ' ' + c.grey(c.italic('Thinking…')));
-      out('  ');
+      out(lead + 'Thinking: ');
       this.started = true;
     }
-    out(ON.grey + text.replace(/\n/g, '\n  ') + ON.reset);
+    out(ON.grey + text.replace(/\n/g, '\n' + lead) + ON.reset);
     this.lastNl = text.endsWith('\n');
   }
   end() {
@@ -433,24 +551,34 @@ export class ThinkingStream {
   }
 }
 
+// One glyph per kind of tool, as MiMoCode draws them: reads point in, writes point out.
+const TOOL_GLYPH = {
+  Read: '→', List: '→', Search: '✱', Write: '←', Append: '←', Update: '←', Move: '←',
+  Bash: '$', Fetch: '%', WebSearch: '%', Todos: '☰', Skill: '✧', Plan: '◆', Task: '◉',
+};
+
+/** A tool call as one line: "→ Read src/app.js", "$ npm test". */
 export function toolHeader(name, arg) {
-  line(c.green('⏺') + ' ' + c.bold(name) + (arg ? c.grey('(') + arg + c.grey(')') : ''));
+  const glyph = TOOL_GLYPH[name] ?? '⚙';
+  const head = name === 'Bash' ? '' : c.light(name) + (arg ? ' ' : '');
+  line('  ' + c.grey(glyph) + ' ' + head + (arg ? (name === 'Bash' ? c.light(arg) : c.grey(arg)) : ''));
 }
 
+/** What the tool did, muted and indented under its name (errors in red). */
 export function toolResult(text, isError = false) {
-  const lines = String(text).split('\n');
-  lines.forEach((l, idx) => {
-    const prefix = idx === 0 ? '  ⎿  ' : '     ';
-    line(c.grey(prefix) + (isError ? c.red(l) : c.grey(l)));
-  });
+  for (const l of String(text).split('\n')) line('    ' + (isError ? c.red(l) : c.grey(l)));
 }
 
-/** Unified-ish diff lines for the edit preview, already coloured and width-limited. */
+/** Diff rows for the edit preview: line number, then the change on a tinted row; width-limited. */
 export function diffLines(startLine, oldText, newText, width) {
   const rows = [];
   const w = width - 8;
-  oldText.split('\n').forEach((l, k) => rows.push(c.grey(String(startLine + k).padStart(4)) + ' ' + c.red('- ' + truncate(l, w))));
-  newText.split('\n').forEach((l, k) => rows.push(c.grey(String(startLine + k).padStart(4)) + ' ' + c.green('+ ' + truncate(l, w))));
+  const row = (n, sign, text, paint, tint) => {
+    const body = sign + ' ' + truncate(text, w);
+    return c.grey(String(n).padStart(4)) + ' ' + bg(tint) + paint(body) + bg(tint) + ' '.repeat(Math.max(0, width - 5 - [...body].length)) + RESET;
+  };
+  oldText.split('\n').forEach((l, k) => rows.push(row(startLine + k, '-', l, c.red, 'delBg')));
+  newText.split('\n').forEach((l, k) => rows.push(row(startLine + k, '+', l, c.green, 'addBg')));
   if (rows.length > 30) return [...rows.slice(0, 28), c.grey(`     … ${rows.length - 28} more lines`)];
   return rows;
 }

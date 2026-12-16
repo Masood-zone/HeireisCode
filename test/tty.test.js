@@ -31,7 +31,7 @@ if (DRIVER) {
 
 const { attachSuggestions } = await import('../src/suggest.js');
 const { createSelect } = await import('../src/select.js');
-const { statusLine } = await import('../src/ui.js');
+const { promptFooter } = await import('../src/ui.js');
 const { nextMode } = await import('../src/permissions.js');
 const { createTypeahead } = await import('../src/typeahead.js');
 const { setLive, out } = await import('../src/ui.js');
@@ -56,7 +56,7 @@ function terminal({ cwd, ...extra } = {}) {
       { name: 'frontend-design', args: '<task>', desc: 'design pages', kind: 'skill' }],
     isActive: () => state.atPrompt,
     onShiftTab: () => { state.mode = nextMode(state.mode); },
-    footer: () => ['─'.repeat(100), statusLine(state.mode, '1k/1M context')],
+    footer: () => promptFooter({ mode: state.mode, model: 'test-model', provider: 'Test', context: '1k/1M context' }),
     ...(cwd ? { getCwd: () => cwd } : {}),
     ...extra,
   });
@@ -71,19 +71,20 @@ test('tty: the footer shows under the prompt and Shift+Tab cycles the mode in it
     t.state.atPrompt = true;
     const answer = t.rl.question('❯ ');
     t.ui.refresh();
-    assert.match(t.screen.text, /⏵⏵ auto mode on \(shift\+tab to cycle\)/);
+    assert.match(t.screen.text, /┃ Auto  test-model  Test/);
+    assert.match(t.screen.text, /shift\+tab mode/);
     assert.match(t.screen.text, /1k\/1M context/);
     t.screen.text = '';
     await t.press('shiftTab');
     assert.equal(t.state.mode, 'manual');
-    assert.match(t.screen.text, /manual approval on/);
+    assert.match(t.screen.text, /┃ Manual  test-model/);
     await t.press('shiftTab');
     assert.equal(t.state.mode, 'plan');
-    assert.match(t.screen.text, /⏸ plan mode on/);
+    assert.match(t.screen.text, /┃ Plan  test-model/);
     await t.press('shiftTab');
     assert.equal(t.state.mode, 'auto');
     await t.press('h', 'i');
-    assert.match(t.screen.text, /auto mode on/); // still there while typing
+    assert.match(t.screen.text, /┃ Auto  test-model/); // still there while typing
     await t.press('enter');
     assert.equal(await answer, 'hi');
   } finally { t.close(); }
@@ -217,7 +218,7 @@ test('tty: while a reply runs, typing is kept under the output; Enter queues, /b
   try {
     ta.start();
     await t.press('f', 'i', 'x', ' ', 'i', 't');
-    assert.match(t.screen.text, /❯ fix it▌/);
+    assert.match(t.screen.text, /┃ fix it▌/);
     assert.match(t.screen.text, /enter to queue/);
     assert.equal(t.rl.line, ''); // nothing reached readline
     await t.press('enter');

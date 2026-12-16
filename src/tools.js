@@ -385,7 +385,7 @@ async function permit(ctx, kind, title, previewRows, question) {
   ctx.pauseSpinner?.();
   line();
   if (ctx.select) {
-    box([c.bold(c.accent(title)), ...previewRows]);
+    box([c.bold(c.warn('△ ' + title)), ...previewRows], c.warn); // MiMoCode's permission panel: a warning-coloured bar
     const pick = await ctx.select({
       question,
       options: ['Yes', `Yes, and don't ask again for ${kind} this session`, 'No, and tell HeireisChat what to do differently'],
@@ -397,10 +397,10 @@ async function permit(ctx, kind, title, previewRows, question) {
     line();
     return { ok: false, feedback };
   }
-  box([c.bold(c.accent(title)), ...previewRows, '', question,
+  box([c.bold(c.warn('△ ' + title)), ...previewRows, '', question,
     `${c.accent('❯')} ${c.bold('1.')} Yes`,
     `  ${c.bold('2.')} Yes, and don't ask again for ${kind} this session`,
-    `  ${c.bold('3.')} No, and tell the model what to do instead`]);
+    `  ${c.bold('3.')} No, and tell the model what to do instead`], c.warn);
   for (;;) {
     const a = (await ctx.ask(c.accent('  choose 1/2/3 ❯ '))).trim().toLowerCase();
     if (a === '1' || a === 'y' || a === 'yes' || a === '') { line(); return { ok: true }; }

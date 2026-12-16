@@ -12,7 +12,7 @@
 // It also lets a menu (select.js) take over the keyboard for a while: see `capture`.
 import fs from 'node:fs';
 import path from 'node:path';
-import { c, out, cols, truncate, width } from './ui.js';
+import { c, out, cols, truncate, width, pickRow } from './ui.js';
 
 const MAX_ROWS = 8;
 
@@ -229,13 +229,11 @@ export function attachSuggestions(rl, { getItems, isActive, onShiftTab, footer =
       const name = '/' + it.name;
       const args = it.args && state.mode === 'slash' ? ' ' + it.args : '';
       const pad = ' '.repeat(Math.max(1, nameW - label(it).length));
-      return selected
-        ? c.accent('❯ ') + c.bold(c.accent(name)) + c.light(args) + pad + truncate(it.desc || '', descW) + tag
-        : '  ' + c.light(name) + c.grey(args) + pad + c.grey(truncate(it.desc || '', descW)) + tag;
+      return pickRow(c.light(name) + c.grey(args) + pad + c.grey(truncate(it.desc || '', descW)) + tag, selected, width);
     });
     const more = total > MAX_ROWS ? ` · ${state.sel + 1}/${total}` : '';
     rows.push(c.grey(state.mode === 'inline' ? `  ↑↓ select · Tab/Enter insert · Esc close${more}` : `  ↑↓ select · Tab complete · Enter run · Esc close${more}`));
-    drawBelow([c.grey('─'.repeat(width)), ...rows]);
+    drawBelow(['', ...rows]);
   };
 
   /** The "@" list: folders marked with a trailing "/", files plain. */
@@ -243,11 +241,11 @@ export function attachSuggestions(rl, { getItems, isActive, onShiftTab, footer =
     const rows = view.map((it, k) => {
       const label = truncate('@' + it.name, width - 14);
       const tag = it.dir ? c.grey('  folder') : '';
-      return start + k === state.sel ? c.accent('❯ ') + c.bold(c.accent(label)) + tag : '  ' + c.light(label) + tag;
+      return pickRow(c.light(label) + tag, start + k === state.sel, width);
     });
     const more = total > MAX_ROWS ? ` · ${state.sel + 1}/${total}` : '';
     rows.push(c.grey(`  ↑↓ select · Tab/Enter insert (a folder opens it) · Esc close${more}`));
-    drawBelow([c.grey('─'.repeat(width)), ...rows]);
+    drawBelow(['', ...rows]);
   };
 
   /** Show the files and folders for an "@" mention at the cursor. Returns false if there isn't one. */
