@@ -284,6 +284,26 @@ test('tty: a bracketed paste arrives as one piece; onPaste turns it into a chip 
   } finally { t.close(); }
 });
 
+test('tty: a paste without bracketed-paste markers (Windows consoles) is not sent by its line breaks', async () => {
+  const pastes = [];
+  const t = terminal({ onPaste: (text) => { pastes.push(text); return null; } });
+  try {
+    t.state.atPrompt = true;
+    let sent = null;
+    const answer = t.rl.question('❯ ').then((a) => { sent = a; return a; });
+    await t.press('see ');
+    // Pasted text arrives as plain characters, its line breaks as Enter presses, all in one chunk.
+    await t.press('one\rtwo\r');
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(sent, null, 'the paste sent the message');
+    assert.deepEqual(pastes, ['one\ntwo\n']);
+    assert.equal(t.rl.line, 'see one two');
+    // A real Enter still sends.
+    await t.press('enter');
+    assert.equal(await answer, 'see one two');
+  } finally { t.close(); }
+});
+
 test('tty: "/" later in the message lists skills only; Enter inserts it without sending', async () => {
   const t = terminal();
   try {

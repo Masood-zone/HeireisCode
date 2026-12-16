@@ -829,11 +829,33 @@ function runShell(command, cwd, signal) {
     const add = (d) => { if (output.length < MAX_OUTPUT * 2) output += d.toString(); };
     child.stdout.on('data', add);
     child.stderr.on('data', add);
-    const kill = () => { try { isWin ? spawn('taskkill', ['/pid', String(child.pid), '/T', '/F']) : child.kill('SIGTERM'); } catch { /* ignore */ } };
+    let settled = false;
+    let grace = null;
+    const finish = (r) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(grace);
+      signal?.removeEventListener('abort', onAbort);
+      resolve(r);
+    };
+    // Stop the command and everything it started. A process that escaped the tree (a server started
+    // in the background, say) can keep the output pipe open so "close" never comes: don't wait on it.
+    const kill = () => {
+      try { isWin ? spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }).on('error', () => {}) : child.kill('SIGTERM'); } catch { /* ignore */ }
+      grace = setTimeout(() => {
+        if (!isWin) try { child.kill('SIGKILL'); } catch { /* ignore */ }
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finish({ code: 1, output });
+      }, 1500);
+    };
     const timer = setTimeout(() => { output += '\n[timed out after 120s]'; kill(); }, 120_000);
-    signal?.addEventListener('abort', () => { output += '\n[interrupted by user]'; kill(); }, { once: true });
-    child.on('error', (e) => { clearTimeout(timer); resolve({ code: 1, output: `Failed to start: ${e.message}` }); });
-    child.on('close', (code) => { clearTimeout(timer); resolve({ code: code ?? 1, output }); });
+    const onAbort = () => { output += '\n[interrupted by user]'; kill(); };
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
+    child.on('error', (e) => finish({ code: 1, output: `Failed to start: ${e.message}` }));
+    child.on('close', (code) => finish({ code: code ?? 1, output }));
   });
 }
 

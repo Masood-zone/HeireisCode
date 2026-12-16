@@ -4,7 +4,7 @@ import readline from 'node:readline/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runTurn, avgTtftMs, avgTokensPerSec } from './src/agent.js';
+import { runTurn, abandonTurn, avgTtftMs, avgTokensPerSec } from './src/agent.js';
 import { compactHistory } from './src/compact.js';
 import { listSessions, loadSession, ago, findSession } from './src/sessions.js';
 import { describeCall, resetPermissions, renderTodos } from './src/tools.js';
@@ -437,6 +437,8 @@ const PROMPT = () => c.accent('❯ ');
 let busy = false;
 let controller = null;
 let lastCtrlC = 0;
+let forceStop = null; // set while a reply runs: gives up on it when a stop isn't honoured
+const FORCE_STOP_MS = 2000;
 
 const interrupt = () => {
   if (busy && controller && !controller.signal.aborted) {
@@ -444,6 +446,12 @@ const interrupt = () => {
     out('\r\x1b[2K');
     const queued = typeahead?.queue.length;
     line(c.red('  ⎿  Interrupted') + c.grey(queued ? ` · sending your queued message${queued === 1 ? '' : 's'} next` : ' · what should HeireisChat do instead?'));
+    // Something may not respond to the stop (a stuck command or connection): don't keep the
+    // keyboard hostage, return to the prompt anyway.
+    const stopOf = forceStop;
+    setTimeout(() => { if (stopOf && forceStop === stopOf) stopOf(); }, FORCE_STOP_MS).unref?.();
+  } else if (busy && controller?.signal.aborted && forceStop) {
+    forceStop(); // Esc / Ctrl+C again: stop waiting now
   } else if (busy && !controller && aside && !aside.a.done) {
     aside.ctl.abort(); // Esc while the side question finishes after the reply
   }
@@ -1190,13 +1198,29 @@ async function runPrompt(text, images = []) {
   controller = new AbortController();
   const r = createRenderer();
   typeahead?.start(); // type, queue messages and ask /btw while the reply runs
+  const forced = new Promise((resolve) => { forceStop = () => { forceStop = null; resolve(null); }; });
+  let live = true; // false once the turn is abandoned: it must not draw on the screen any more
+  const io = {
+    ask, select: selectMenu ? select : undefined,
+    emit: (e) => { if (live) r.emit(e); }, pause: () => { if (live) r.pause(); }, resume: (l) => { if (live) r.resume(l); },
+  };
   try {
-    const stats = await runTurn(session, images.length ? { text: content, images } : content, { ask, select: selectMenu ? select : undefined, emit: r.emit, pause: r.pause, resume: r.resume }, controller.signal);
-    if (!stats.blocked) footer(stats);
+    const turn = runTurn(session, images.length ? { text: content, images } : content, io, controller.signal);
+    turn.catch(() => {}); // if it is abandoned, a late failure must not crash the app
+    const stats = await Promise.race([turn, forced]);
+    if (stats === null) {
+      // The stop wasn't honoured in time: leave that turn behind (it can no longer touch the conversation).
+      live = false;
+      abandonTurn(session);
+      r.stop();
+      r.pause();
+      aside?.ctl.abort();
+    } else if (!stats.blocked) footer(stats);
   } catch (e) {
     r.stop();
     line(c.red('  ⎿  Error: ') + c.red(String(e.message).slice(0, 800)));
   } finally {
+    forceStop = null;
     controller = null;
     if (aside && !aside.a.done) await aside.promise; // the side question is still answering (Esc stops it)
     typeahead?.stop();

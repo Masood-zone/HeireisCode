@@ -348,6 +348,10 @@ async function consume({ response, provider, idle, on, progress, userSignal }) {
   const calls = []; // indexed by tool_call.index
 
   const first = () => { if (!progress.gotFirst) { progress.gotFirst = true; firstAt = Date.now(); on.onFirstToken?.(); } };
+  // Esc: end the stream now, whether or not the HTTP client notices the abort mid-body.
+  const stopStream = () => { try { response.data?.destroy?.(abortError()); } catch { /* ignore */ } };
+  if (userSignal?.aborted) stopStream();
+  else userSignal?.addEventListener('abort', stopStream, { once: true });
 
   try {
     for await (const chunk of response.data) {
@@ -396,6 +400,8 @@ async function consume({ response, provider, idle, on, progress, userSignal }) {
     if (err.providerError) throw err;
     err.streamBroken = true;
     throw err;
+  } finally {
+    userSignal?.removeEventListener('abort', stopStream);
   }
 
   // The connection closed before the reply finished (no finish_reason, nothing at all): treat as broken.

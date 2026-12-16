@@ -138,7 +138,11 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
   const stats = { requests: 0, inTokens: 0, outTokens: 0, cachedTokens: 0, retries: 0, fallback: null, ms: 0, interrupted: false, blocked: false, result: '' };
   const totals = (session.totals ??= { requests: 0, inTokens: 0, outTokens: 0, cachedTokens: 0, retries: 0, fallbacks: 0, turns: 0 });
   const t0 = Date.now();
-  const save = () => { try { session.persist?.(); } catch { /* saving must never break a turn */ } };
+  // abandonTurn() (a stop that something didn't respond to) moves session.turnGen on: from then on
+  // this turn, if it ever wakes up, must leave the conversation alone.
+  const gen = (session.turnGen = (session.turnGen ?? 0) + 1);
+  const stale = () => session.turnGen !== gen;
+  const save = () => { if (stale()) return; try { session.persist?.(); } catch { /* saving must never break a turn */ } };
   const warn = (list) => list.forEach((text) => emit({ type: 'notice', level: 'warn', text }));
   const settings = session.settings ?? {};
 
@@ -285,10 +289,11 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
         }
       } catch (e) {
         emit({ type: 'reply_end' });
-        if (isAbort(e) && e.partial) session.messages.push({ role: 'assistant', content: e.partial + '\n[interrupted by user]' });
+        if (isAbort(e) && e.partial && !stale()) session.messages.push({ role: 'assistant', content: e.partial + '\n[interrupted by user]' });
         throw e;
       }
       emit({ type: 'reply_end' });
+      if (stale()) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
 
       // stats.requests counts every attempt (above); addUsage counts replies, so keep requests aside.
       const req = stats.requests;
@@ -332,15 +337,16 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
     if (isAbort(e)) {
       stats.interrupted = true;
       // Ensure every tool call in the last assistant message has a result.
-      fixDanglingToolCalls(session.messages);
+      if (!stale()) fixDanglingToolCalls(session.messages);
     } else {
       throw e;
     }
   } finally {
     stats.ms = Date.now() - t0;
-    if (!session.isSubagent) { totals.turns++; endTurn(session); }
+    if (!session.isSubagent && !stale()) { totals.turns++; endTurn(session); }
     save();
   }
+  if (stale()) return stats;
 
   const stopHook = await hooks(session, 'Stop', { stats: { ...stats, result: undefined } });
   warn(stopHook.warnings);
@@ -373,6 +379,7 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
 
     let stop = false;
     for (const p of parsed) {
+      if (stale()) return true;
       const { call, name } = p;
       if (stop || signal.aborted) {
         session.messages.push({ role: 'tool', tool_call_id: call.id, content: 'Skipped: the turn was stopped.' });
@@ -398,6 +405,7 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
 
       emit({ type: 'tool_use', id: call.id, name, input: p.args });
       let res = await (started.get(p) ?? execute(name, p.args));
+      if (stale()) return true;
       if (res.switchMode) {
         if (session.setMode) session.setMode(res.switchMode);
         else session.permissions.mode = res.switchMode;
@@ -540,6 +548,20 @@ export function settingTarget(session, key, emit = () => {}) {
 
 /** The fallback model from settings.fallbackModel, or null. */
 export const fallbackTarget = (session, emit) => settingTarget(session, 'fallbackModel', emit);
+
+/**
+ * Give up on a turn that was stopped but hasn't ended (something ignored the stop). The conversation
+ * is closed off as if it had stopped normally, and the turn leaves it alone if it ever finishes.
+ */
+export function abandonTurn(session) {
+  session.turnGen = (session.turnGen ?? 0) + 1;
+  fixDanglingToolCalls(session.messages);
+  if (!session.isSubagent) {
+    endTurn(session);
+    if (session.totals) session.totals.turns++;
+  }
+  try { session.persist?.(); } catch { /* ignore */ }
+}
 
 export function fixDanglingToolCalls(messages) {
   for (let i = messages.length - 1; i >= 0; i--) {

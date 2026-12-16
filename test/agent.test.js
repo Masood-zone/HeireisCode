@@ -13,9 +13,9 @@ process.env.NO_COLOR = '1';
 const project = path.join(tmp, 'project');
 fs.mkdirSync(project);
 
-const { applyEdit, runTool } = await import('../src/tools.js');
+const { applyEdit, runTool, runCheckCommand } = await import('../src/tools.js');
 const { pruneToolResults } = await import('../src/compact.js');
-const { runTurn, systemPrompt, modeNote } = await import('../src/agent.js');
+const { runTurn, systemPrompt, modeNote, abandonTurn } = await import('../src/agent.js');
 const { projectSnapshot, gitBranch } = await import('../src/snapshot.js');
 
 // ── Mock model server ───────────────────────────────────────────────────────
@@ -230,4 +230,33 @@ test('verifyCommand is not run when nothing was written', async () => {
   const events = [];
   await runTurn(s, 'hello', { emit: (e) => events.push(e) });
   assert.ok(!events.some((e) => e.type === 'tool_result'));
+});
+
+// ── Interrupting ────────────────────────────────────────────────────────────
+test('a stopped command returns right away', async () => {
+  const ac = new AbortController();
+  const cmd = process.platform === 'win32' ? 'Start-Sleep -Seconds 30' : 'sleep 30';
+  const t0 = Date.now();
+  const p = runCheckCommand(cmd, project, ac.signal);
+  setTimeout(() => ac.abort(), 500);
+  const r = await p;
+  assert.ok(Date.now() - t0 < 5000, `took ${Date.now() - t0}ms`);
+  assert.match(r.output, /interrupted by user/);
+});
+
+test('abandonTurn closes off the conversation, and the abandoned turn leaves it alone', async () => {
+  // The slow page stands in for a tool call that doesn't respond to a stop.
+  reset((_p, i) => (i === 0 ? { calls: [['web_fetch', { url: `${base}/slow` }]] } : { content: 'late' }));
+  const s = session();
+  let started;
+  const inTool = new Promise((r) => { started = r; });
+  const turn = runTurn(s, 'go', { emit: (e) => { if (e.type === 'tool_use') started(); } });
+  await inTool;
+  abandonTurn(s);
+  const closed = JSON.stringify(s.messages);
+  assert.equal(s.messages.at(-1).role, 'tool');
+  assert.match(s.messages.at(-1).content, /Interrupted/);
+  await turn; // the tool finishes later; its result and any further replies are dropped
+  assert.equal(JSON.stringify(s.messages), closed, 'the abandoned turn changed the conversation');
+  assert.equal(n, 1, 'the abandoned turn asked the model again');
 });

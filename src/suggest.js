@@ -125,7 +125,7 @@ export function attachSuggestions(rl, { getItems, isActive, onShiftTab, footer =
   // mode: 'slash' (commands), 'inline' (a "/skill" later in the message) or 'file' (an "@"
   // mention); mention is the text typed after the @ or /.
   const state = { items: [], sel: 0, shown: 0, dismissed: null, busy: false, captured: null, mode: 'slash', mention: '', newline: false, modified: null,
-    paste: null, pasteCaptured: false, lastEsc: 0 };
+    paste: null, pasteCaptured: false, lastEsc: 0, rawPaste: null, rawTimer: null, lastData: 0 };
 
   /** Rows of the input below the cursor's row (long input wraps over several rows). */
   const rowsBelowCursor = () => {
@@ -171,6 +171,40 @@ export function attachSuggestions(rl, { getItems, isActive, onShiftTab, footer =
     if (put === null) put = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').replace(/\n/g, ' ');
     insert(put.replace(/[\t\n]/g, ' ').replace(/[\x00-\x1f\x7f]/g, ''));
   };
+
+  // Pastes without bracketed-paste markers. Windows consoles (and some other terminals) don't pass
+  // the markers through, so a pasted line break would arrive as Enter and send the message. A line
+  // break that comes in the same chunk as other text, or a few ms behind it, can't have been typed:
+  // collect the whole burst as one paste instead, and leave sending to a real Enter.
+  const finishRawPaste = () => {
+    clearTimeout(state.rawTimer);
+    state.rawTimer = null;
+    const text = (state.rawPaste ?? '').replace(/\r\n?/g, '\n');
+    state.rawPaste = null;
+    if (state.captured) {
+      // A paste while a reply runs: line breaks become new lines in the draft, not "send".
+      for (const ch of text) state.captured(ch, ch === '\n' ? { name: 'enter', sequence: '\n' } : { name: ch, sequence: ch });
+      return;
+    }
+    if (isActive()) finishPaste(text);
+    else insert(text.replace(/\s+/g, ' ').trim());
+  };
+  const armRawPaste = () => { clearTimeout(state.rawTimer); state.rawTimer = setTimeout(finishRawPaste, 30); };
+  const onData = (d) => {
+    const s = typeof d === 'string' ? d : d.toString('utf8');
+    const now = Date.now();
+    const quick = now - state.lastData < 12;
+    state.lastData = now;
+    if (state.rawPaste !== null) { state.rawPaste += s; armRawPaste(); return; }
+    // Bracketed pastes and escape sequences (arrows, Shift+Enter, Esc) are handled key by key.
+    if (state.paste !== null || state.pasteCaptured || s.includes('\x1b')) return;
+    if (!/[\r\n]/.test(s)) return;
+    if (!/[^\r\n]/.test(s) && !quick) return; // a lone Enter: typed
+    state.rawPaste = s;
+    armRawPaste();
+  };
+  // Runs before readline's own listener, so the keys of this chunk are already marked as a paste.
+  rl.input?.prependListener?.('data', onData);
 
   /** Close the suggestion list: back to the footer at the prompt, nothing elsewhere. */
   const hide = () => {
@@ -281,6 +315,8 @@ export function attachSuggestions(rl, { getItems, isActive, onShiftTab, footer =
   };
 
   rl[key] = (s, k) => {
+    // Part of an unmarked paste: its text is taken from the raw input when the burst ends.
+    if (state.rawPaste !== null) return;
     // xterm's modifyOtherKeys sends Shift+Enter as ESC[27;2;13~, which readline splits into
     // "ESC[27;2;", "1", "3", "~". Put it back together; drop other keys sent that way.
     if (state.modified !== null) {
