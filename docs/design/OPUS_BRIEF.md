@@ -1,4 +1,4 @@
-# Brief for Opus: build HeireisChat Code, the web app
+# Brief for Opus: build HeireisCode, the web app and the desktop app
 
 Give Opus this file, the Stitch screens in `docs/design/screens/`, the logo
 (`docs/HeireisChat logo concepts.pdf`, concept A "Line wings") and access to this repo.
@@ -8,13 +8,25 @@ Give Opus this file, the Stitch screens in `docs/design/screens/`, the logo
 ## What we are building
 
 HeireisChat (`h-chat`) is an AI coding agent. Its engine and terminal interface are about 80%
-done in this repo. We now want **HeireisChat Code**: a light-mode web app that drives the same
-agent, so people work with it in a calm, well-designed window instead of a terminal.
+done in this repo. We now want one light-mode app that drives the same agent, so people work
+with it in a calm, well-designed window instead of a terminal. That app is **HeireisCode**:
 
-- **Web app first.** It runs on the user's machine: `h-chat web` starts a local server and opens
-  the browser. The agent must run locally because it reads files and runs commands in the project.
-- **Desktop later** (Electron, or a Rust shell such as Tauri). Build the front end so it can be
-  wrapped later without a rewrite (see "Ready for desktop").
+| Build | Name | How it runs |
+|---|---|---|
+| CLI (exists) | **HeireisChat** (`h-chat`) | in the terminal; unchanged |
+| Web app | **HeireisCode** | `h-chat web` starts a local server and opens the browser |
+| Desktop app | **HeireisCode** | Electron app with its own installer, window and icon |
+
+The web app and the desktop app are the **same front end** with the same name and wordmark
+("Heireis" navy + "Code" gold). Only the window frame differs (browser tab vs. screen 12).
+The CLI keeps its own name and commands; do not rename `h-chat`, the npm package or
+`~/.heireischat`.
+
+- **Web app first.** The agent must run locally because it reads files and runs commands in the
+  project, so even the web app is served from the user's own machine.
+- **Desktop second, with Electron** (see "HeireisCode desktop (Electron)"). Electron is chosen
+  because the engine is Node.js: it runs inside Electron unchanged, in one language, with
+  identical rendering on Windows, macOS and Linux.
 - **Light mode is the main look**, branded with the halo H logo. Dark mode is out of scope for now,
   but keep all colours in tokens so it can be added later.
 - **Simple, but well thought out.** Fewer features done properly beats many done roughly.
@@ -81,12 +93,67 @@ browser (web/)  ──HTTP + Server-Sent Events──▶  src/server.js  ──�
     directly. This is what the desktop shell will swap out later.
   - Render Markdown safely (no raw HTML from the model). Highlight code with a small library.
 
-## Ready for desktop
+## Ready for desktop (rules for the web phases)
 
 - No browser-only assumptions outside the `api` module: no `localStorage` for anything important
   (the server owns state), no reliance on browser tabs or URL routing for core flows.
-- Leave room in the top bar for a draggable title area and native window buttons.
-- The server must be startable from another process (export a `startServer({ port, cwd })`).
+- Leave room in the top bar for a draggable title area and native window buttons (screen 12).
+- The server must be startable from another process: export `startServer({ host, port, cwd, token })`
+  that resolves to `{ port, token, close() }`, and never calls `process.exit`.
+- Native-only features (folder picker, open in editor) go behind a `platform` module in the
+  front end with a web fallback (a path field, a copy-path button).
+
+## HeireisCode desktop (Electron)
+
+Build this after the web app works end to end. It wraps the same front end and server.
+
+**Layout and tooling**
+- `desktop/`, its own `package.json`: Electron, electron-builder and TypeScript as dev
+  dependencies of `desktop/` only. The CLI package's runtime dependencies stay as they are.
+- Pick an Electron release whose bundled Node is ≥ 20.12 (the engine's minimum).
+- `pnpm --dir desktop dev` runs against the Vite dev server; `pnpm --dir desktop dist` builds installers.
+
+**Processes**
+- **Main process:** windows, menus, native dialogs, single-instance lock, window state.
+- **Engine in a `utilityProcess`:** it calls `startServer({ host: '127.0.0.1', port: 0, token })`
+  and reports the port back. A long turn or a crash in the agent must never freeze the window;
+  if the engine process dies, show the "disconnected" state (screen 10d) and restart it.
+- **Renderer:** loads the same built `web/dist` as the web app. It keeps talking to
+  the engine over the same HTTP + SSE `api` module as the web app, so the front end has one
+  transport. (IPC can replace it later behind the `api` module if needed.)
+
+**Security (required)**
+- `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `webSecurity: true`.
+- A minimal `preload` exposing only a typed `window.heireis` object via `contextBridge`:
+  `pickFolder()`, `openInEditor(path, line?)`, `revealInFolder(path)`, `appVersion()`,
+  `onUpdateStatus(cb)`. No generic `ipcRenderer` passthrough.
+- Block navigation away from the app and `window.open`; open http(s) links in the default
+  browser with `shell.openExternal`, and nothing else (no `file:`, no custom schemes).
+- A strict Content-Security-Policy that only allows the app itself and the local engine.
+- The token and port reach the renderer through the preload, never through the URL.
+
+**Desktop-specific behaviour**
+- Title bar: `titleBarStyle: 'hidden'` with `titleBarOverlay` on Windows (ivory `#F5F1E6`,
+  navy symbols) and traffic lights on macOS, as in screen 12.
+- "Open another folder" uses the native folder picker; recent projects come from the engine.
+- **Environment:** an app started from the Start menu, Dock or Finder does not inherit the
+  terminal's PATH (especially on macOS), so `run_command` would not find `git`, `npm` or `node`.
+  At start, read the user's login-shell environment once (`$SHELL -ilc env` on macOS/Linux;
+  the user's PATH from the registry-backed environment on Windows) and pass it to the engine.
+- **API keys:** a packaged app has no meaningful install folder, so the keys come from the
+  project's `.env` and `~/.heireischat/.env` (already searched by `loadEnv` in `src/config.js`).
+  Settings (screen 9) says where to put them. Keys are still never typed into or shown by the UI.
+- Settings and sessions stay in `~/.heireischat`, shared with the CLI, so a session started in
+  the terminal can be resumed in the desktop app and back.
+
+**Packaging**
+- electron-builder: `appId` `com.heireistech.heireiscode`, `productName` `HeireisCode`.
+- Targets: Windows NSIS installer (x64 and arm64), macOS dmg (universal), Linux AppImage and deb.
+- Icons from the halo H, concept A, on an ivory rounded square: 1024 px master, then `.ico`,
+  `.icns` and PNG sizes; small sizes drop the wings (as the logo sheet says).
+- Code signing (Windows certificate or Azure Trusted Signing; Apple Developer ID plus
+  notarization) and auto-update (electron-updater from GitHub Releases) are wired up but
+  switched off until the certificates exist. Unsigned builds are fine for internal testing.
 
 ## Design tokens (light)
 
@@ -128,6 +195,7 @@ component (the existing `assets/logo.svg` / `assets/icon.svg` may be reused if t
 | 09 | Settings: models and providers, permissions, thinking | `/api/providers`, `setModel`, `setPermissionMode`; read-only key status |
 | 10 | States: tool failure, retry countdown, interrupted, disconnected, UltraCode, update | `tool_result.isError`, `retry`, `notice`, SSE reconnect |
 | 11 | Narrow window (1024 px): icon rail, overlay panel | responsive layout |
+| 12 | HeireisCode desktop window and title bar | Electron shell (phase 6) |
 
 Keyboard: Enter sends, Shift+Enter new line, Shift+Tab cycles Auto → Manual → Plan (as in the
 CLI; UltraCode only from the mode menu, with a confirm), Esc stops the turn or closes a popover,
@@ -144,6 +212,9 @@ Ship each phase working end to end before starting the next.
 3. **Decisions:** screens 04 and 05: permission and plan cards, mode pill, plan banner.
 4. **Composer and navigation:** screens 01, 06, 07: home, sidebar sessions, resume, `/` and `@`.
 5. **Panels and settings:** screens 08, 09, 10, 11.
+6. **HeireisCode desktop:** Electron shell, engine in a utility process, preload, title bar
+   (screen 12), native folder picker, PATH fix, installers for all three platforms.
+7. **Release plumbing (when certificates exist):** signing, notarization, auto-update.
 
 ## Testing
 
@@ -155,6 +226,10 @@ Ship each phase working end to end before starting the next.
 - Front end (Vitest + Testing Library in `web/`): tool-row grouping, diff rendering, composer
   keyboard behaviour, approval card answers.
 - One end-to-end smoke test is welcome but optional.
+- Desktop: a Playwright-for-Electron smoke test that launches the app, waits for the engine,
+  sends a prompt to a stubbed provider and sees the reply; plus checks that the renderer has no
+  `require`/`process`, that navigation to an outside URL is blocked, and that the wordmark reads
+  "HeireisCode".
 - Run `pnpm test` and the web tests and report the results.
 
 ## Out of scope for now
@@ -162,9 +237,10 @@ Ship each phase working end to end before starting the next.
 - Dark mode, accounts, cloud hosting, multi-user, mobile layouts below 1024 px.
 - Typing or storing API keys in the UI (keys stay in `.env` / HeireisVault).
 - Changing permission rules, provider code, CLI commands, flags or settings names.
-- The desktop shell itself.
+- A Rust/Tauri shell, app-store builds (Microsoft Store, Mac App Store), tray or menu-bar modes.
 
 ## Deliver
 
 Small commits, one per phase step, each with tests. At the end: what works per screen, what you
-left out or simplified and why, and how to run it (`pnpm --dir web build`, then `h-chat web`).
+left out or simplified and why, and how to run each build: the web app (`pnpm --dir web build`,
+then `h-chat web`) and HeireisCode (`pnpm --dir desktop dev`, `pnpm --dir desktop dist`).
