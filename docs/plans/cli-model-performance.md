@@ -6,6 +6,17 @@
 
 ---
 
+## Status (2026-12-16)
+
+All phases are implemented on `feat/model-telemetry-reliability`. Notes on what differs from the plan:
+
+- **2.1** The permission mode moved out of the system prompt into a `<system-note>` on the user's message, so the system prompt and the tool list never change mid-conversation. `exit_plan_mode` is always offered and refused outside plan mode.
+- **2.7** ripgrep is used only when `rg` is already on PATH. No new dependency.
+- **3.1** Reasoning is sent back only for the current turn's tool loop (`keepReasoning`: Qwen and Kimi presets).
+- **3.3** The native Anthropic client uses `@anthropic-ai/sdk`. It does not edit history: it uses server-side tool-result clearing and `drop_block` for thinking blocks, because current Claude models check that earlier turns weren't edited.
+- **4.3** Routing is by setting: `planModel` while planning, `auxModel` for sub-agents and compaction summaries.
+- Live eval after Phases 2–4: 6/6 on `qwen/qwen4-35b-a3b`, ~21.7k tokens per passing task, 59% of input cached, 0 retries (`test/evals/results/2026-12-16T04-09-21.json`). Tokens per passing task went up a little on the tasks shared with the first baseline, because the system prompt is now longer (snapshot, `task` tool, new rules). The next tuning step is to compare `promptStyle: "compact"` and `projectSnapshot: false` with the evals.
+
 ## Phase 0: Measure first (needed before any tuning)
 
 Without numbers we can't tell whether a change helped.

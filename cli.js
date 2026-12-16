@@ -8,7 +8,7 @@ import { runTurn, avgTtftMs, avgTokensPerSec } from './src/agent.js';
 import { compactHistory } from './src/compact.js';
 import { listSessions, loadSession, ago, findSession } from './src/sessions.js';
 import { describeCall, resetPermissions, renderTodos } from './src/tools.js';
-import { requestsLastMinute, fetchModelInfo, modelsFor, verifyKey, isAbort } from './src/api.js';
+import { requestsLastMinute, fetchModelInfo, modelsFor, verifyKey, isAbort, effortFields } from './src/api.js';
 import { applyCredentials, isDevCheckout, loadCredentials, saveKey, removeKeys, maskKey, loginTarget, askHidden, readPiped, EXTRA_LOGINS, CREDENTIALS_FILE } from './src/auth.js';
 import { c, MARK, welcome, headerNote, userEcho, statusLine, planRows, rightAligned, line, out, rule, cols, MarkdownStream, toolHeader, truncate, setTheme, THEMES, currentTheme, modeBadge, Spinner } from './src/ui.js';
 import { loadEnv, loadSettings, saveUserSetting, addUserSettingItem, maskSecrets, HOME, USER_SETTINGS, projectDir, warnings } from './src/config.js';
@@ -678,6 +678,7 @@ const HELP = [
   ['/plan [task|off]', 'plan mode: explore read-only and agree a plan before anything changes'],
   ['/mode [name]', 'permission mode: auto, manual, plan or ultracode'],
   ['/think', 'toggle showing the model\'s reasoning'],
+  ['/effort', 'how hard the model thinks: low, medium, high (or off)'],
   [c.bold('Project'), ''],
   ['/init', `analyze the project and write ${MEMORY_FILE}`],
   ['/memory [add …]', `show memory files, or add a note to ${MEMORY_FILE}`],
@@ -792,6 +793,23 @@ async function command(input) {
         r.stop();
         line(isAbort(e) ? c.grey('  ⎿  Compacting stopped.') : c.red('  ⎿  Could not compact: ' + String(e.message).slice(0, 800)));
       } finally { busy = false; controller = null; }
+      return;
+    }
+    case '/effort': {
+      const levels = session.provider.effortLevels ?? ['low', 'medium', 'high'];
+      const want = argText.toLowerCase();
+      if (!want) {
+        line(c.grey('  ⎿  Effort ') + c.light(session.effort ?? 'model default') + c.grey(` · choose ${levels.join(', ')} or off`));
+        return;
+      }
+      if (want === 'off' || want === 'default') { session.effort = undefined; line(c.grey('  ⎿  Effort: model default')); return; }
+      if (!levels.includes(want)) { line(c.red(`  ⎿  Unknown effort "${want}". Choose ${levels.join(', ')} or off.`)); return; }
+      if (session.provider.type !== 'anthropic' && effortFields(session.provider, session.model, want) === null) {
+        line(c.grey(`  ⎿  ${session.model} has no effort setting; nothing changes. Add one with "effort" in its modelOptions.`));
+        return;
+      }
+      session.effort = want;
+      line(c.grey('  ⎿  Effort ') + c.green(want));
       return;
     }
     case '/think':

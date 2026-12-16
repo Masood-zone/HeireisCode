@@ -1,7 +1,7 @@
 // Tool definitions (sent to the model) and their local implementations.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import axios from 'axios';
 import { c, box, diffLines, truncate, line, cols, planRows } from './ui.js';
 import { renderSkill } from './skills.js';
@@ -41,11 +41,21 @@ export const toolSchemas = [
     path: { type: 'string', description: 'File path relative to the project root.' },
     content: { type: 'string', description: 'Text to add to the end of the file.' },
   }, ['path', 'content']),
-  fn('edit_file', 'Replace one exact occurrence of old_text with new_text in a file. Read the file first; old_text must match exactly once, including whitespace.', {
+  fn('edit_file', 'Change an existing file by replacing text. Read the file first. Give old_text/new_text for one change, or `edits` for several changes to the same file in one call (applied in order, all or nothing). old_text must match exactly once unless replace_all is true.', {
     path: { type: 'string', description: 'File path relative to the project root.' },
-    old_text: { type: 'string', description: 'Exact text to replace. Must be unique in the file.' },
+    old_text: { type: 'string', description: 'Exact text to replace. Must be unique in the file unless replace_all is true.' },
     new_text: { type: 'string', description: 'Replacement text.' },
-  }, ['path', 'old_text', 'new_text']),
+    replace_all: { type: 'boolean', description: 'Replace every occurrence of old_text. Optional, default false.' },
+    edits: {
+      type: 'array',
+      description: 'Several changes to this file, applied in order. Use instead of old_text/new_text.',
+      items: {
+        type: 'object',
+        properties: { old_text: { type: 'string' }, new_text: { type: 'string' }, replace_all: { type: 'boolean' } },
+        required: ['old_text', 'new_text'],
+      },
+    },
+  }, ['path']),
   fn('move_file', 'Move or rename a file or folder inside the project (creates missing parent folders, never overwrites). Returns the files that still reference the old path so you can fix their imports with edit_file.', {
     from: { type: 'string', description: 'Current path, relative to the project root.' },
     to: { type: 'string', description: 'New path, relative to the project root.' },
@@ -77,14 +87,21 @@ export const toolSchemas = [
   fn('use_skill', 'Load a skill (an expert playbook) by name. Its instructions are returned; follow them. Call this before starting a task that matches a listed skill.', {
     name: { type: 'string', description: 'Skill name from the Skills list.' },
   }, ['name']),
-  fn('exit_plan_mode', 'Plan mode only. Present your finished implementation plan to the user for approval. ' +
+  fn('task', 'Start a sub-agent that explores the project read-only (read, list, search, web) in its own context and returns only a short report. ' +
+    'Use it for broad questions that would need many reads ("where is auth handled and how does it work?"), so the details don\'t fill your context. ' +
+    'Several task calls in one reply run at the same time. Not for edits: it cannot change files or run commands.', {
+    description: { type: 'string', description: 'A 3-6 word label for the task.' },
+    prompt: { type: 'string', description: 'What to find out, with all the context the sub-agent needs, and what its report should contain.' },
+  }, ['description', 'prompt']),
+  fn('exit_plan_mode', 'Only in plan mode. Present your finished implementation plan to the user for approval. ' +
     'Call it once you have explored enough to know exactly what to change. If they approve, the mode switches and you implement the plan; ' +
     'if they ask for changes, revise the plan and call it again. Do not ask for approval in plain text instead.', {
     plan: { type: 'string', description: 'The plan in Markdown: a short title (# heading), the goal, the files to change and how, the steps in order, and how you will verify the result. Concise.' },
   }, ['plan']),
 ];
 
-/** Tools only offered in one permission mode. */
+/** Tools that only work in one permission mode. They are always offered (a tool list that never
+ *  changes keeps the provider's prompt cache valid) and refused in other modes by runTool. */
 const MODE_ONLY = { exit_plan_mode: 'plan' };
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -241,6 +258,104 @@ export function numberedLines(all, start, limit, budget = MAX_OUTPUT) {
   return { body: out.join('\n'), count: out.length };
 }
 
+/**
+ * Replace oldT with newT in text. Exact match first; if that finds nothing, match line by line
+ * ignoring indentation and trailing spaces (a common slip for smaller models), and re-indent the
+ * replacement to the file's indentation. Returns { text, startLine, count, added, removed,
+ * oldShown, newShown, fuzzy } or { error }.
+ */
+export function applyEdit(text, oldT, newT, all = false) {
+  if (!oldT) return { error: 'old_text is empty. Give the exact text to replace.' };
+  const first = text.indexOf(oldT);
+  if (first !== -1) {
+    const count = text.split(oldT).length - 1;
+    if (count > 1 && !all) return { error: `old_text matches ${count} times. Include more surrounding text to make it unique, or set replace_all.` };
+    return {
+      text: all ? text.split(oldT).join(newT) : text.slice(0, first) + newT + text.slice(first + oldT.length),
+      startLine: text.slice(0, first).split('\n').length, count,
+      added: newT.split('\n').length * count, removed: oldT.split('\n').length * count,
+      oldShown: oldT, newShown: newT, fuzzy: false,
+    };
+  }
+  // Fuzzy: compare trimmed lines.
+  const lines = text.split('\n');
+  const want = oldT.replace(/\n+$/, '').split('\n');
+  const norm = (l) => l.trim();
+  if (!want.some((l) => norm(l))) return { error: 'old_text was not found in the file. Read the file again and copy the text exactly.' };
+  const hits = [];
+  for (let i = 0; i + want.length <= lines.length; i++) {
+    let ok = true;
+    for (let j = 0; j < want.length && ok; j++) ok = norm(lines[i + j]) === norm(want[j]);
+    if (ok) hits.push(i);
+  }
+  if (!hits.length) return { error: 'old_text was not found in the file. Read the file again and copy the text exactly.' };
+  if (hits.length > 1) return { error: `old_text was not found exactly, and matches ${hits.length} places when indentation is ignored. Read the file again and copy the text exactly.` };
+  const at = hits[0];
+  const indentOf = (l) => /^[ \t]*/.exec(l)[0];
+  const fileIndent = indentOf(lines[at]);
+  const oldIndent = indentOf(want[0]);
+  const reindent = (l) => (l.startsWith(oldIndent) ? fileIndent + l.slice(oldIndent.length) : l);
+  const newLines = newT === '' ? [] : newT.replace(/\n+$/, '').split('\n').map((l, j) => (j === 0 && !l.startsWith(oldIndent) ? fileIndent + l.trimStart() : reindent(l)));
+  const oldShown = lines.slice(at, at + want.length).join('\n');
+  const out = [...lines.slice(0, at), ...newLines, ...lines.slice(at + want.length)];
+  return {
+    text: out.join('\n'), startLine: at + 1, count: 1, added: newLines.length, removed: want.length,
+    oldShown, newShown: newLines.join('\n'), fuzzy: true,
+  };
+}
+
+// ── ripgrep ─────────────────────────────────────────────────────────────────
+let rgAvailable; // undefined = not checked yet
+function hasRipgrep() {
+  if (rgAvailable === undefined) {
+    if (process.env.HEIREIS_NO_RIPGREP) rgAvailable = false;
+    else {
+      try { rgAvailable = spawnSync('rg', ['--version'], { windowsHide: true, timeout: 5000 }).status === 0; } catch { rgAvailable = false; }
+    }
+  }
+  return rgAvailable;
+}
+
+/**
+ * Search with ripgrep when it's installed: much faster on big projects, and it skips what
+ * .gitignore lists. Returns the hit lines, or null to fall back to the built-in search (no rg,
+ * or a pattern rg's regex engine doesn't accept).
+ */
+function ripgrep({ pattern, full, glob, cwd, any, signal }) {
+  if (!hasRipgrep()) return Promise.resolve(null);
+  const args = ['--line-number', '--no-heading', '--color', 'never', '--null', '--hidden', '--max-columns', '400', '--max-filesize', '2M', '--max-count', '200'];
+  for (const d of SKIP_DIRS) args.push('--glob', `!${d}/`);
+  if (!any) args.push('--glob', '!.env', '--glob', '!.env.*');
+  if (glob) args.push('--glob', glob.includes('/') ? glob : `**/${glob}`);
+  args.push('-e', pattern, '--', full);
+  return new Promise((resolve) => {
+    const child = spawn('rg', args, { cwd, windowsHide: true });
+    let out = '';
+    let lines = 0;
+    child.stdout.on('data', (d) => {
+      out += d;
+      lines += String(d).split('\n').length - 1;
+      if (lines > 400) child.kill();
+    });
+    signal?.addEventListener('abort', () => child.kill(), { once: true });
+    child.on('error', () => resolve(null));
+    child.on('close', (code) => {
+      // 0 = matches, 1 = none; 2 = error (bad regex etc.) unless we stopped it ourselves.
+      if (code === 2 && lines <= 400) return resolve(null);
+      const hits = [];
+      for (const l of out.split(/\r?\n/)) { // rg ends lines with \r\n on Windows
+        const nul = l.indexOf('\u0000');
+        if (nul < 0) continue;
+        const m = /^(\d+):(.*)$/.exec(l.slice(nul + 1));
+        if (!m) continue;
+        hits.push(`${rel(cwd, path.resolve(cwd, l.slice(0, nul)))}:${m[1]}: ${truncate(m[2].trim(), 200)}`);
+        if (hits.length >= 200) break;
+      }
+      resolve(hits);
+    });
+  });
+}
+
 // ── Permission prompt ───────────────────────────────────────────────────────
 /**
  * Ask the user to approve an action. Returns { ok: true } or { ok: false, feedback }.
@@ -300,6 +415,9 @@ async function permit(ctx, kind, title, previewRows, question) {
 // ── Implementations ─────────────────────────────────────────────────────────
 // Each returns { summary, result } — summary is shown to the user, result goes to the model.
 const impl = {
+  // Run by the agent loop (agent.js runSubagent): it needs the model, which tools.js doesn't know.
+  async task() { throw new ToolError('The task tool can only run inside the agent loop.'); },
+
   async read_file({ path: p, offset = 1, limit = 2000 }, ctx) {
     const full = resolveSafe(ctx.cwd, p, ctx.readRoots, ultra(ctx));
     guardSecret(full, ultra(ctx));
@@ -339,6 +457,8 @@ const impl = {
     const full = resolveSafe(ctx.cwd, p, ctx.readRoots, ultra(ctx));
     const ok = await permit(ctx, 'file reads', 'Search files', [c.light(`/${truncate(String(pattern), 60)}/ in ${rel(ctx.cwd, full)}${glob ? ` (${glob})` : ''}`)], 'Allow this search?');
     if (!ok.ok) return denied(ok, ctx);
+    const fast = await ripgrep({ pattern, full, glob, cwd: ctx.cwd, any: ultra(ctx), signal: ctx.signal });
+    if (fast) return { summary: `Found ${fast.length}${fast.length >= 200 ? '+' : ''} matches`, result: fast.join('\n') || 'No matches.' };
     const nameRe = glob ? globToRegex(glob) : null;
     const stat = await fs.stat(full);
     const files = stat.isFile() ? [full] : walk(full);
@@ -394,26 +514,35 @@ const impl = {
     return { summary: `Added ${lines.length} lines to ${rel(ctx.cwd, full)}`, result: `Appended ${lines.length} lines to ${rel(ctx.cwd, full)} (now about ${startLine + lines.length - 1} lines).` };
   },
 
-  async edit_file({ path: p, old_text, new_text }, ctx) {
+  async edit_file({ path: p, old_text, new_text, replace_all, edits }, ctx) {
     const full = resolveSafe(ctx.cwd, p, [], ultra(ctx));
     guardSecret(full, ultra(ctx));
+    const list = Array.isArray(edits) && edits.length ? edits : [{ old_text, new_text, replace_all }];
     let text = await fs.readFile(full, 'utf8');
     const crlf = text.includes('\r\n');
     if (crlf) text = text.replace(/\r\n/g, '\n');
-    const oldN = old_text.replace(/\r\n/g, '\n');
-    const newN = new_text.replace(/\r\n/g, '\n');
-    const first = text.indexOf(oldN);
-    if (!oldN || first === -1) throw new ToolError('old_text was not found in the file. Read the file again and copy the text exactly.');
-    if (text.indexOf(oldN, first + 1) !== -1) throw new ToolError('old_text matches more than once. Include more surrounding text to make it unique.');
-    const startLine = text.slice(0, first).split('\n').length;
+    // Apply every edit in memory first: if any fails, nothing is written.
+    const applied = [];
+    let updated = text;
+    for (const [i, e] of list.entries()) {
+      const which = list.length > 1 ? `Edit ${i + 1} of ${list.length}: ` : '';
+      if (typeof e?.old_text !== 'string' || typeof e?.new_text !== 'string') throw new ToolError(`${which}old_text and new_text are required.`);
+      const r = applyEdit(updated, e.old_text.replace(/\r\n/g, '\n'), e.new_text.replace(/\r\n/g, '\n'), !!e.replace_all);
+      if (r.error) throw new ToolError(which + r.error + (list.length > 1 ? ' No edits were made.' : ''));
+      applied.push(r);
+      updated = r.text;
+    }
     const w = Math.min(cols() - 2, 76) - 4;
-    const ok = await permit(ctx, 'file edits', 'Edit file', [c.light(rel(ctx.cwd, full)), '', ...diffLines(startLine, oldN, newN, w)], `Do you want to make this edit to ${c.bold(path.basename(full))}?`);
+    const preview = applied.flatMap((r, i) => [...(i ? [''] : []), ...diffLines(r.startLine, r.oldShown, r.newShown, w)]);
+    const ok = await permit(ctx, 'file edits', 'Edit file', [c.light(rel(ctx.cwd, full)), '', ...preview], `Do you want to make ${list.length > 1 ? 'these edits' : 'this edit'} to ${c.bold(path.basename(full))}?`);
     if (!ok.ok) return denied(ok, ctx);
-    let updated = text.slice(0, first) + newN + text.slice(first + oldN.length);
-    if (crlf) updated = updated.replace(/\n/g, '\r\n');
-    await fs.writeFile(full, updated, 'utf8');
-    const added = newN.split('\n').length, removed = oldN.split('\n').length;
-    return { summary: `Updated ${rel(ctx.cwd, full)}: ${c.green('+' + added)} ${c.red('-' + removed)} lines`, result: `Edited ${rel(ctx.cwd, full)} at line ${startLine}.` };
+    await fs.writeFile(full, crlf ? updated.replace(/\n/g, '\r\n') : updated, 'utf8');
+    const added = applied.reduce((a, r) => a + r.added, 0), removed = applied.reduce((a, r) => a + r.removed, 0);
+    const notes = applied.map((r) => `at line ${r.startLine}${r.count > 1 ? ` (${r.count} places)` : ''}${r.fuzzy ? ' (matched ignoring indentation/trailing spaces)' : ''}`);
+    return {
+      summary: `Updated ${rel(ctx.cwd, full)}: ${c.green('+' + added)} ${c.red('-' + removed)} lines`,
+      result: `Edited ${rel(ctx.cwd, full)} ${notes.join(', ')}.`,
+    };
   },
 
   async move_file({ from, to }, ctx) {
@@ -676,6 +805,12 @@ function denied({ feedback, nonInteractive, external, mode }, ctx) {
   return { summary: 'Denied by user', result: msg, denied: true, stopTurn: !feedback && !external, isError: true };
 }
 
+/** Run a command the user configured (verifyCommand), without asking. Output is capped. */
+export async function runCheckCommand(command, cwd, signal) {
+  const r = await runShell(command, cwd, signal);
+  return { code: r.code, output: cap(r.output.trim()) };
+}
+
 function runShell(command, cwd, signal) {
   return new Promise((resolve) => {
     const [cmd, args] = isWin
@@ -698,7 +833,7 @@ function runShell(command, cwd, signal) {
 export const LABELS = {
   read_file: 'Read', list_dir: 'List', search: 'Search', write_file: 'Write', append_file: 'Append', edit_file: 'Update',
   move_file: 'Move', run_command: 'Bash', web_fetch: 'Fetch', web_search: 'WebSearch', todo_write: 'Todos', use_skill: 'Skill',
-  exit_plan_mode: 'Plan',
+  exit_plan_mode: 'Plan', task: 'Task',
 };
 export function describeCall(name, args) {
   const label = LABELS[name] || name;
@@ -710,6 +845,7 @@ export function describeCall(name, args) {
     : name === 'use_skill' ? String(args.name ?? '')
     : name === 'exit_plan_mode' ? truncate((/^#+\s+(.+)$/m.exec(String(args.plan ?? ''))?.[1] ?? '').trim(), 60)
     : name === 'move_file' ? `${args.from ?? ''} → ${args.to ?? ''}`
+    : name === 'task' ? truncate(String(args.description ?? ''), 60)
     : args.path ?? (name === 'list_dir' ? '.' : '');
   return { label, arg };
 }
@@ -723,6 +859,10 @@ export async function runTool(name, args, ctx) {
     const msg = `The ${name} tool is disabled by the user's settings. Do not use it.`;
     return { summary: 'Disabled by settings', result: msg, isError: true };
   }
+  if (MODE_ONLY[name] && (ctx.permissions?.mode ?? 'auto') !== MODE_ONLY[name]) {
+    const msg = `${name} only works in ${MODE_ONLY[name]} mode, and the current mode is ${ctx.permissions?.mode ?? 'auto'}. Don't call it; carry on with the work.`;
+    return { summary: `Not in ${MODE_ONLY[name]} mode`, result: msg, isError: true };
+  }
   if (ctx.permissions?.mode === 'plan') {
     const why = planModeBlock(name, args);
     if (why) return { summary: 'Blocked: plan mode is read-only', result: why, isError: true };
@@ -735,13 +875,14 @@ export async function runTool(name, args, ctx) {
   }
 }
 
-/** Tool schemas minus the ones the settings disable. */
+/**
+ * Tool schemas minus the ones the settings disable. The list does not depend on the permission
+ * mode, so switching modes doesn't invalidate the provider's prompt cache.
+ */
 export function enabledToolSchemas(permissions) {
   const deny = permissions?.deny;
-  const mode = permissions?.mode;
   return toolSchemas.filter((t) => {
     const name = t.function.name;
-    if (MODE_ONLY[name] && MODE_ONLY[name] !== mode) return false;
     return !deny?.size || (!deny.has(name) && !deny.has(LABELS[name]));
   });
 }

@@ -97,6 +97,7 @@ h-chat
 | `/mode [name]` | Switch permission mode |
 | `/status` | Model, context used, requests used this minute |
 | `/stats` | Tokens, cached input, time to first token, tokens per second, retries and fallbacks this session |
+| `/effort low\|medium\|high` | How hard the model thinks, for models that have a setting (Anthropic also takes `xhigh`, `max`); `/effort off` goes back to the model's default |
 | `/config` | Show the settings in effect |
 | `/id` | Show this conversation's ID |
 | `/btw <question>` | A quick side question, answered without tools and kept out of the conversation. Works while a reply is running |
@@ -183,6 +184,13 @@ Any OpenAI-compatible provider works. Log in with `h-chat login <provider>`, the
 | Max tokens per reply | `HEIREIS_MAX_TOKENS` | 65536 |
 | Stream idle timeout | `"streamIdleTimeout"` (seconds) or `HEIREIS_STREAM_IDLE_MS` | 120 s. A reply that sends nothing for this long is retried (up to 3 times) if nothing has been shown yet |
 | Fallback model | `"fallbackModel"` in settings | none |
+| Helper model | `"auxModel"`: a cheaper model for compaction summaries and `task` sub-agents | the main model |
+| Planning model | `"planModel"`: used while the mode is Plan | the main model |
+| Check after edits | `"verifyCommand"`, e.g. `"pnpm test"`: runs when the model has changed files and says it's done; failures go back to it (`"verifyMaxAttempts"`, default 2) | off |
+| Clearing old tool output | At 50% of the context window, old file reads and command output are replaced by a short note (the last 8 stay). `"pruneToolResults": false` turns it off; `"pruneThreshold": 0.5` tunes it. Anthropic does this on its server instead | on |
+| Prompt style | `"promptStyle": "compact"` gives smaller models shorter rules (or `promptStyle` in a model's `modelOptions`) | `full` |
+| Project snapshot | Git branch, package manager, scripts and the top of the folder tree go into the system prompt. `"projectSnapshot": false` turns it off | on |
+| Effort | `"effort"` in settings, or `/effort` | model default |
 | Thinking shown | `/think`, `--thinking` / `--no-thinking` | on |
 | Data folder | `HEIREIS_CONFIG_DIR` | `~/.heireischat` |
 
@@ -213,6 +221,12 @@ In print mode nobody can answer permission prompts, so whatever the mode would a
 | Update notices | A line over the input says when an update is available (checked at most every 12 hours). Turn it off with `"autoUpdateCheck": false` or `HEIREIS_NO_UPDATE_CHECK=1` |
 | Long tasks | No limit on steps per task: the agent keeps going until it's done (Esc / Ctrl+C stops it). `--max-turns <n>` or `"maxTurns"` in settings sets a cap |
 | Auto-compact | At 80% of the model's context window, the older part of the conversation is summarized so the task can continue. Turn off with `"autoCompact": false` (or `HEIREIS_AUTO_COMPACT=0`); tune with `"autoCompactThreshold": 0.8` and `"contextWindow"` |
+
+Model requests are built to make good use of the providers' prompt caches: the system prompt and tool list stay the same for the whole conversation (the permission mode is told in a note on your message instead), and old output is cleared in one go rather than bit by bit. `/stats` shows how much input was served from cache.
+
+`search` uses [ripgrep](https://github.com/BurntSushi/ripgrep) when `rg` is installed (faster, and it skips what `.gitignore` lists), otherwise its built-in search. `HEIREIS_NO_RIPGREP=1` forces the built-in one.
+
+The `anthropic` provider talks to the Messages API directly through `@anthropic-ai/sdk`: prompt caching, adaptive thinking (shown when `/think` is on), effort, server-side clearing of old tool results, and server-side fallbacks when a request is declined on safety grounds (`"anthropicFallbacks": false` turns those off).
 
 Web search uses Brave (`h-chat login brave`) or Tavily (`h-chat login tavily`) when you are logged in to one, otherwise DuckDuckGo, which often rejects automated requests.
 

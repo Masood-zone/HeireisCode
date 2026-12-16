@@ -61,6 +61,12 @@ const modelCache = new Map();
 export async function listModels(provider) {
   const ck = provider.id + '|' + (provider.apiKey ?? '');
   if (modelCache.has(ck)) return modelCache.get(ck);
+  if (provider.type === 'anthropic') {
+    const { listAnthropicModels } = await import('./api-anthropic.js');
+    const models = await listAnthropicModels(provider, provider.apiKey);
+    modelCache.set(ck, models);
+    return models;
+  }
   const r = await axios.get(base(provider) + '/models', { headers: headersFor(provider, provider.apiKey), timeout: 10000 });
   const data = r.data?.data ?? r.data?.models ?? [];
   const models = data.map((m) => ({ ...m, id: m.id ?? m.name })).filter((m) => m.id);
@@ -75,6 +81,11 @@ export async function listModels(provider) {
  * so those providers get a request that needs a valid key.
  */
 export async function verifyKey(provider, key) {
+  if (provider.type === 'anthropic') {
+    const { listAnthropicModels } = await import('./api-anthropic.js');
+    await listAnthropicModels(provider, key, { limit: 1 });
+    return;
+  }
   const headers = headersFor(provider, key);
   if (provider.type === 'nvidia' && provider.defaultModel) {
     await axios.post(base(provider) + '/chat/completions',
@@ -119,15 +130,38 @@ export function isJsonObject(s) {
  * The server rejects the whole request if any earlier tool call in the history has
  * invalid JSON arguments (e.g. a reply that was cut off mid-file). Send a cleaned copy.
  */
-function sanitize(messages) {
-  return messages.map((m) => {
-    if (m.role !== 'assistant' || !m.tool_calls) return m;
-    if (m.tool_calls.every((tc) => isJsonObject(tc.function.arguments))) return m;
+export function sanitize(messages, { keepReasoning = false } = {}) {
+  // Reasoning goes back only for the current turn's tool loop (after the last user message), and
+  // only to models that want it (modelOptions.keepReasoning); fields only the Anthropic client
+  // understands never go to OpenAI-compatible servers.
+  let lastUser = -1;
+  for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === 'user') { lastUser = i; break; }
+  return messages.map((m, i) => {
+    if (m.role !== 'assistant') return m;
+    let out = m;
+    if ('reasoning_content' in m || 'anthropic_content' in m || 'reasoning_signature' in m) {
+      const { reasoning_content, anthropic_content, reasoning_signature, ...rest } = m;
+      out = keepReasoning && i > lastUser && reasoning_content ? { ...rest, reasoning_content } : rest;
+    }
+    if (!out.tool_calls || out.tool_calls.every((tc) => isJsonObject(tc.function.arguments))) return out;
     return {
-      ...m,
-      tool_calls: m.tool_calls.map((tc) => (isJsonObject(tc.function.arguments) ? tc : { ...tc, function: { ...tc.function, arguments: '{}' } })),
+      ...out,
+      tool_calls: out.tool_calls.map((tc) => (isJsonObject(tc.function.arguments) ? tc : { ...tc, function: { ...tc.function, arguments: '{}' } })),
     };
   });
+}
+
+/**
+ * Request fields for an effort level (low | medium | high) on this model: the model's own
+ * mapping (modelOptions.effort), else OpenAI-style reasoning_effort for providers that take it.
+ * Returns null when the model has no effort setting.
+ */
+export function effortFields(provider, model, effort) {
+  if (!effort) return {};
+  const mo = provider.modelOptions?.[model] ?? {};
+  if (mo.effort) return mo.effort[effort] ?? {};
+  if (['openai', 'openrouter', 'groq', 'gemini'].includes(provider.type)) return { reasoning_effort: effort };
+  return null;
 }
 
 /**
@@ -136,19 +170,28 @@ function sanitize(messages) {
  * Callbacks: onReasoning(text), onContent(text), onToolDelta(name, args), onRetry(seconds, reason), onFirstToken().
  * Resolves to { content, toolCalls, usage, finishReason }.
  */
-export async function streamChat({ provider, keys, model, messages, tools, thinking, maxTokens = DEFAULT_MAX_TOKENS, signal, on = {}, idleMs = DEFAULT_IDLE_MS, busyRetries }) {
+export async function streamChat(opts) {
+  if (opts.provider.type === 'anthropic') {
+    const { streamAnthropic } = await import('./api-anthropic.js');
+    return streamAnthropic({ ...opts, idleMs: opts.idleMs ?? DEFAULT_IDLE_MS, maxTokens: opts.maxTokens ?? DEFAULT_MAX_TOKENS });
+  }
+  return streamOpenAI(opts);
+}
+
+async function streamOpenAI({ provider, keys, model, messages, tools, thinking, effort, maxTokens = DEFAULT_MAX_TOKENS, signal, on = {}, idleMs = DEFAULT_IDLE_MS, busyRetries }) {
   const isNvidia = provider.type === 'nvidia';
+  const mo = provider.modelOptions?.[model] ?? {};
   const payload = {
     model,
-    messages: sanitize(messages),
+    messages: sanitize(messages, { keepReasoning: !!mo.keepReasoning }),
     [provider.maxTokensParam || 'max_tokens']: maxTokens,
     stream: true,
     ...(provider.streamUsage === false ? {} : { stream_options: { include_usage: true } }),
   };
   // Per-model request settings (provider.modelOptions), following each model's NVIDIA NIM example:
   // temperature, top_p, thinkingKey (chat-template key that switches thinking), chatTemplateKwargs,
-  // extraBody, and whenThinking / whenNotThinking (body fields added only in that mode).
-  const mo = provider.modelOptions?.[model] ?? {};
+  // extraBody, whenThinking / whenNotThinking (body fields added only in that mode), effort
+  // ({ low, medium, high } → body fields) and keepReasoning (send reasoning back during tool loops).
   if (!provider.noTemperature) payload.temperature = mo.temperature ?? (thinking ? 0.6 : 0.5);
   if (isNvidia) {
     payload.top_p = mo.top_p ?? 0.95;
@@ -158,7 +201,7 @@ export async function streamChat({ provider, keys, model, messages, tools, think
     payload.tools = tools;
     payload.tool_choice = 'auto';
   }
-  Object.assign(payload, mo.extraBody ?? {}, (thinking ? mo.whenThinking : mo.whenNotThinking) ?? {}, provider.extraBody ?? {});
+  Object.assign(payload, mo.extraBody ?? {}, (thinking ? mo.whenThinking : mo.whenNotThinking) ?? {}, effortFields(provider, model, effort) ?? {}, provider.extraBody ?? {});
 
   const keyList = keys?.length ? keys : [provider.apiKey ?? null];
   const state = { keyIdx: 0 };
@@ -184,6 +227,7 @@ export async function streamChat({ provider, keys, model, messages, tools, think
       }
       return {
         content, toolCalls, usage: out.usage, finishReason: out.finishReason, textToolCalls: textCalls,
+        reasoning: out.reasoning, keepReasoning: !!mo.keepReasoning,
         cachedTokens: cachedTokensOf(out.usage),
         timing: {
           ms,
@@ -290,6 +334,7 @@ async function connect({ provider, keyList, state, payload, signal, idle, on, bu
 async function consume({ response, provider, idle, on, progress, userSignal }) {
   let buffer = '';
   let content = '';
+  let reasoningText = '';
   let usage = null;
   let finishReason = null;
   let firstAt = 0;
@@ -325,7 +370,7 @@ async function consume({ response, provider, idle, on, progress, userSignal }) {
         const delta = choice.delta ?? {};
 
         const reasoning = delta.reasoning_content ?? delta.reasoning;
-        if (reasoning) { first(); on.onReasoning?.(reasoning); }
+        if (reasoning) { first(); reasoningText += reasoning; on.onReasoning?.(reasoning); }
         if (delta.content) { first(); content += delta.content; progress.content = content; on.onContent?.(delta.content); }
         for (const tc of delta.tool_calls ?? []) {
           first();
@@ -352,7 +397,7 @@ async function consume({ response, provider, idle, on, progress, userSignal }) {
   }
 
   const toolCalls = calls.filter(Boolean).map((tc, i) => ({ ...tc, id: tc.id || `call_${Date.now()}_${i}` }));
-  return { content, toolCalls, usage, finishReason, firstAt };
+  return { content, toolCalls, usage, finishReason, firstAt, reasoning: reasoningText };
 }
 
 /** Input tokens the provider served from its prompt cache, if it says. */

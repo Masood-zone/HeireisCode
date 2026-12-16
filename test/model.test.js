@@ -208,3 +208,78 @@ test('read_file on a big file gives the next offset', async () => {
   const past = await runTool('read_file', { path: 'big.txt', offset: 5000 }, ctx);
   assert.equal(past.isError, true);
 });
+
+// ── Phase 3: reasoning, effort, Anthropic conversion ────────────────────────
+const { sanitize, effortFields } = await import('../src/api.js');
+const { toAnthropic, buildRequest, toUsage } = await import('../src/api-anthropic.js');
+
+test('sanitize sends reasoning back only for the current tool loop and only when asked', () => {
+  const msgs = [
+    { role: 'user', content: 'a' },
+    { role: 'assistant', content: '', reasoning_content: 'old thought', tool_calls: [{ id: '1', function: { name: 'x', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: '1', content: 'r' },
+    { role: 'user', content: 'b' },
+    { role: 'assistant', content: '', reasoning_content: 'new thought', anthropic_content: [{ type: 'text', text: 'x' }], tool_calls: [{ id: '2', function: { name: 'x', arguments: '{"a":' } }] },
+  ];
+  const kept = sanitize(msgs, { keepReasoning: true });
+  assert.equal(kept[1].reasoning_content, undefined);
+  assert.equal(kept[4].reasoning_content, 'new thought');
+  assert.equal(kept[4].anthropic_content, undefined);
+  assert.equal(kept[4].tool_calls[0].function.arguments, '{}');
+  assert.equal(sanitize(msgs)[4].reasoning_content, undefined);
+});
+
+test('effortFields uses the model mapping, then reasoning_effort, else null', () => {
+  const glm = { type: 'nvidia', modelOptions: { g: { effort: { high: { reasoning_effort: 'max' } } } } };
+  assert.deepEqual(effortFields(glm, 'g', 'high'), { reasoning_effort: 'max' });
+  assert.deepEqual(effortFields({ type: 'openai' }, 'o', 'low'), { reasoning_effort: 'low' });
+  assert.equal(effortFields({ type: 'nvidia' }, 'q', 'low'), null);
+  assert.deepEqual(effortFields({ type: 'nvidia' }, 'q', undefined), {});
+});
+
+test('toAnthropic groups tool results, keeps original blocks and moves system text', () => {
+  const thinking = { type: 'thinking', thinking: 'hmm', signature: 'sig' };
+  const { system, messages } = toAnthropic([
+    { role: 'system', content: 'be helpful' },
+    { role: 'user', content: 'hi' },
+    { role: 'assistant', content: 'looking', anthropic_content: [thinking, { type: 'tool_use', id: 't1', name: 'read_file', input: { path: 'a' } }, { type: 'tool_use', id: 't2', name: 'read_file', input: { path: 'b' } }] },
+    { role: 'tool', tool_call_id: 't1', content: 'A' },
+    { role: 'tool', tool_call_id: 't2', content: 'B' },
+    { role: 'assistant', content: 'from another provider', tool_calls: [{ id: 'c9', function: { name: 'search', arguments: '{"pattern":"x"}' } }] },
+    { role: 'tool', tool_call_id: 'c9', content: '' },
+  ]);
+  assert.equal(system, 'be helpful');
+  assert.deepEqual(messages[1].content[0], thinking);
+  assert.equal(messages[2].role, 'user');
+  assert.deepEqual(messages[2].content.map((b) => b.tool_use_id), ['t1', 't2']);
+  assert.deepEqual(messages[3].content[1], { type: 'tool_use', id: 'c9', name: 'search', input: { pattern: 'x' } });
+  assert.equal(messages[4].content[0].content, '(no output)');
+});
+
+test('buildRequest: cache breakpoints, thinking, effort and betas for current models', () => {
+  const tools = [{ type: 'function', function: { name: 'read_file', description: 'd', parameters: { type: 'object', properties: {} } } }];
+  const msgs = [{ role: 'system', content: 'sys' }, { role: 'user', content: 'hi' }];
+  const { body, betas } = buildRequest({ model: 'claude-sonnet-5-5', messages: msgs, tools, thinking: true, effort: 'high', maxTokens: 64000 });
+  assert.deepEqual(body.cache_control, { type: 'ephemeral' });
+  assert.deepEqual(body.system[0].cache_control, { type: 'ephemeral' });
+  assert.equal(body.thinking.type, 'adaptive');
+  assert.equal(body.thinking.display, 'summarized');
+  assert.equal(body.thinking.block_binding.prefix_mismatch_behavior, 'drop_block');
+  assert.deepEqual(body.output_config, { effort: 'high' });
+  assert.equal(body.tools[0].eager_input_streaming, true);
+  assert.equal(body.temperature, undefined);
+  assert.equal(body.fallbacks, 'default');
+  assert.ok(betas.includes('thinking-binding-controls-2026-08-01') && betas.includes('context-management-2025-06-27') && betas.includes('server-side-fallback-2026-07-01'));
+  const quiet = buildRequest({ model: 'claude-sonnet-5-5', messages: msgs, tools, thinking: false, maxTokens: 1000 }).body;
+  assert.equal(quiet.thinking.display, undefined);
+  assert.equal(quiet.output_config, undefined);
+  // Older models get none of the newer fields.
+  const old = buildRequest({ model: 'claude-haiku-4-5', messages: msgs, tools, maxTokens: 1000 });
+  assert.equal(old.body.thinking, undefined);
+  assert.deepEqual(old.betas, []);
+});
+
+test('toUsage counts cached and cache-written input as input', () => {
+  assert.deepEqual(toUsage({ input_tokens: 10, cache_read_input_tokens: 900, cache_creation_input_tokens: 90, output_tokens: 5 }),
+    { prompt_tokens: 1000, completion_tokens: 5, cache_read_input_tokens: 900, cache_creation_input_tokens: 90 });
+});

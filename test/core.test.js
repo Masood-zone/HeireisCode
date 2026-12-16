@@ -58,7 +58,7 @@ test('write, append, edit and read a file', async () => {
 test('edit_file rejects ambiguous or missing text', async () => {
   fs.writeFileSync(path.join(project, 'dup.txt'), 'x\nx\n');
   const amb = await runTool('edit_file', { path: 'dup.txt', old_text: 'x', new_text: 'y' }, ctx());
-  assert.match(amb.result, /more than once/);
+  assert.match(amb.result, /matches 2 times/);
   const miss = await runTool('edit_file', { path: 'dup.txt', old_text: 'zzz', new_text: 'y' }, ctx());
   assert.match(miss.result, /not found/);
 });
@@ -229,12 +229,14 @@ test('Shift+Tab cycles auto → manual → plan; plan has aliases', async () => 
   assert.equal(normalizeMode('plan-mode'), 'plan');
 });
 
-test('exit_plan_mode is only offered in plan mode', async () => {
+test('the tool list is the same in every mode; exit_plan_mode only works in plan mode', async () => {
   const { enabledToolSchemas } = await import('../src/tools.js');
   const names = (mode) => enabledToolSchemas({ mode, deny: new Set() }).map((t) => t.function.name);
+  for (const mode of ['auto', 'manual', 'ultracode']) assert.deepEqual(names(mode), names('plan'), mode);
   assert.ok(names('plan').includes('exit_plan_mode'));
-  assert.ok(!names('auto').includes('exit_plan_mode'));
-  assert.ok(!names('ultracode').includes('exit_plan_mode'));
+  const r = await runTool('exit_plan_mode', { plan: '# x' }, ctx());
+  assert.equal(r.isError, true);
+  assert.match(r.result, /only works in plan mode/);
   assert.ok(!enabledToolSchemas({ mode: 'plan', deny: new Set(['exit_plan_mode']) }).some((t) => t.function.name === 'exit_plan_mode'));
 });
 
@@ -316,7 +318,10 @@ test('agent: approving a plan switches the mode mid-turn and the model can then 
     assert.equal(stats.result, 'done');
     assert.equal(session.permissions.mode, 'auto');
     assert.ok(seen[0].includes('exit_plan_mode'));
-    assert.ok(!seen[1].includes('exit_plan_mode'));
+    // Same tools after the switch (keeps the prompt cache); the mode change is told in the tool result.
+    assert.deepEqual(seen[1], seen[0]);
+    const planResult = session.messages.find((m) => m.role === 'tool' && m.tool_call_id === 'p1');
+    assert.match(planResult.content, /Permission mode: Auto/);
     assert.equal(fs.readFileSync(path.join(project, 'hello.txt'), 'utf8'), 'hi');
     assert.ok(events.some((e) => e.type === 'mode' && e.mode === 'auto'));
   } finally { server.close(); }
@@ -442,7 +447,8 @@ test('agent: runs past 25 steps and auto-compacts when the context fills up', as
   fs.writeFileSync(path.join(project, 'big.txt'), 'line of text\n'.repeat(300));
   const provider = { id: 'test', name: 'Test', baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'k' };
   const session = {
-    cwd: project, provider, providers: { test: provider }, settings: {}, model: 'm', maxTokens: 1000,
+    // Clearing old tool output is off here so the context really fills up and compaction runs.
+    cwd: project, provider, providers: { test: provider }, settings: { pruneToolResults: false }, model: 'm', maxTokens: 1000,
     contextWindow: 20_000, todos: [], readRoots: [],
     permissions: { mode: 'auto', allow: new Set(), deny: new Set(), always: new Set() },
     messages: [{ role: 'system', content: 'sys' }],

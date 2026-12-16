@@ -15,53 +15,80 @@
 //   { type: 'notice', level: 'info'|'warn'|'error', text }
 //   { type: 'compacted', before, after }          older history was replaced by a summary
 //   { type: 'mode', mode }                        the permission mode changed (a plan was approved)
-import { streamChat, isAbort, DEFAULT_MAX_TOKENS, DEFAULT_IDLE_MS } from './api.js';
-import { enabledToolSchemas, runTool, describeCall, LABELS } from './tools.js';
-import { keysFor, resolveModel, specOf } from './providers.js';
+import { streamChat, isAbort, DEFAULT_IDLE_MS } from './api.js';
+import { enabledToolSchemas, runTool, runCheckCommand, describeCall, LABELS } from './tools.js';
+import { keysFor, resolveTarget, replyLimit } from './providers.js';
 import { runHooks } from './hooks.js';
-import { shouldCompact, compactHistory, isContextOverflow } from './compact.js';
+import { WRITE_TOOLS } from './permissions.js';
+import { shouldCompact, compactHistory, isContextOverflow, shouldPrune, pruneToolResults, estimateTokens } from './compact.js';
+
+export { replyLimit };
 
 // No limit on model requests per turn by default: the agent works until the task is done
 // (Esc / Ctrl+C interrupts). --max-turns <n> or "maxTurns" in settings sets a cap.
 export const DEFAULT_MAX_STEPS = Infinity;
 
-const MODE_LINE = {
-  auto: 'Permission mode: Auto. Reads, edits inside the project, web access and safe commands run without asking; risky commands (deleting, pushing, installing globally, anything outside the project) ask the user first.',
-  manual: 'Permission mode: Manual. The user approves every action, reads included, so batch your work and avoid needless tool calls.',
-  plan: 'Permission mode: Plan. You are only planning: explore with read-only tools (read_file, list_dir, search, web_search, web_fetch, read-only commands such as git status/diff/log) and do NOT create, edit or move files or run commands that change anything; those calls are refused. ' +
+// What each permission mode means for the model. The mode is NOT part of the system prompt: it is
+// told to the model in a note on the user's message whenever it changes, so the system prompt and
+// tool list stay the same for the whole conversation and the provider's prompt cache keeps working.
+export const MODE_LINE = {
+  auto: 'Permission mode: Auto. Reads, edits inside the project, web access and safe commands run without asking; risky commands (deleting, pushing, installing globally, anything outside the project) ask the user first. .env files are off limits.',
+  manual: 'Permission mode: Manual. The user approves every action, reads included, so batch your work and avoid needless tool calls. .env files are off limits.',
+  plan: 'Permission mode: Plan. You are only planning: explore with read-only tools (read_file, list_dir, search, web_search, web_fetch, task, read-only commands such as git status/diff/log) and do NOT create, edit or move files or run commands that change anything; those calls are refused. .env files are off limits. ' +
     'Investigate until you know exactly what to change, ask the user if something important is unclear, then call exit_plan_mode with a concise Markdown plan: a # title, the goal, the files to change and how, the ordered steps, and how you will verify the result. ' +
     'Never ask "shall I proceed?" in plain text: exit_plan_mode is how the user approves. When they approve, the mode switches and you implement the plan.',
   ultracode: 'Permission mode: UltraCode. Nothing asks for approval and paths outside the project and .env files are allowed. You are fully responsible: double-check destructive actions (deleting, force-pushing, dropping data) before running them, and never expose secrets you read.',
 };
 
-export function systemPrompt(cwd, mode = 'auto') {
+/** The note that tells the model which mode is on. */
+export const modeNote = (mode) => `<system-note>\n${MODE_LINE[mode] ?? MODE_LINE.auto}\n</system-note>`;
+
+/** Below this many output tokens per reply, the model is told to write big files in parts. */
+const SMALL_OUTPUT = 16_000;
+
+/**
+ * The system prompt. opts: { maxTokens (reply limit, decides the "write big files in parts" rule),
+ * style: 'full' | 'compact' (shorter rules for small models) }. Mode-independent (see MODE_LINE).
+ */
+export function systemPrompt(cwd, opts = {}) {
+  if (typeof opts === 'string') opts = {}; // old call style systemPrompt(cwd, mode)
   const os = process.platform === 'win32' ? 'Windows (shell: PowerShell)' : process.platform;
-  return `You are HeireisChat, an interactive CLI coding assistant running in the user's terminal.
+  const chunking = !opts.maxTokens || opts.maxTokens < SMALL_OUTPUT;
+  const head = `You are HeireisChat, an interactive CLI coding assistant running in the user's terminal.
 
 Environment:
 - Working directory (project root): ${cwd}
 - OS: ${os}
 - Date: ${new Date().toISOString().slice(0, 10)}
-
-You can use tools to read, search, create and edit files, run shell commands, fetch web pages, search the web, track tasks, and load skills.
+`;
+  if (opts.style === 'compact') {
+    return head + `
+Use the tools to work on the project. Rules:
+- Look before you act: read a file before editing it; don't guess about code you haven't seen.
+- Change files with edit_file (exact old_text, or several edits in one call); create files with write_file.${chunking ? '\n- Replies are short: write files over ~250 lines in parts (write_file, then append_file).' : ''}
+- Call tools that don't depend on each other in the same reply.
+- For tasks with 3+ steps, keep a list with todo_write.
+- The permission mode is given in a <system-note>; follow the latest one. If the user denies an action, respect it.
+- Paths are relative to the project root.
+- Be brief. When done, say in one or two sentences what you did.`;
+  }
+  return head + `
+You can use tools to read, search, create and edit files, run shell commands, fetch web pages, search the web, track tasks, load skills, and start read-only sub-agents.
 Rules:
 - Use tools to look at the project instead of guessing. Read a file before editing it.
-- Prefer edit_file for changes to existing files; use write_file for new files.
-- Your output per reply is limited. For a file longer than about 250 lines, write_file the first part, then add the rest with append_file in later calls.
+- Prefer edit_file for changes to existing files (use its edits list for several changes to one file); use write_file for new files.${chunking ? '\n- Your output per reply is limited. For a file longer than about 250 lines, write_file the first part, then add the rest with append_file in later calls.' : ''}
+- When tool calls don't depend on each other (reading several files, several searches), make them all in the same reply: they run at the same time.
+- For a broad question that would take many reads to answer, use the task tool: a sub-agent explores and returns a short report, keeping your context small.
 - When building something with several files (e.g. index.html, styles.css, script.js), create every file the others reference.
 - Project structure matters to this user. Before creating files in an existing project, look at its layout (list_dir with depth 3) and put new code where code of the same kind already lives, using the same naming style. Keep layers separate: thin routes/pages, input handling in controllers or route handlers, domain logic in services, queries in repositories or the ORM client, types per feature. Use kebab-case file names unless the project already uses another convention. Load the project-architecture skill when creating a project or adding folders.
 - When asked to improve, refactor, clean up, organize or restructure existing work, load the project-architecture skill and follow its restructure playbook: survey the whole tree first, list concrete problems with paths, then actually make the changes (move_file for moves, then fix every import it reports), remove verified duplicates and leftovers, run the type-check/build/tests, and update HEIREIS.md to match. Don't stop at suggestions or cosmetic edits.
 - For a task with 3 or more steps, plan it with todo_write first and keep the list up to date as you work.
 - Use web_search and web_fetch for documentation or facts you aren't sure about; don't invent APIs.
-- ${MODE_LINE[mode] ?? MODE_LINE.auto} If the user denies an action, respect it.
-- Paths are relative to the project root.${mode === 'ultracode' ? '' : ' .env files are off limits.'}
+- The permission mode is given in a <system-note> on the user's messages; follow the most recent one. If the user denies an action, respect it.
+- Paths are relative to the project root.
 - Keep answers short and direct. Use Markdown sparingly (short lists, \`code\`, fenced code blocks).
 - When the task is done, give a one or two sentence summary of what you did.`;
 }
-
-/** Max tokens per reply for a provider: NVIDIA keeps HEIREIS_MAX_TOKENS or 64k, others their own safe limit. */
-export const replyLimit = (provider, settings = {}) =>
-  settings.maxTokens ?? (provider.type === 'nvidia' ? DEFAULT_MAX_TOKENS : provider.maxTokens ?? 8192);
 
 /** Errors worth switching to the fallback model for: busy, down, unreachable, stalled or not allowed. */
 export const fallbackWorthy = (e) => {
@@ -87,11 +114,17 @@ export const avgTtftMs = (t) => (t.ttftCount ? Math.round(t.ttftSum / t.ttftCoun
 export const avgTokensPerSec = (t) => (t.tpsCount ? Math.round((t.tpsSum / t.tpsCount) * 10) / 10 : null);
 
 const hookCtx = (session, names) => ({ settings: session.settings, cwd: session.cwd, sessionId: session.id, names });
+const NO_HOOKS = { blocked: false, warnings: [], messages: [], context: [] };
+/** Sub-agents don't run the user's hooks: those are about the user's own conversation. */
+const hooks = (session, event, payload, names) => (session.isSubagent ? NO_HOOKS : runHooks(event, payload, hookCtx(session, names)));
+
+/** Tools that only read, and so may run at the same time when one reply asks for several. */
+const PARALLEL_TOOLS = new Set(['read_file', 'list_dir', 'search', 'web_fetch', 'web_search', 'task']);
 
 /**
  * Run one user turn. Mutates `session.messages`.
  * io: { emit(event), ask(question) → Promise<string> (interactive only), pause(), resume(label) }
- * Returns stats { requests, inTokens, outTokens, ms, interrupted, blocked, result }.
+ * Returns stats { requests, inTokens, outTokens, cachedTokens, retries, fallback, ms, interrupted, blocked, result }.
  */
 export async function runTurn(session, userText, io = {}, signal = new AbortController().signal) {
   const emit = io.emit ?? (() => {});
@@ -100,9 +133,10 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
   const t0 = Date.now();
   const save = () => { try { session.persist?.(); } catch { /* saving must never break a turn */ } };
   const warn = (list) => list.forEach((text) => emit({ type: 'notice', level: 'warn', text }));
+  const settings = session.settings ?? {};
 
   // UserPromptSubmit hooks may block the prompt or add context to it.
-  const pre = await runHooks('UserPromptSubmit', { prompt: userText }, hookCtx(session));
+  const pre = await hooks(session, 'UserPromptSubmit', { prompt: userText });
   warn(pre.warnings);
   if (pre.blocked) {
     emit({ type: 'notice', level: 'error', text: `Prompt blocked by hook: ${pre.messages.join('; ')}` });
@@ -110,7 +144,13 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
     stats.ms = Date.now() - t0;
     return stats;
   }
-  const content = pre.context.length ? `${userText}\n\n<hook_context>\n${pre.context.join('\n')}\n</hook_context>` : userText;
+  let content = pre.context.length ? `${userText}\n\n<hook_context>\n${pre.context.join('\n')}\n</hook_context>` : userText;
+  // Tell the model the permission mode when it is new to the conversation or has changed.
+  const mode = session.permissions?.mode ?? 'auto';
+  if (session.modeAnnounced !== mode) {
+    content = `${content}\n\n${modeNote(mode)}`;
+    session.modeAnnounced = mode;
+  }
   session.messages.push({ role: 'user', content });
   save();
 
@@ -126,15 +166,18 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
     resumeSpinner: (label) => io.resume?.(label),
   };
   const maxSteps = Number(session.maxTurns) > 0 ? Number(session.maxTurns) : DEFAULT_MAX_STEPS;
-  const fallback = fallbackTarget(session, emit);
+  const fallback = settingTarget(session, 'fallbackModel', emit);
   let active = null; // the fallback target once the main model has failed this turn
   let compactFailed = false;
+  let wroteFiles = false; // since the last verifyCommand run
+  let verifyRuns = 0;
   const compact = async (why) => {
     emit({ type: 'notice', level: 'info', text: why });
     try {
       const r = await compactHistory(session, { signal, emit, resume: io.resume, pause: io.pause });
       if (r) {
         emit({ type: 'notice', level: 'info', text: `Conversation compacted: ~${r.before.toLocaleString()} → ~${r.after.toLocaleString()} tokens` });
+        session.modeAnnounced = null; // the summary may have dropped the mode note
         save();
         return true;
       }
@@ -148,20 +191,33 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
 
   try {
     for (let step = 0; step < maxSteps; step++) {
+      // Anthropic clears old tool results on the server instead (editing the history we send would
+      // invalidate the model's thinking blocks), see api-anthropic.js.
+      if (session.provider?.type !== 'anthropic' && (await shouldPrune(session))) {
+        const freed = pruneToolResults(session.messages);
+        if (freed > 0) {
+          session.contextTokens = estimateTokens(session.messages);
+          emit({ type: 'notice', level: 'info', text: `Cleared old tool output to save context (~${Math.round(freed / 4).toLocaleString()} tokens)` });
+          save();
+        }
+      }
       if (!compactFailed && (await shouldCompact(session))) await compact('Context is nearly full, compacting the conversation…');
       emit({ type: 'request_start', step });
       stats.requests++;
-      // Recomputed every step: approving a plan changes the mode, and with it the tools on offer.
       const tools = enabledToolSchemas(session.permissions);
       let reply;
-      const target = active ?? { provider: session.provider, model: session.model, maxTokens: session.maxTokens };
+      // Plan mode may use its own model (planModel); after a failure, the fallback model.
+      const planTarget = session.permissions?.mode === 'plan' ? settingTarget(session, 'planModel', emit) : null;
+      const target = active ?? planTarget ?? { provider: session.provider, model: session.model, maxTokens: session.maxTokens, spec: session.modelSpec };
       const sendTo = (t) => streamChat({
           provider: t.provider,
-          keys: keysFor(t.provider, session.providers, session.settings),
+          keys: keysFor(t.provider, session.providers, settings),
           model: t.model,
           messages: session.messages,
           tools,
           thinking: session.thinking,
+          effort: session.effort,
+          settings,
           maxTokens: t.maxTokens,
           idleMs: idleMs(session),
           // With a fallback model ready, don't sit through many minutes of "model busy" retries.
@@ -183,10 +239,10 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
         } catch (e) {
           if (isAbort(e) || active || !fallback || !fallbackWorthy(e) || (e.partial && e.partial.length)) throw e;
           active = fallback;
-          stats.fallback = specOf(fallback.provider, fallback.model);
+          stats.fallback = fallback.spec;
           totals.fallbacks++;
           emit({ type: 'reply_end' });
-          emit({ type: 'notice', level: 'warn', text: `${session.modelSpec} failed (${String(e.message).slice(0, 160)}). Using the fallback model ${stats.fallback} for the rest of this turn.` });
+          emit({ type: 'notice', level: 'warn', text: `${target.spec ?? session.modelSpec} failed (${String(e.message).slice(0, 160)}). Using the fallback model ${stats.fallback} for the rest of this turn.` });
           emit({ type: 'request_start', step });
           stats.requests++;
           return await sendTo(active);
@@ -224,67 +280,26 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
 
       const assistant = { role: 'assistant', content: reply.content || '' };
       if (reply.toolCalls.length) assistant.tool_calls = reply.toolCalls;
+      // Thinking models that need their reasoning back during a tool loop (see api.js) get it stored.
+      if (reply.reasoning && reply.keepReasoning) assistant.reasoning_content = reply.reasoning;
+      // Anthropic: the reply's own content blocks (thinking with signatures) go back unchanged.
+      if (reply.anthropicContent) assistant.anthropic_content = reply.anthropicContent;
+      if (reply.refusal) emit({ type: 'notice', level: 'warn', text: 'The model declined this request (safety refusal).' });
       session.messages.push(assistant);
       if (reply.content) stats.result = reply.content;
       emit({ type: 'assistant', content: assistant.content, tool_calls: assistant.tool_calls, usage: reply.usage, finishReason: reply.finishReason,
-        timing: reply.timing, cachedTokens: reply.cachedTokens, model: active ? stats.fallback : session.modelSpec });
+        timing: reply.timing, cachedTokens: reply.cachedTokens, model: (active ?? target).spec ?? session.modelSpec });
 
       if (reply.finishReason === 'length' && !reply.toolCalls.length) {
         emit({ type: 'notice', level: 'info', text: '(reply cut off at the max token limit)' });
       }
-      if (!reply.toolCalls.length) break;
-
-      // Run each tool call in order. Every call must get a tool message back.
-      let stop = false;
-      for (const call of reply.toolCalls) {
-        const name = call.function.name;
-        if (stop || signal.aborted) {
-          session.messages.push({ role: 'tool', tool_call_id: call.id, content: 'Skipped: the turn was stopped.' });
-          continue;
-        }
-        let args;
-        try { args = JSON.parse(call.function.arguments || '{}'); } catch (e) {
-          // Usually the reply hit the output token limit partway through the arguments.
-          // (api.js replaces these broken arguments with {} before the next request.)
-          const cutOff = reply.finishReason === 'length';
-          emit({ type: 'tool_use', id: call.id, name, input: { path: /"path"\s*:\s*"([^"]+)"/.exec(call.function.arguments)?.[1] }, malformed: true });
-          const content = cutOff
-            ? `Error: your reply was cut off at the output token limit while writing the arguments for ${name}, so nothing was done. ` +
-              'Split large content into parts: call write_file with the first part (about 200 lines), then append_file for each further part, one call per reply.'
-            : `Error: arguments were not valid JSON (${e.message}). Send the call again with valid JSON.`;
-          emit({
-            type: 'tool_result', id: call.id, name, isError: true, content,
-            summary: cutOff ? `Reply hit the ${session.maxTokens.toLocaleString()}-token output limit mid-call; asking the model to split it up.`
-              : 'The model sent malformed arguments; asking it to retry.',
-          });
-          session.messages.push({ role: 'tool', tool_call_id: call.id, content });
-          continue;
-        }
-
-        emit({ type: 'tool_use', id: call.id, name, input: args });
-        const names = [name, LABELS[name]];
-        const preHook = await runHooks('PreToolUse', { tool_name: name, tool_input: args }, hookCtx(session, names));
-        warn(preHook.warnings);
-        let res;
-        if (preHook.blocked) {
-          const why = preHook.messages.join('; ');
-          res = { summary: `Blocked by hook: ${why}`, result: `This tool call was blocked by a PreToolUse hook: ${why}`, isError: true };
-        } else {
-          res = await runTool(name, args, ctx);
-          const postHook = await runHooks('PostToolUse', { tool_name: name, tool_input: args, tool_response: String(res.result).slice(0, 20_000) }, hookCtx(session, names));
-          warn(postHook.warnings);
-          if (postHook.blocked) res = { ...res, result: `${res.result}\n\nFeedback from a PostToolUse hook: ${postHook.messages.join('; ')}` };
-        }
-        emit({ type: 'tool_result', id: call.id, name, summary: res.summary, isError: !!res.isError, content: String(res.result) });
-        session.messages.push({ role: 'tool', tool_call_id: call.id, content: String(res.result) });
-        if (res.switchMode) {
-          if (session.setMode) session.setMode(res.switchMode);
-          else session.permissions.mode = res.switchMode;
-          emit({ type: 'mode', mode: res.switchMode });
-        }
-        if (res.finalText) stats.result = res.finalText;
-        if (res.stopTurn) stop = true;
+      if (!reply.toolCalls.length) {
+        // The model thinks it's done. If it changed files and the user set a verifyCommand, check.
+        if (wroteFiles && (await verify())) continue;
+        break;
       }
+
+      const stop = await runToolCalls(reply);
       save();
       if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
       if (stop) break;
@@ -300,13 +315,183 @@ export async function runTurn(session, userText, io = {}, signal = new AbortCont
     }
   } finally {
     stats.ms = Date.now() - t0;
-    totals.turns++;
+    if (!session.isSubagent) totals.turns++;
     save();
   }
 
-  const stopHook = await runHooks('Stop', { stats: { ...stats, result: undefined } }, hookCtx(session));
+  const stopHook = await hooks(session, 'Stop', { stats: { ...stats, result: undefined } });
   warn(stopHook.warnings);
   return stats;
+
+  // ── Helpers (closures over this turn's state) ──────────────────────────────
+
+  /**
+   * Run a reply's tool calls. Every call gets a tool message back, in order. A leading run of
+   * read-only calls is started all at once; results are still shown and recorded in order.
+   * Returns true when the turn should stop (the user denied something).
+   */
+  async function runToolCalls(reply) {
+    const parsed = reply.toolCalls.map((call) => {
+      const name = call.function.name;
+      try { return { call, name, args: JSON.parse(call.function.arguments || '{}') }; } catch (e) { return { call, name, error: e }; }
+    });
+    const mode = session.permissions?.mode;
+    const canParallel = mode !== 'manual' && !session.permissions?.canUseTool;
+    const started = new Map();
+    if (canParallel) {
+      const lead = [];
+      for (const p of parsed) {
+        if (p.error || !PARALLEL_TOOLS.has(p.name)) break;
+        lead.push(p);
+      }
+      // Only worth it for two or more; a single call just runs in the loop below.
+      if (lead.length >= 2) for (const p of lead) started.set(p, execute(p.name, p.args));
+    }
+
+    let stop = false;
+    for (const p of parsed) {
+      const { call, name } = p;
+      if (stop || signal.aborted) {
+        session.messages.push({ role: 'tool', tool_call_id: call.id, content: 'Skipped: the turn was stopped.' });
+        continue;
+      }
+      if (p.error) {
+        // Usually the reply hit the output token limit partway through the arguments.
+        // (api.js replaces these broken arguments with {} before the next request.)
+        const cutOff = reply.finishReason === 'length';
+        emit({ type: 'tool_use', id: call.id, name, input: { path: /"path"\s*:\s*"([^"]+)"/.exec(call.function.arguments)?.[1] }, malformed: true });
+        const content = cutOff
+          ? `Error: your reply was cut off at the output token limit while writing the arguments for ${name}, so nothing was done. ` +
+            'Split large content into parts: call write_file with the first part (about 200 lines), then append_file for each further part, one call per reply.'
+          : `Error: arguments were not valid JSON (${p.error.message}). Send the call again with valid JSON.`;
+        emit({
+          type: 'tool_result', id: call.id, name, isError: true, content,
+          summary: cutOff ? `Reply hit the ${session.maxTokens.toLocaleString()}-token output limit mid-call; asking the model to split it up.`
+            : 'The model sent malformed arguments; asking it to retry.',
+        });
+        session.messages.push({ role: 'tool', tool_call_id: call.id, content });
+        continue;
+      }
+
+      emit({ type: 'tool_use', id: call.id, name, input: p.args });
+      let res = await (started.get(p) ?? execute(name, p.args));
+      if (res.switchMode) {
+        if (session.setMode) session.setMode(res.switchMode);
+        else session.permissions.mode = res.switchMode;
+        session.modeAnnounced = res.switchMode;
+        res = { ...res, result: `${res.result}\n\n${modeNote(res.switchMode)}` };
+        emit({ type: 'mode', mode: res.switchMode });
+      }
+      emit({ type: 'tool_result', id: call.id, name, summary: res.summary, isError: !!res.isError, content: String(res.result) });
+      session.messages.push({ role: 'tool', tool_call_id: call.id, content: String(res.result) });
+      if (!res.isError && WRITE_TOOLS.has(name)) wroteFiles = true;
+      if (res.finalText) stats.result = res.finalText;
+      if (res.stopTurn) stop = true;
+    }
+    return stop;
+  }
+
+  /** One tool call with its hooks. Never throws. */
+  async function execute(name, args) {
+    const names = [name, LABELS[name]];
+    const preHook = await hooks(session, 'PreToolUse', { tool_name: name, tool_input: args }, names);
+    warn(preHook.warnings);
+    if (preHook.blocked) {
+      const why = preHook.messages.join('; ');
+      return { summary: `Blocked by hook: ${why}`, result: `This tool call was blocked by a PreToolUse hook: ${why}`, isError: true };
+    }
+    if (name === 'task' && (session.permissions?.deny?.has('task') || session.permissions?.deny?.has('Task'))) {
+      return { summary: 'Disabled by settings', result: 'The task tool is disabled by the user\'s settings. Do not use it.', isError: true };
+    }
+    let res;
+    try {
+      res = name === 'task' ? await runSubagent(session, args, { signal, emit, stats, deny: session.permissions?.deny }) : await runTool(name, args, ctx);
+    } catch (e) {
+      if (isAbort(e)) return { summary: 'Interrupted', result: 'Interrupted by user.', isError: true };
+      res = { summary: `Error: ${String(e.message).slice(0, 120)}`, result: `Error: ${e.message}`, isError: true };
+    }
+    const postHook = await hooks(session, 'PostToolUse', { tool_name: name, tool_input: args, tool_response: String(res.result).slice(0, 20_000) }, names);
+    warn(postHook.warnings);
+    if (postHook.blocked) res = { ...res, result: `${res.result}\n\nFeedback from a PostToolUse hook: ${postHook.messages.join('; ')}` };
+    return res;
+  }
+
+  /**
+   * Run settings.verifyCommand after the model changed files and says it is done. On failure the
+   * output goes back to the model to fix (at most verifyMaxAttempts times). Returns true to continue.
+   */
+  async function verify() {
+    const cmd = settings.verifyCommand;
+    if (!cmd || session.isSubagent || session.permissions?.mode === 'plan') return false;
+    const max = Number(settings.verifyMaxAttempts) >= 0 ? Number(settings.verifyMaxAttempts) : 2;
+    wroteFiles = false;
+    emit({ type: 'tool_use', id: `verify_${verifyRuns}`, name: 'run_command', input: { command: cmd } });
+    io.resume?.('Checking');
+    const r = await runCheckCommand(cmd, session.cwd, signal);
+    io.pause?.();
+    if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    const ok = r.code === 0;
+    emit({ type: 'tool_result', id: `verify_${verifyRuns}`, name: 'run_command', isError: !ok, content: r.output, summary: ok ? `verifyCommand passed` : `verifyCommand failed (exit code ${r.code})` });
+    if (ok) return false;
+    if (verifyRuns >= max) {
+      emit({ type: 'notice', level: 'warn', text: `verifyCommand still fails after ${max} fix attempt${max === 1 ? '' : 's'}; stopping here.` });
+      return false;
+    }
+    verifyRuns++;
+    session.messages.push({
+      role: 'user',
+      content: `<verify>\nThe project's check \`${cmd}\` failed after your changes (exit code ${r.code}). Output:\n${r.output.slice(-8000)}\n</verify>\n` +
+        'Fix the cause of these failures, then finish. If a failure is unrelated to your change, say so instead of changing unrelated code.',
+    });
+    save();
+    return true;
+  }
+}
+
+// ── Sub-agents (the task tool) ──────────────────────────────────────────────
+const SUBAGENT_PROMPT = (cwd) => `You are a research sub-agent of HeireisChat, a coding assistant. Another agent gave you a question about the project at ${cwd}.
+Explore with your read-only tools (read_file, list_dir, search, web_search, web_fetch) until you can answer it well. Make independent tool calls in the same reply: they run at the same time.
+You cannot change files or run commands. Your final reply is your report: it is all the other agent will see, so make it complete and specific (file paths with line numbers, names, short code excerpts where they matter), and no longer than it needs to be. Don't describe your search process.`;
+const SUBAGENT_DENY = ['write_file', 'append_file', 'edit_file', 'move_file', 'run_command', 'todo_write', 'use_skill', 'exit_plan_mode', 'task'];
+export const DEFAULT_SUBAGENT_STEPS = 30;
+
+/**
+ * Run a read-only sub-agent on settings.auxModel (or the main model) and return its report as a
+ * tool result. Its usage counts toward the parent turn and the session totals.
+ */
+export async function runSubagent(session, args, { signal, emit = () => {}, stats, deny } = {}) {
+  const prompt = String(args?.prompt ?? '').trim();
+  if (!prompt) return { summary: 'No prompt given', result: 'Error: the task tool needs a prompt.', isError: true };
+  if (session.isSubagent) return { summary: 'Sub-agents cannot start sub-agents', result: 'Error: sub-agents cannot start other sub-agents.', isError: true };
+  const aux = settingTarget(session, 'auxModel', emit);
+  const t = aux ?? { provider: session.provider, model: session.model, maxTokens: session.maxTokens, spec: session.modelSpec };
+  const child = {
+    isSubagent: true,
+    cwd: session.cwd, settings: { ...session.settings, verifyCommand: undefined, fallbackModel: session.settings?.fallbackModel },
+    providers: session.providers, provider: t.provider, model: t.model, modelSpec: t.spec, maxTokens: Math.min(t.maxTokens, 16_384),
+    thinking: false, effort: session.effort,
+    maxTurns: Number(session.settings?.subagentMaxSteps) > 0 ? Number(session.settings.subagentMaxSteps) : DEFAULT_SUBAGENT_STEPS,
+    messages: [{ role: 'system', content: SUBAGENT_PROMPT(session.cwd) }],
+    modeAnnounced: 'plan', // its rules are in its system prompt
+    permissions: { mode: 'plan', allow: new Set(), always: new Set(), deny: new Set([...SUBAGENT_DENY, ...(deny ?? [])]) },
+    readRoots: session.readRoots ?? [],
+    totals: session.totals,
+    contextWindow: t === aux ? null : session.contextWindow,
+  };
+  const label = String(args.description ?? 'task').slice(0, 60);
+  const r = await runTurn(child, prompt, { emit: (e) => { if (e.type === 'retry') emit(e); } }, signal);
+  if (stats) {
+    stats.requests += r.requests;
+    stats.inTokens += r.inTokens;
+    stats.outTokens += r.outTokens;
+    stats.cachedTokens += r.cachedTokens;
+  }
+  if (r.interrupted) return { summary: `Sub-agent "${label}" was interrupted`, result: 'Interrupted by user.', isError: true };
+  const report = String(r.result ?? '').trim() || 'The sub-agent finished without writing a report.';
+  return {
+    summary: `Sub-agent "${label}": ${r.requests} request${r.requests === 1 ? '' : 's'}, ${Math.round((r.inTokens + r.outTokens) / 1000)}k tokens`,
+    result: report,
+  };
 }
 
 const idleMs = (session) => {
@@ -314,23 +499,24 @@ const idleMs = (session) => {
   return s > 0 ? s * 1000 : DEFAULT_IDLE_MS;
 };
 
-/** The fallback model from settings.fallbackModel as { provider, model, maxTokens }, or null. */
-export function fallbackTarget(session, emit = () => {}) {
-  const spec = session.settings?.fallbackModel;
-  if (!spec || !session.providers) return null;
-  try {
-    const { provider, model } = resolveModel(spec, session.providers, session.settings);
-    if (!provider?.available || !model) {
-      if (!session._fallbackWarned) { session._fallbackWarned = true; emit({ type: 'notice', level: 'warn', text: `fallbackModel "${spec}" can't be used: no API key or model for ${provider?.name ?? spec}.` }); }
-      return null;
-    }
-    if (provider.id === session.provider?.id && model === session.model) return null;
-    return { provider, model, maxTokens: replyLimit(provider, session.settings) };
-  } catch (e) {
-    if (!session._fallbackWarned) { session._fallbackWarned = true; emit({ type: 'notice', level: 'warn', text: `fallbackModel: ${e.message}` }); }
+/**
+ * A model from settings (fallbackModel, auxModel, planModel) as { provider, model, maxTokens, spec },
+ * or null when it isn't set, can't be used (warned about once) or is the main model already.
+ */
+export function settingTarget(session, key, emit = () => {}) {
+  const t = resolveTarget(session.settings?.[key], session.providers, session.settings);
+  if (!t) return null;
+  if (t.error) {
+    session._warned ??= new Set();
+    if (!session._warned.has(key)) { session._warned.add(key); emit({ type: 'notice', level: 'warn', text: `${key} ${t.error}` }); }
     return null;
   }
+  if (t.provider.id === session.provider?.id && t.model === session.model) return null;
+  return t;
 }
+
+/** The fallback model from settings.fallbackModel, or null. */
+export const fallbackTarget = (session, emit) => settingTarget(session, 'fallbackModel', emit);
 
 export function fixDanglingToolCalls(messages) {
   for (let i = messages.length - 1; i >= 0; i--) {

@@ -1,3 +1,5 @@
+import { DEFAULT_MAX_TOKENS } from './api.js';
+
 // Model providers. Every provider speaks the OpenAI-compatible chat-completions API.
 //
 // Choose a model with a "spec": "provider:model", e.g. "groq:llama-3.3-70b-versatile",
@@ -26,25 +28,40 @@ const BUILTIN = {
     rpm: 40, maxTokens: 65536, defaultModel: NVIDIA_DEFAULT, site: 'https://build.nvidia.com',
     models: NVIDIA_PINNED, contextWindows: Object.fromEntries(NVIDIA_400K.map((m) => [m, CONTEXT_400K])),
     // Request settings per model, from NVIDIA's model pages and live tests (see api.js streamChat).
+    // keepReasoning: send the model's reasoning back during a tool loop (Qwen's and Kimi's chat
+    // templates keep reasoning for messages after the last user turn). Sampling values follow the
+    // vendors' published recommendations for thinking / non-thinking use; verify them with the evals.
     modelOptions: {
-      // No NVIDIA page published; chat_template_kwargs.enable_thinking switches reasoning on and off.
       // Default model. Qwen thinking is switched with chat_template_kwargs.enable_thinking.
-      [NVIDIA_DEFAULT]: {},
-      'moonshotai/kimi-k3.1-pro': {},
+      [NVIDIA_DEFAULT]: {
+        keepReasoning: true,
+        whenThinking: { temperature: 0.6, top_p: 0.95, top_k: 20 },
+        whenNotThinking: { temperature: 0.7, top_p: 0.8, top_k: 20 },
+      },
+      'moonshotai/kimi-k3.1-pro': {
+        keepReasoning: true,
+        whenThinking: { temperature: 1.0 },
+        whenNotThinking: { temperature: 0.6 },
+      },
       // build.nvidia.com: text sampling temperature 1.0, top_p 0.95; reasoning via enable_thinking.
       'nvidia/nemotron-3.5-super-vl-120b-a12b': { temperature: 1.0, top_p: 0.95 },
       // NIM reference: clear_thinking should be true for chat; reasoning depth is reasoning_effort
       // (low | high | max, default max). enable_thinking=false does not stop it thinking; effort "low" does.
-      'z-ai/glm-5.3-flash': { temperature: 1.0, top_p: 0.95, chatTemplateKwargs: { clear_thinking: true }, whenNotThinking: { reasoning_effort: 'low' } },
+      'z-ai/glm-5.3-flash': {
+        temperature: 1.0, top_p: 0.95, chatTemplateKwargs: { clear_thinking: true }, whenNotThinking: { reasoning_effort: 'low' },
+        effort: { low: { reasoning_effort: 'low' }, medium: { reasoning_effort: 'high' }, high: { reasoning_effort: 'max' } },
+      },
     },
   },
   openai: {
     name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', keyEnv: 'OPENAI_API_KEY',
     maxTokensParam: 'max_completion_tokens', maxTokens: 16384, site: 'https://platform.openai.com/api-keys',
   },
+  // Native Messages API client (api-anthropic.js): prompt caching, adaptive thinking, effort.
   anthropic: {
     name: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1', keyEnv: 'ANTHROPIC_API_KEY',
-    maxTokens: 32000, defaultModel: 'claude-sonnet-5-5', site: 'https://console.anthropic.com',
+    maxTokens: 64000, defaultModel: 'claude-sonnet-5-5', site: 'https://console.anthropic.com',
+    effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
   },
   openrouter: { name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', keyEnv: 'OPENROUTER_API_KEY', maxTokens: 16384, site: 'https://openrouter.ai/keys' },
   groq: { name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', keyEnv: 'GROQ_API_KEY', maxTokens: 8192, site: 'https://console.groq.com/keys' },
@@ -126,6 +143,26 @@ export function pinnedContextWindow(provider, model) {
 }
 
 export const specOf = (provider, model) => `${provider.id}:${model}`;
+
+/** Max tokens per reply for a provider: NVIDIA keeps HEIREIS_MAX_TOKENS or 64k, others their own safe limit. */
+export const replyLimit = (provider, settings = {}) =>
+  settings.maxTokens ?? (provider.type === 'nvidia' ? DEFAULT_MAX_TOKENS : provider.maxTokens ?? 8192);
+
+/**
+ * Resolve a model spec from settings (fallbackModel, auxModel, planModel) into
+ * { provider, model, maxTokens, spec }. Returns null when the spec is empty, and { error } when
+ * it can't be used (unknown provider, no API key), so callers can warn once.
+ */
+export function resolveTarget(spec, providers, settings = {}) {
+  if (!spec || !providers) return null;
+  try {
+    const { provider, model } = resolveModel(spec, providers, settings);
+    if (!provider?.available || !model) return { error: `"${spec}" can't be used: no API key or model for ${provider?.name ?? spec}.` };
+    return { provider, model, maxTokens: replyLimit(provider, settings), spec: specOf(provider, model) };
+  } catch (e) {
+    return { error: e.message };
+  }
+}
 
 /**
  * API keys to try for a provider, in order. NVIDIA-type providers can fall back to the other

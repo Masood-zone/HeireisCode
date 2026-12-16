@@ -1,0 +1,233 @@
+// Offline tests for Phases 2-4: edits, pruning, parallel tools, prompt, sub-agents, verify step.
+// The model is a local mock of an OpenAI-compatible server. Run: npm test
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-agent-test-'));
+process.env.HEIREIS_CONFIG_DIR = path.join(tmp, 'home');
+process.env.NO_COLOR = '1';
+const project = path.join(tmp, 'project');
+fs.mkdirSync(project);
+
+const { applyEdit, runTool } = await import('../src/tools.js');
+const { pruneToolResults } = await import('../src/compact.js');
+const { runTurn, systemPrompt, modeNote } = await import('../src/agent.js');
+const { projectSnapshot, gitBranch } = await import('../src/snapshot.js');
+
+// ── Mock model server ───────────────────────────────────────────────────────
+// `brain(body, n)` decides each reply: return { content } or { calls: [[name, args], …] }.
+let brain = () => ({ content: 'ok' });
+let n = 0;
+const bodies = [];
+const server = http.createServer((req, res) => {
+  if (req.url.startsWith('/slow')) { setTimeout(() => res.end('slow page'), 300); return; }
+  if (req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ data: [{ id: 'helper', context_length: 50_000 }] })); return; }
+  let body = '';
+  req.on('data', (d) => { body += d; });
+  req.on('end', () => {
+    const p = JSON.parse(body);
+    bodies.push(p);
+    const r = brain(p, n++);
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const delta = r.calls
+      ? { tool_calls: r.calls.map(([name, args], i) => ({ index: i, id: `c${n}_${i}`, function: { name, arguments: JSON.stringify(args) } })) }
+      : { content: r.content };
+    res.write(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: r.calls ? 'tool_calls' : 'stop' }] })}\n\n`);
+    res.end(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 50, completion_tokens: 5 } })}\n\ndata: [DONE]\n\n`);
+  });
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const base = `http://127.0.0.1:${server.address().port}`;
+after(() => server.close());
+
+const mk = (id) => ({ id, type: 'openai-compatible', name: id, baseUrl: `${base}/v1`, apiKey: 'k', available: true });
+const session = (settings = {}, mode = 'auto') => {
+  const main = mk('main'), aux = mk('aux');
+  return {
+    cwd: project, settings, provider: main, providers: { main, aux }, model: 'm', modelSpec: 'main:m', maxTokens: 1000,
+    contextWindow: 100_000, thinking: false, todos: [], readRoots: [],
+    permissions: { mode, allow: new Set(), deny: new Set(), always: new Set() },
+    messages: [{ role: 'system', content: 'sys' }],
+  };
+};
+const reset = (fn) => { brain = fn; n = 0; bodies.length = 0; };
+
+// ── edit_file ───────────────────────────────────────────────────────────────
+test('applyEdit: exact, replace_all, and indentation-tolerant matching', () => {
+  assert.equal(applyEdit('a b a', 'a', 'x').error ? 'err' : 'ok', 'err');
+  assert.equal(applyEdit('a b a', 'a', 'x', true).text, 'x b x');
+  const src = 'function f() {\n    if (x) {\n        go();\n    }\n}';
+  const r = applyEdit(src, 'if (x) {\n    go();\n}', 'if (x) {\n    go(1);\n}');
+  assert.equal(r.fuzzy, true);
+  assert.equal(r.text, 'function f() {\n    if (x) {\n        go(1);\n    }\n}');
+  assert.equal(applyEdit('  a\n  a\n', 'a ', 'b').error.includes('2 places'), true);
+  assert.match(applyEdit('abc', 'zzz', 'y').error, /not found/);
+  // Deleting lines with a fuzzy match leaves no stray indentation behind.
+  assert.equal(applyEdit('x\n    gone();\ny', 'gone();  ', '').text, 'x\ny');
+});
+
+test('edit_file applies several edits at once, or none if one fails', async () => {
+  const ctx = { cwd: project, permissions: { mode: 'auto', allow: new Set(), deny: new Set() } };
+  fs.writeFileSync(path.join(project, 'e.js'), 'const a = 1;\nconst b = 2;\n');
+  const ok = await runTool('edit_file', { path: 'e.js', edits: [{ old_text: 'a = 1', new_text: 'a = 10' }, { old_text: 'b = 2', new_text: 'b = 20' }] }, ctx);
+  assert.ok(!ok.isError, ok.result);
+  assert.equal(fs.readFileSync(path.join(project, 'e.js'), 'utf8'), 'const a = 10;\nconst b = 20;\n');
+  const bad = await runTool('edit_file', { path: 'e.js', edits: [{ old_text: 'a = 10', new_text: 'a = 0' }, { old_text: 'nope', new_text: 'x' }] }, ctx);
+  assert.equal(bad.isError, true);
+  assert.match(bad.result, /Edit 2 of 2.*No edits were made/);
+  assert.equal(fs.readFileSync(path.join(project, 'e.js'), 'utf8'), 'const a = 10;\nconst b = 20;\n');
+});
+
+// ── Pruning ─────────────────────────────────────────────────────────────────
+test('pruneToolResults clears old long results, keeps recent and short ones', () => {
+  const msgs = [{ role: 'system', content: 's' }];
+  for (let i = 0; i < 12; i++) {
+    msgs.push({ role: 'assistant', content: '', tool_calls: [{ id: `t${i}`, function: { name: 'read_file', arguments: JSON.stringify({ path: `f${i}.js` }) } }] });
+    msgs.push({ role: 'tool', tool_call_id: `t${i}`, content: i === 1 ? 'short' : 'x'.repeat(2000) });
+  }
+  const freed = pruneToolResults(msgs, 8);
+  assert.ok(freed > 5000);
+  const tools = msgs.filter((m) => m.role === 'tool');
+  assert.match(tools[0].content, /^\[cleared\] Output of read_file f0\.js \(2,000 characters\)/);
+  assert.equal(tools[1].content, 'short');
+  assert.match(tools[3].content, /^\[cleared\]/);
+  assert.equal(tools[4].content.length, 2000); // the last 8 are kept
+  assert.equal(pruneToolResults(msgs, 8), 0); // nothing more to clear
+});
+
+test('runTurn clears old tool output once the context passes the prune threshold', async () => {
+  fs.writeFileSync(path.join(project, 'big.txt'), 'line of text\n'.repeat(400));
+  reset((_p, i) => (i < 12 ? { calls: [['read_file', { path: 'big.txt' }]] } : { content: 'done' }));
+  const s = session({ pruneThreshold: 0.3 });
+  s.contextWindow = 30_000;
+  const events = [];
+  await runTurn(s, 'read it a lot', { emit: (e) => events.push(e) });
+  assert.ok(events.some((e) => e.type === 'notice' && /Cleared old tool output/.test(e.text)));
+  assert.ok(s.messages.some((m) => m.role === 'tool' && String(m.content).startsWith('[cleared]')));
+});
+
+// ── Parallel tools ──────────────────────────────────────────────────────────
+test('read-only calls in one reply run at the same time; results stay in order', async () => {
+  reset((_p, i) => (i === 0 ? { calls: [1, 2, 3].map((k) => ['web_fetch', { url: `${base}/slow?${k}` }]) } : { content: 'fetched' }));
+  const s = session();
+  const t0 = Date.now();
+  const events = [];
+  await runTurn(s, 'fetch three', { emit: (e) => events.push(e) });
+  const ms = Date.now() - t0;
+  assert.ok(ms < 800, `took ${ms}ms, expected the three 300ms fetches to overlap`);
+  const order = events.filter((e) => e.type === 'tool_use' || e.type === 'tool_result').map((e) => `${e.type}:${e.id}`);
+  assert.deepEqual(order, ['tool_use:c1_0', 'tool_result:c1_0', 'tool_use:c1_1', 'tool_result:c1_1', 'tool_use:c1_2', 'tool_result:c1_2']);
+});
+
+test('calls after a write in the same reply are not started early', async () => {
+  fs.writeFileSync(path.join(project, 'order.txt'), 'old');
+  reset((_p, i) => (i === 0
+    ? { calls: [['read_file', { path: 'order.txt' }], ['write_file', { path: 'order.txt', content: 'new' }], ['read_file', { path: 'order.txt' }]] }
+    : { content: 'done' }));
+  const s = session();
+  await runTurn(s, 'go', {});
+  const tools = s.messages.filter((m) => m.role === 'tool');
+  assert.match(tools[0].content, /old/);
+  assert.match(tools[2].content, /new/);
+});
+
+// ── Prompt and mode notes ───────────────────────────────────────────────────
+test('system prompt has no mode in it; the mode goes on the user message when it changes', async () => {
+  assert.equal(systemPrompt('/p', { maxTokens: 65536 }), systemPrompt('/p', { maxTokens: 65536 }));
+  assert.doesNotMatch(systemPrompt('/p', { maxTokens: 65536 }), /append_file in later calls/);
+  assert.match(systemPrompt('/p', { maxTokens: 8192 }), /append_file in later calls/);
+  assert.ok(systemPrompt('/p', { style: 'compact' }).length < systemPrompt('/p').length / 2);
+  reset(() => ({ content: 'hi' }));
+  const s = session();
+  await runTurn(s, 'one', {});
+  await runTurn(s, 'two', {});
+  const users = s.messages.filter((m) => m.role === 'user');
+  assert.ok(users[0].content.endsWith(modeNote('auto')));
+  assert.equal(users[1].content, 'two');
+  s.permissions.mode = 'manual';
+  await runTurn(s, 'three', {});
+  assert.ok(s.messages.filter((m) => m.role === 'user')[2].content.endsWith(modeNote('manual')));
+});
+
+test('project snapshot names the branch, toolchain and layout', () => {
+  const p = path.join(tmp, 'snap');
+  fs.mkdirSync(path.join(p, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(p, 'src'));
+  fs.writeFileSync(path.join(p, '.git', 'HEAD'), 'ref: refs/heads/feature/x\n');
+  fs.writeFileSync(path.join(p, 'package.json'), JSON.stringify({ scripts: { test: 'node --test', build: 'tsc' } }));
+  fs.writeFileSync(path.join(p, 'pnpm-lock.yaml'), '');
+  fs.writeFileSync(path.join(p, 'src', 'index.js'), '');
+  assert.equal(gitBranch(path.join(p, 'src')), 'feature/x');
+  const snap = projectSnapshot(p);
+  assert.match(snap, /Git branch: feature\/x/);
+  assert.match(snap, /Package manager: pnpm/);
+  assert.match(snap, /Scripts: pnpm test, pnpm build/);
+  assert.match(snap, /src\/\n  index\.js/);
+  assert.equal(projectSnapshot(p, { projectSnapshot: false }), '');
+});
+
+// ── Plan model and aux model ────────────────────────────────────────────────
+test('planModel is used in plan mode; compaction and sub-agents use auxModel', async () => {
+  reset(() => ({ content: 'planned' }));
+  const s = session({ planModel: 'aux:planner' }, 'plan');
+  await runTurn(s, 'plan it', {});
+  assert.equal(bodies[0].model, 'planner');
+  s.permissions.mode = 'auto';
+  await runTurn(s, 'do it', {});
+  assert.equal(bodies[1].model, 'm');
+});
+
+// ── Sub-agents ──────────────────────────────────────────────────────────────
+test('task runs a read-only sub-agent on the aux model and returns its report', async () => {
+  fs.writeFileSync(path.join(project, 'secret-sauce.js'), 'export const SAUCE = 42;\n');
+  reset((p) => {
+    const sub = p.messages[0].content.startsWith('You are a research sub-agent');
+    if (sub) {
+      const names = p.tools.map((t) => t.function.name);
+      assert.ok(!names.includes('write_file') && !names.includes('run_command') && !names.includes('task'));
+      assert.equal(p.model, 'helper');
+      return p.messages.some((m) => m.role === 'tool') ? { content: 'SAUCE is 42, in secret-sauce.js:1' } : { calls: [['read_file', { path: 'secret-sauce.js' }]] };
+    }
+    return p.messages.some((m) => m.role === 'tool') ? { content: 'The answer is 42.' } : { calls: [['task', { description: 'find sauce', prompt: 'What is SAUCE?' }]] };
+  });
+  const s = session({ auxModel: 'aux:helper' });
+  const stats = await runTurn(s, 'what is the sauce?', {});
+  assert.equal(bodies.length, 4, 'the sub-agent ran once');
+  assert.equal(stats.result, 'The answer is 42.');
+  const toolMsg = s.messages.find((m) => m.role === 'tool');
+  assert.equal(toolMsg.content, 'SAUCE is 42, in secret-sauce.js:1');
+  assert.equal(stats.inTokens, 200); // 2 parent + 2 sub-agent replies, 50 each
+  // The sub-agent's messages don't leak into the parent conversation.
+  assert.ok(!s.messages.some((m) => /research sub-agent/.test(String(m.content))));
+});
+
+// ── verifyCommand ───────────────────────────────────────────────────────────
+test('verifyCommand failures go back to the model until the check passes', async () => {
+  fs.writeFileSync(path.join(project, 'check.js'), "process.exit(require('fs').readFileSync('v.txt','utf8').trim() === 'good' ? 0 : 1)\n");
+  let attempt = 0;
+  reset((p) => {
+    const last = p.messages[p.messages.length - 1];
+    if (last.role === 'user' && /<verify>/.test(last.content)) { attempt++; return { calls: [['write_file', { path: 'v.txt', content: 'good' }]] }; }
+    if (last.role === 'tool') return { content: 'done' };
+    return { calls: [['write_file', { path: 'v.txt', content: 'bad' }]] };
+  });
+  const s = session({ verifyCommand: 'node check.js' });
+  const events = [];
+  const stats = await runTurn(s, 'write v.txt', { emit: (e) => events.push(e) });
+  assert.equal(attempt, 1);
+  assert.equal(stats.result, 'done');
+  const verdicts = events.filter((e) => e.type === 'tool_result' && /verifyCommand/.test(e.summary)).map((e) => e.summary);
+  assert.deepEqual(verdicts, ['verifyCommand failed (exit code 1)', 'verifyCommand passed']);
+});
+
+test('verifyCommand is not run when nothing was written', async () => {
+  reset(() => ({ content: 'just talking' }));
+  const s = session({ verifyCommand: 'node -e "process.exit(1)"' });
+  const events = [];
+  await runTurn(s, 'hello', { emit: (e) => events.push(e) });
+  assert.ok(!events.some((e) => e.type === 'tool_result'));
+});

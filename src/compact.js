@@ -2,7 +2,7 @@
 // older part is replaced by a model-written summary so a long task can keep going.
 // Used automatically by the agent loop (agent.js) and on demand by /compact.
 import { streamChat, fetchModelInfo } from './api.js';
-import { keysFor, pinnedContextWindow } from './providers.js';
+import { keysFor, pinnedContextWindow, resolveTarget } from './providers.js';
 
 // Used when the provider doesn't report the model's context window.
 export const FALLBACK_CONTEXT_WINDOW = 128_000;
@@ -27,7 +27,7 @@ export async function contextWindowOf(session) {
   if (!session._windowLookedUp) {
     session._windowLookedUp = true;
     const info = await fetchModelInfo(session.provider, session.model);
-    session.contextWindow = info?.context_window ?? info?.context_length ?? null;
+    session.contextWindow = info?.context_window ?? info?.context_length ?? info?.max_input_tokens ?? null;
     if (session.contextWindow) return session.contextWindow;
   }
   return FALLBACK_CONTEXT_WINDOW;
@@ -38,6 +38,54 @@ export const autoCompactEnabled = (session) => session.settings?.autoCompact !==
 /** How full the context is: the larger of the last reported usage and an estimate of the history. */
 export function currentTokens(session) {
   return Math.max(session.contextTokens || 0, estimateTokens(session.messages));
+}
+
+// ── Clearing old tool output ────────────────────────────────────────────────
+// Before the conversation is summarized, the cheap first step is to clear the output of old tool
+// calls (file reads, command output, search hits): it is most of the context and is easy to get
+// again. Everything is cleared in one go, so the provider's prompt cache is only reset once.
+export const DEFAULT_PRUNE_THRESHOLD = 0.5;
+/** The most recent tool results are always kept. */
+const KEEP_TOOL_RESULTS = 8;
+/** Results shorter than this are kept: clearing them saves nothing. */
+const PRUNE_MIN_CHARS = 600;
+const CLEARED = '[cleared]';
+
+export const pruneEnabled = (session) => session.settings?.pruneToolResults !== false;
+
+/** True when old tool output should be cleared before the next request. */
+export async function shouldPrune(session) {
+  if (!pruneEnabled(session)) return false;
+  const window = await contextWindowOf(session);
+  const share = Number(session.settings?.pruneThreshold) || DEFAULT_PRUNE_THRESHOLD;
+  return currentTokens(session) >= window * share;
+}
+
+/**
+ * Replace the content of all but the last `keep` tool results with a short note naming the call,
+ * so the model knows what it was and can run it again. Returns the number of characters freed.
+ */
+export function pruneToolResults(messages, keep = KEEP_TOOL_RESULTS) {
+  const calls = new Map();
+  for (const m of messages) for (const tc of m.tool_calls ?? []) calls.set(tc.id, tc);
+  const toolIdx = messages.map((m, i) => (m.role === 'tool' ? i : -1)).filter((i) => i >= 0);
+  let freed = 0;
+  for (const i of toolIdx.slice(0, Math.max(0, toolIdx.length - keep))) {
+    const m = messages[i];
+    const text = String(m.content ?? '');
+    if (text.length < PRUNE_MIN_CHARS || text.startsWith(CLEARED)) continue;
+    const tc = calls.get(m.tool_call_id);
+    let what = tc?.function?.name ?? 'tool';
+    try {
+      const a = JSON.parse(tc?.function?.arguments || '{}');
+      const arg = a.path ?? a.command ?? a.pattern ?? a.url ?? a.query ?? a.description;
+      if (arg) what += ` ${String(arg).slice(0, 120)}`;
+    } catch { /* keep the bare name */ }
+    const note = `${CLEARED} Output of ${what} (${text.length.toLocaleString()} characters) was cleared to save context. Run the tool again if you need it.`;
+    messages[i] = { ...m, content: note };
+    freed += text.length - note.length;
+  }
+  return freed;
 }
 
 /** True when the conversation is big enough that it should be compacted before the next request. */
@@ -124,19 +172,22 @@ export async function compactHistory(session, { signal, instructions = '', emit 
   // Leave room for the summary itself: give the summarizer about half the window.
   const text = transcript(older, Math.max(20_000, window * 2));
 
+  // A cheaper auxModel writes the summary when one is set; otherwise the main model does.
+  const aux = resolveTarget(session.settings?.auxModel, session.providers, session.settings);
+  const target = aux && !aux.error ? aux : { provider: session.provider, model: session.model, maxTokens: session.maxTokens };
   resume?.('Compacting conversation');
   let reply;
   try {
     reply = await streamChat({
-      provider: session.provider,
-      keys: keysFor(session.provider, session.providers, session.settings),
-      model: session.model,
+      provider: target.provider,
+      keys: keysFor(target.provider, session.providers, session.settings),
+      model: target.model,
       messages: [
         { role: 'system', content: SUMMARY_PROMPT },
         { role: 'user', content: `<conversation>\n${text}\n</conversation>${todos}${extra}\n\nWrite the summary now.` },
       ],
       thinking: false,
-      maxTokens: Math.min(session.maxTokens || 8192, 8192),
+      maxTokens: Math.min(target.maxTokens || 8192, 8192),
       signal,
     });
   } finally {

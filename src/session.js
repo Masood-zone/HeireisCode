@@ -6,6 +6,7 @@ import { getProviders, resolveModel, specOf } from './providers.js';
 import { DEFAULT_MAX_TOKENS } from './api.js';
 import { saveSession, newSessionId } from './sessions.js';
 import { loadMemory, memoryPrompt, INIT_PROMPT } from './memory.js';
+import { projectSnapshot } from './snapshot.js';
 import { loadSkills, skillsPrompt, skillDirs, renderSkill } from './skills.js';
 import { loadCustomCommands, expandCommand } from './commands.js';
 import { runHooks } from './hooks.js';
@@ -26,6 +27,7 @@ export function createSession({ cwd = process.cwd(), settings = {}, model, think
     model: null,
     modelSpec: null,
     thinking: thinking ?? settings.thinking ?? true,
+    effort: settings.effort,
     maxTokens: DEFAULT_MAX_TOKENS,
     maxTurns: maxTurns ?? settings.maxTurns,
     contextWindow: null,
@@ -68,6 +70,8 @@ export function setModel(session, spec) {
   session.maxTokens = replyLimit(provider, session.settings);
   session.contextWindow = null;
   session._windowLookedUp = false;
+  // The prompt depends a little on the model (reply limit, prompt style): rebuild it if it exists.
+  if (session.messages?.[0]?.role === 'system') session.messages[0] = { role: 'system', content: buildSystemPrompt(session) };
   return session;
 }
 
@@ -76,11 +80,17 @@ export function reloadContext(session) {
   session.memory = loadMemory(session.cwd);
   session.skills = loadSkills(session.cwd, session.settings);
   session.commands = loadCustomCommands(session.cwd);
+  session.snapshot = projectSnapshot(session.cwd, session.settings);
   session.readRoots = skillDirs(session.cwd, session.settings).map((d) => d.dir).filter((d) => fs.existsSync(d));
 }
 
+/** Prompt style for the current model: settings.promptStyle, else the model's preset, else full. */
+export const promptStyleOf = (session) =>
+  session.settings?.promptStyle ?? session.provider?.modelOptions?.[session.model]?.promptStyle ?? 'full';
+
 export function buildSystemPrompt(session) {
-  let s = systemPrompt(session.cwd, session.permissions?.mode) + memoryPrompt(session.memory) + skillsPrompt(session.skills);
+  let s = systemPrompt(session.cwd, { maxTokens: session.maxTokens, style: promptStyleOf(session) }) +
+    (session.snapshot ?? '') + memoryPrompt(session.memory) + skillsPrompt(session.skills);
   if (session.hookContext) s += `\n\n# Session context (from SessionStart hooks)\n${session.hookContext}`;
   if (session.appendSystemPrompt) s += `\n\n${session.appendSystemPrompt}`;
   return s;
@@ -108,6 +118,7 @@ export function setPermissionMode(session, mode) {
 export function resetHistory(session) {
   session.messages = [{ role: 'system', content: buildSystemPrompt(session) }];
   session.contextTokens = 0;
+  session.modeAnnounced = null;
   session.todos = [];
   session.plan = null;
   session.lastIdeKey = null;
@@ -125,6 +136,7 @@ export function resumeInto(session, d) {
   }
   session.todos = d.todos ?? [];
   session.messages = [{ role: 'system', content: buildSystemPrompt(session) }, ...d.messages];
+  session.modeAnnounced = null; // say the mode again on the next message
   fixDanglingToolCalls(session.messages); // in case it was closed mid-tool
   session.contextTokens = d.contextTokens || Math.round(JSON.stringify(d.messages).length / 4);
 }
