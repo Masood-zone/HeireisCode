@@ -51,3 +51,33 @@ test('tui: the wordmark fits a 100-column terminal and has a narrow size', () =>
   assert.ok(wordmarkGrid('HEIREIS', 'CHAT', 2).width <= 94);
   assert.ok(wordmarkGrid('HEIREIS', 'CHAT', 1).width <= 60);
 });
+
+test('tui: /clear goes back to the home screen with an empty transcript', async () => {
+  const { createTui } = await import('../src/tui/app.js');
+  const { stripAnsi } = await import('../src/ui.js');
+  const written = [];
+  const realWrite = process.stdout.write;
+  const tick = () => new Promise((r) => setTimeout(r, 40));
+  process.stdout.write = (s) => { written.push(String(s)); return true; };
+  const tui = createTui({ getState: () => ({ mode: 'auto', model: 'm', busy: false, todos: [], files: [], cwd: '~', version: 'x', tip: '' }), getItems: () => [], getCwd: () => process.cwd() });
+  try {
+    tui.start();
+    const first = tui.readInput();
+    process.stdin.emit('data', 'hello there\r');
+    assert.equal(await first, 'hello there');
+    tui.transcript.write('OLD-TRANSCRIPT-LINE\n');
+    tui.redraw();
+    await tick();
+    assert.match(stripAnsi(written.join('')), /OLD-TRANSCRIPT-LINE/); // the session view shows it
+    tui.goHome({ clear: true });
+    written.length = 0;
+    await tick();
+    const screen = stripAnsi(written.join(''));
+    assert.doesNotMatch(screen, /OLD-TRANSCRIPT-LINE/);
+    assert.match(screen, /Type your message/);
+    assert.equal(tui.transcript.text().trim(), '');
+  } finally {
+    tui.stop();
+    process.stdout.write = realWrite;
+  }
+});
