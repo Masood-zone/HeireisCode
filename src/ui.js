@@ -144,14 +144,45 @@ export function box(rows, color = c.accent, width = Math.min(cols() - 2, 76)) {
 export const MARK = '✦';
 
 /**
- * The compact logo (assets/icon.svg): a sparkle inside an open halo arc, over an H.
- * Row 0 is drawn in the accent colour, the H rows in the light colour.
+ * The logo (assets/icon.svg) as pixel art: a sparkle inside an open halo, over an H.
+ * One character is two square pixels stacked (upper/lower half block), so each row pair below
+ * becomes one terminal line. a = accent (gold), l = light (the H), . = empty.
  */
-const MASCOT = [
-  ' ╭ ✦ ╮ ',
-  '█▌   ▐█',
-  '█▌▀▀▀▐█',
+const LOGO_PIXELS = [
+  '.....a.....',
+  '.aa.aaa.aa.',
+  'a....a....a',
+  '.aa.....aa.',
+  '...........',
+  '.lll...lll.',
+  '.lll...lll.',
+  '.lllllllll.',
+  '.lll...lll.',
+  '.lll...lll.',
 ];
+
+/** LOGO_PIXELS as terminal lines, coloured from the current theme (plain blocks without colour). */
+export function logoLines() {
+  const hex = (k) => (k === '.' ? null : palette?.[k === 'a' ? 'accent' : 'light']);
+  const out = [];
+  for (let y = 0; y < LOGO_PIXELS.length; y += 2) {
+    let row = '', open = '';
+    for (let x = 0; x < LOGO_PIXELS[y].length; x++) {
+      const top = LOGO_PIXELS[y][x], bottom = LOGO_PIXELS[y + 1]?.[x] ?? '.';
+      const glyph = top === '.' ? (bottom === '.' ? ' ' : '▄') : bottom === '.' ? '▀' : '█';
+      let code = '';
+      if (ttyColor && palette && glyph !== ' ') {
+        // Two colours in one cell: the upper half in the text colour, the lower in the background.
+        code = top !== '.' && bottom !== '.' && top !== bottom ? rgb(hex(top)) + rgb(hex(bottom), 48) : rgb(hex(top === '.' ? bottom : top));
+      }
+      if (code !== open && glyph !== ' ') { row += (open ? '\x1b[0m' : '') + code; open = code; }
+      else if (glyph === ' ' && open && open.includes('[48;')) { row += '\x1b[0m'; open = ''; }
+      row += glyph === '█' && code.includes('[48;') ? '▀' : glyph;
+    }
+    out.push(row + (open ? '\x1b[0m' : ''));
+  }
+  return out;
+}
 
 /** "Auto" / "Manual" / "Plan" / "UltraCode", coloured. */
 export function modeBadge(mode) {
@@ -164,16 +195,17 @@ export function modeBadge(mode) {
  */
 export function welcome({ version, modelSpec, model, provider, cwd, contextWindow, thinking }) {
   const k = (n) => (n >= 1_000_000 ? `${+(n / 1_048_576).toFixed(2)}M` : `${Math.round(n / 1000)}k`);
-  const room = cols() - 14;
+  const logo = logoLines();
+  const room = cols() - width(logo[0]) - 6;
+  // The three text lines sit beside the middle of the logo.
   const right = [
+    '',
     c.bold('HeireisChat CLI') + (version ? c.grey(` v${version}`) : ''),
     c.grey(truncate(`${modelSpec || model} · ${provider?.name ?? provider?.id ?? '?'}${contextWindow ? ` · ${k(contextWindow)} context` : ''}${thinking ? '' : ' · thinking off'}`, room)),
     c.grey(truncate(cwd, room)),
   ];
   line();
-  MASCOT.forEach((row, i) => {
-    line(' ' + (i === 0 ? c.accent(row) : c.light(row)) + '    ' + right[i]);
-  });
+  logo.forEach((row, i) => line(' ' + row + '    ' + (right[i] ?? '')));
   line();
 }
 

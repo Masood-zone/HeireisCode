@@ -10,9 +10,11 @@
 An AI coding agent for your terminal. Ask it something in plain language and it reads your project, edits and creates files, and runs commands, asking you before it changes anything. It uses NVIDIA NIM models (default: `qwen/qwen4-35b-a3b`; also `moonshotai/kimi-k3.1-pro` with a 400K-token context, `nvidia/nemotron-3.5-super-vl-120b-a12b` and `z-ai/glm-5.3-flash`).
 
 ```
-  ╭ ✦ ╮     HeireisChat CLI v2.0.0
- █▌   ▐█    qwen/qwen4-35b-a3b · NVIDIA NIM
- █▌▀▀▀▐█    C:\Users\you\my-project
+  ▄▄ ▄█▄ ▄▄
+ ▀▄▄  ▀  ▄▄▀    HeireisChat CLI v2.0.0
+  ▄▄▄   ▄▄▄     qwen/qwen4-35b-a3b · NVIDIA NIM
+  ███▄▄▄███     C:\Users\you\my-project
+  ███   ███
 
 │ /help for commands · @file to attach · shift+tab to cycle modes · esc to interrupt
 
@@ -33,7 +35,7 @@ An AI coding agent for your terminal. Ask it something in plain language and it 
 You need **Node.js 20.12 or newer**.
 
 ```bash
-npm install -g @heireistech/heireischat-cli
+npm install -g @heireistechcompany/heireischat-cli
 ```
 
 (`pnpm add -g` and `yarn global add` work too.) This installs the `h-chat` command.
@@ -260,7 +262,7 @@ Events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse` and `Sto
 ## Agent SDK
 
 ```js
-import { query } from '@heireistech/heireischat-cli';
+import { query } from '@heireistechcompany/heireischat-cli';
 
 for await (const event of query({
   prompt: 'Find unused exports in src/',
