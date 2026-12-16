@@ -8,7 +8,7 @@
 // through its readInput / ask / select hooks, so the agent and the commands don't change.
 import { c, bg, RESET, setSink, truncate, width as visible, pickRow, modeColor, modeName, stripAnsi } from '../ui.js';
 import { homeScreen } from '../home.js';
-import { rankSuggestions, fileSuggestions } from '../suggest.js';
+import { rankSuggestions, fileSuggestions, slashAt } from '../suggest.js';
 import { Transcript } from './vt.js';
 import { createKeyParser } from './keys.js';
 import { Editor } from './editor.js';
@@ -119,7 +119,8 @@ export function createTui(opts) {
         : c.light('/' + it.name) + (it.args ? c.grey(' ' + it.args) : '') + '  ' + c.grey(truncate(it.desc || '', Math.max(10, w - 34)));
       return pickRow(text, sel, w - 2);
     });
-    rows.push(c.grey(`  ↑↓ select · tab ${l.kind === 'file' ? 'insert' : 'complete'} · enter ${l.kind === 'file' ? 'insert' : 'run'} · esc close`));
+    const inserts = l.kind === 'file' || l.kind === 'inline';
+    rows.push(c.grey(`  ↑↓ select · tab ${inserts ? 'insert' : 'complete'} · enter ${inserts ? 'insert' : 'run'} · esc close`));
     const top = bottom - rows.length;
     rows.forEach((r, i) => { fill(canvas, top + i, col, w, back); put(canvas, top + i, col + 1, back + r.split(RESET).join(RESET + back)); });
   }
@@ -288,6 +289,14 @@ export function createTui(opts) {
       st.list = items.length ? { kind: 'slash', items, sel: 0 } : null;
       return;
     }
+    // "/" later in the message (after a space or on a new line): skills and custom commands,
+    // inserted where you are typing, so you can name a skill in the middle of a request.
+    const q = st.asking ? null : slashAt(t, editor.cursor);
+    if (q !== null) {
+      const items = rankSuggestions((opts.getItems?.() ?? []).filter((it) => it.kind && it.kind !== 'builtin'), q);
+      st.list = items.length ? { kind: 'inline', items, sel: 0, mention: q } : null;
+      return;
+    }
     st.list = null;
   }
 
@@ -302,6 +311,13 @@ export function createTui(opts) {
       editor.text = editor.text.slice(0, start) + it.name + editor.text.slice(at);
       editor.cursor = start + it.name.length;
       if (it.dir) updateList(); // a folder opens it, so you can keep going down
+      return null;
+    }
+    if (l.kind === 'inline') { // Tab and Enter both put "/name " in place; Enter doesn't send yet
+      const at = editor.cursor;
+      const start = at - l.mention.length;
+      editor.text = editor.text.slice(0, start) + it.name + ' ' + editor.text.slice(at);
+      editor.cursor = start + it.name.length + 1;
       return null;
     }
     editor.set('/' + it.name + (enter && !it.args ? '' : ' '));

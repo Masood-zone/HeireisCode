@@ -53,14 +53,14 @@ test('tui: the wordmark fits a 100-column terminal and has a narrow size', () =>
 });
 
 /** A full-screen app with stdout captured; run(fn) gets { tui, screen, send } and cleans up. */
-async function withTui(fn) {
+async function withTui(fn, { items = [] } = {}) {
   const { createTui } = await import('../src/tui/app.js');
   const { stripAnsi } = await import('../src/ui.js');
   const written = [];
   const realWrite = process.stdout.write;
   const tick = () => new Promise((r) => setTimeout(r, 40));
   process.stdout.write = (s) => { written.push(String(s)); return true; };
-  const tui = createTui({ getState: () => ({ mode: 'auto', model: 'm', busy: false, todos: [], files: [], cwd: '~', version: 'x', tip: '' }), getItems: () => [], getCwd: () => process.cwd() });
+  const tui = createTui({ getState: () => ({ mode: 'auto', model: 'm', busy: false, todos: [], files: [], cwd: '~', version: 'x', tip: '' }), getItems: () => items, getCwd: () => process.cwd() });
   const send = async (text) => { const p = tui.readInput(); process.stdin.emit('data', text + '\r'); return p; };
   // Everything drawn since the last call (the first call: since start), after the next frame.
   const screen = async () => { tui.redraw(); await tick(); const s = stripAnsi(written.join('')); written.length = 0; return s; };
@@ -95,4 +95,26 @@ test('tui: /clear typed on the home screen stays on the home screen', async () =
     tui.clearSession();
     assert.match(await screen(), /HeireisTechCompany/);
   });
+});
+
+test('tui: "/" later in the message lists skills and inserts the picked one', async () => {
+  const items = [
+    { name: 'help', desc: 'all commands', kind: 'builtin' },
+    { name: 'review', desc: 'review the diff', kind: 'skill', args: '<task>' },
+    { name: 'release', desc: 'cut a release', kind: 'command' },
+  ];
+  await withTui(async ({ tui, screen }) => {
+    const p = tui.readInput();
+    await screen();
+    process.stdin.emit('data', 'please /');
+    let s = await screen();
+    assert.match(s, /\/review/);
+    assert.match(s, /\/release/);
+    assert.doesNotMatch(s, /\/help/); // built-in commands only run from the start of the prompt
+    process.stdin.emit('data', 'rev');
+    assert.doesNotMatch(await screen(), /\/release/);
+    process.stdin.emit('data', '\r'); // Enter inserts the skill; it doesn't send the message
+    process.stdin.emit('data', 'this file\r');
+    assert.equal(await p, 'please /review this file');
+  }, { items });
 });

@@ -62,6 +62,7 @@ export function skillsPrompt(skills) {
   const list = [...skills.values()].map((s) => `- ${s.name}: ${short(s.description)}`).join('\n');
   return `\n\n# Skills
 Skills are expert playbooks for specific kinds of work. Before starting a task, check whether one of these matches it. If one does, call use_skill with its name FIRST and follow its instructions. A skill may point to more files in its folder: read them with read_file using the absolute paths it gives.
+When the user names skills in their message as /skill-name (e.g. "fix the header /senior-frontend"), call use_skill for each one named before you start. A task can use several skills: load every one that applies, not just the first.
 ${list}`;
 }
 
