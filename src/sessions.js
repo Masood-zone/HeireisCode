@@ -1,5 +1,5 @@
 // Saving and resuming conversations. One JSON file per session, grouped by project folder:
-//   ~/.heireischat/sessions/<project-folder-key>/<session-id>.json
+//   ~/.hierieschat/sessions/<project-folder-key>/<session-id>.json
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';

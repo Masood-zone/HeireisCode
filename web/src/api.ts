@@ -5,7 +5,7 @@
 // The token arrives once, in the URL fragment that `h-chat web` opens (#token=…). It is read at
 // start-up, removed from the address bar, kept in memory only and sent as a header.
 
-export const TOKEN_HEADER = 'x-heireis-token';
+export const TOKEN_HEADER = 'x-hieries-token';
 
 // ── Types (mirror src/server.js and the event list at the top of src/agent.js) ──
 export type Mode = 'auto' | 'manual' | 'plan' | 'ultracode';
@@ -177,7 +177,7 @@ export function setToken(t: string | null) { token = t; }
 
 // ── Requests ────────────────────────────────────────────────────────────────
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  if (!token) throw new ApiError(401, 'No token. Open HeireisCode from the link that "h-chat web" printed.');
+  if (!token) throw new ApiError(401, 'No token. Open HieriesCode from the link that "h-chat web" printed.');
   const headers: Record<string, string> = { [TOKEN_HEADER]: token };
   if (body !== undefined) headers['content-type'] = 'application/json';
   let res: Response;
@@ -240,7 +240,7 @@ export const api = {
 export function uploadFile(file: File, onProgress: (share: number) => void = () => {}): { done: Promise<UploadInfo>; abort: () => void } {
   const xhr = new XMLHttpRequest();
   const done = new Promise<UploadInfo>((resolve, reject) => {
-    if (!token) { reject(new ApiError(401, 'No token. Open HeireisCode from the link that "h-chat web" printed.')); return; }
+    if (!token) { reject(new ApiError(401, 'No token. Open HieriesCode from the link that "h-chat web" printed.')); return; }
     xhr.open('POST', '/api/uploads');
     xhr.setRequestHeader(TOKEN_HEADER, token);
     xhr.setRequestHeader('content-type', 'application/octet-stream');

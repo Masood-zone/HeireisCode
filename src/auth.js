@@ -1,5 +1,5 @@
 // Login. `h-chat login` checks an API key with the provider and saves it in
-// ~/.heireischat/config.json, which only your user account can read. The published package
+// ~/.hierieschat/config.json, which only your user account can read. The published package
 // reads keys only from there and from real environment variables: it never loads .env files, so
 // you have to log in before you can use it. A git checkout (development) still reads .env files too.
 import fs from 'node:fs';
@@ -14,7 +14,7 @@ export const EXTRA_LOGINS = {
   tavily: { id: 'tavily', name: 'Tavily', keyEnv: 'TAVILY_API_KEY', site: 'https://app.tavily.com' },
 };
 
-/** True when HeireisChat runs from a git checkout rather than an installed package. */
+/** True when HieriesChat runs from a git checkout rather than an installed package. */
 export const isDevCheckout = (dir) => fs.existsSync(path.join(dir, '.git'));
 
 /** The saved keys: { ENV_NAME: key }. */

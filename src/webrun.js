@@ -1,6 +1,6 @@
 // Remembers the running `h-chat web` server, so a second `h-chat web` opens the one that is
 // already running (on the folder it was started in) instead of starting another server.
-//   ~/.heireischat/web.json  { pid, port, token }   readable only by you, like config.json
+//   ~/.hierieschat/web.json  { pid, port, token }   readable only by you, like config.json
 import fs from 'node:fs';
 import path from 'node:path';
 import { HOME } from './config.js';

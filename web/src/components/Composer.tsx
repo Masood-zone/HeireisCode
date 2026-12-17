@@ -16,7 +16,7 @@ export const BUILTIN_COMMANDS: CommandInfo[] = [
   { name: 'model', description: 'Pick or set the model', kind: 'builtin', scope: null },
   { name: 'mode', description: 'Permission mode: auto, manual, plan or UltraCode', kind: 'builtin', scope: null },
   { name: 'new', description: 'Start a new session', kind: 'builtin', scope: null },
-  { name: 'btw', description: 'Ask a side question without stopping HeireisCode', kind: 'builtin', scope: null },
+  { name: 'btw', description: 'Ask a side question without stopping HieriesCode', kind: 'builtin', scope: null },
   { name: 'rewind', description: 'Put files back to before an earlier message', kind: 'builtin', scope: null },
   { name: 'undo', description: "Undo the last reply's file changes", kind: 'builtin', scope: null },
   { name: 'compact', description: 'Summarise older messages to free up context', kind: 'builtin', scope: null },
@@ -277,7 +277,7 @@ export function Composer(props: ComposerProps) {
               }
               if (e.key === 'Tab' && e.shiftKey && mode && onModeChange && mode !== 'ultracode') { e.preventDefault(); onModeChange(nextMode(mode)); }
             }}
-            placeholder={disabled ?? placeholder ?? (running ? 'Ask a follow-up while HeireisCode works…' : 'Ask HeireisCode to build, fix or explain…')}
+            placeholder={disabled ?? placeholder ?? (running ? 'Ask a follow-up while HieriesCode works…' : 'Ask HieriesCode to build, fix or explain…')}
             className="block max-h-60 w-full resize-none bg-transparent text-[15px] leading-[1.55] outline-none placeholder:text-faint disabled:cursor-not-allowed"
           />
           {notice && <p role="alert" className="mt-1.5 text-[13px] text-danger">{notice}</p>}

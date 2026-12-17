@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "HeireisChat",
+      "label": "HieriesChat",
       "type": "shell",
       "command": "h-chat",
       "options": { "cwd": "${workspaceFolder}" },
@@ -11,7 +11,7 @@
       "presentation": { "reveal": "always", "panel": "dedicated", "focus": true, "clear": true }
     },
     {
-      "label": "HeireisChat: continue",
+      "label": "HieriesChat: continue",
       "type": "shell",
       "command": "h-chat",
       "args": ["-c"],

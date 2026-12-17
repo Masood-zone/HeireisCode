@@ -1,9 +1,9 @@
-# HeireisChat CLI (`h-chat`)
+# HieriesChat CLI (`h-chat`)
 
 An AI coding agent for your terminal **and your browser**. Ask it something in plain language and it reads your project, edits and creates files, and runs commands, asking you before it changes anything. It uses NVIDIA NIM models by default (`qwen/qwen4-35b-a3b`; also `moonshotai/kimi-k3.1-pro` with a 400K-token context, `nvidia/nemotron-3.5-super-vl-120b-a12b` and `z-ai/glm-5.3-flash`) and works with other providers too.
 
 ```
-                                                                           HeireisTechCompany
+                                                                           HieriesTechCompany
  ██    ██ ████████ ██████ ██████   ████████ ██████   ██████   ██████ ██    ██   ████   ██████
  ██    ██│██───────  ██┌──██────██ ██───────  ██┌──██ ──────██ ──────██    ██│██ ───██   ██┌──
  ████████│██████     ██│  ██████ ──██████     ██│    ████   ██│      ████████│████████│  ██│
@@ -19,14 +19,14 @@ An AI coding agent for your terminal **and your browser**. Ask it something in p
   shift+tab switch mode   /model model               @ attach file   alt+v image   / commands
 ```
 
-**New in 2.5: Cavalry and Infantry, and attach any file.** HeireisChat can now delegate: it sends **Cavalry** generals to lead large objectives and **Infantry** soldiers to carry out single tasks, each in its own context, all sharing your 40 requests a minute without going over. In HeireisCode you can attach any file (PDF, Word, Excel, PowerPoint, zip, audio, video, images). [Cavalry and Infantry](#cavalry-and-infantry-agents-that-delegate) · [Attaching files](#attaching-files) · [Rate limits](#rate-limits).
+**New in 2.5: Cavalry and Infantry, and attach any file.** HieriesChat can now delegate: it sends **Cavalry** generals to lead large objectives and **Infantry** soldiers to carry out single tasks, each in its own context, all sharing your 40 requests a minute without going over. In HieriesCode you can attach any file (PDF, Word, Excel, PowerPoint, zip, audio, video, images). [Cavalry and Infantry](#cavalry-and-infantry-agents-that-delegate) · [Attaching files](#attaching-files) · [Rate limits](#rate-limits).
 
-**New in 2.4: HeireisCode, the web app.** Run `h-chat web` in any project and the same agent opens in your browser, with your sessions, a side panel for changes, plan and files, and settings for models, keys and skills. [More below](#use-it-in-the-browser-heireiscode).
+**New in 2.4: HieriesCode, the web app.** Run `h-chat web` in any project and the same agent opens in your browser, with your sessions, a side panel for changes, plan and files, and settings for models, keys and skills. [More below](#use-it-in-the-browser-hieriescode).
 
 ## Quick start
 
 ```bash
-npm install -g @heireistechcompany/heireischat-cli
+npm install -g @hieriestechcompany/hierieschat-cli
 h-chat login
 cd your-project
 h-chat          # in the terminal
@@ -40,16 +40,16 @@ You need **Node.js 20.12 or newer** (<https://nodejs.org>). Check with `node -v`
 Install it **globally**. Keep the `-g`:
 
 ```bash
-npm install -g @heireistechcompany/heireischat-cli
+npm install -g @hieriestechcompany/hierieschat-cli
 ```
 
-The `-g` (global) flag installs the `h-chat` command (`heireis` is an alias) on your PATH, so you can run it from **any folder** on your machine, in any terminal. Without `-g`, npm only adds the package to the `node_modules` of the folder you happen to be in, and typing `h-chat` gives "command not found".
+The `-g` (global) flag installs the `h-chat` command (`hieries` is an alias) on your PATH, so you can run it from **any folder** on your machine, in any terminal. Without `-g`, npm only adds the package to the `node_modules` of the folder you happen to be in, and typing `h-chat` gives "command not found".
 
 Other package managers, also global:
 
 ```bash
-pnpm add -g @heireistechcompany/heireischat-cli
-yarn global add @heireistechcompany/heireischat-cli
+pnpm add -g @hieriestechcompany/hierieschat-cli
+yarn global add @hieriestechcompany/hierieschat-cli
 ```
 
 Check that it worked:
@@ -68,7 +68,7 @@ h-chat --version
   mkdir -p ~/.npm-global && npm config set prefix ~/.npm-global
   echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.bashrc   # or ~/.zshrc
   source ~/.bashrc
-  npm install -g @heireistechcompany/heireischat-cli
+  npm install -g @hieriestechcompany/hierieschat-cli
   ```
 
   A Node version manager such as [nvm](https://github.com/nvm-sh/nvm) avoids this problem altogether.
@@ -86,7 +86,7 @@ h-chat --version
 h-chat login
 ```
 
-Paste the key when asked (it shows as `***`). It is checked with NVIDIA and saved to `~/.heireischat/config.json`, readable only by you. It is never stored in your projects, and `.env` files are not read.
+Paste the key when asked (it shows as `***`). It is checked with NVIDIA and saved to `~/.hierieschat/config.json`, readable only by you. It is never stored in your projects, and `.env` files are not read.
 
 | Command | What it does |
 |---|---|
@@ -162,22 +162,22 @@ Menus (permission prompts, plan approval, `/mode`, `/model`, `/theme`, `/resume`
 
 The prompt grows with what you type: long lines wrap, the frame and status line stay under the last row, and the message shows in full in the transcript.
 
-**Images and files.** Every model is sent images as pictures (PNG, JPEG, GIF, WebP); set `"vision": false` in a model's `modelOptions` to send it a note instead. The attachments in one message can add up to 16 GB. Clipboard images are saved to `~/.heireischat/images/`.
+**Images and files.** Every model is sent images as pictures (PNG, JPEG, GIF, WebP); set `"vision": false` in a model's `modelOptions` to send it a note instead. The attachments in one message can add up to 16 GB. Clipboard images are saved to `~/.hierieschat/images/`.
 
 **Quick edits skip thinking.** A short, clear edit such as "make the submit button blue" runs with extended thinking off and low effort, so it is done in seconds. Questions, bugs, refactors, multi-step or project-wide work keep your normal setting, and "think hard" (or "ultrathink") in a message asks for more. Turn this off with `/think auto` or `"autoThinking": false`.
 
 **Undo.** Every file the agent writes, edits, appends to or moves is recorded per reply. `/undo` puts back the last reply's changes; `/rewind` (or `Esc` `Esc`) lets you pick how far back. If you changed one of those files yourself since, it asks before overwriting your changes. The model is told what was undone. Checkpoints last for the running session (not after `/resume` in a new process), and changes made by shell commands are not undone.
 
-## Use it in the browser (HeireisCode)
+## Use it in the browser (HieriesCode)
 
-HeireisCode is the web app that ships with the package. There is nothing else to install: after `npm install -g`, run this in the project you want to work on:
+HieriesCode is the web app that ships with the package. There is nothing else to install: after `npm install -g`, run this in the project you want to work on:
 
 ```bash
 cd your-project
 h-chat web
 ```
 
-It starts HeireisCode on your own computer and opens it in your browser. It runs the same agent as the terminal and uses the same keys, settings and saved conversations, so you can start a task in one and continue it in the other.
+It starts HieriesCode on your own computer and opens it in your browser. It runs the same agent as the terminal and uses the same keys, settings and saved conversations, so you can start a task in one and continue it in the other.
 
 What you get:
 
@@ -192,13 +192,13 @@ What you get:
 
 | Command | What it does |
 |---|---|
-| `h-chat web` | Start HeireisCode for the current folder and open it in your browser |
+| `h-chat web` | Start HieriesCode for the current folder and open it in your browser |
 | `h-chat web --port 5000` | Use another port (default 4517; if that is busy, any free port is used) |
 | `h-chat web --no-open` | Print the link instead of opening the browser |
 
 **Privacy and safety.** The server listens on `127.0.0.1` only, so no other machine can reach it. The link carries a one-time token, so open the tab it launches (or the printed link) and keep that link private, because it can run commands on your computer. Press **Ctrl+C** in the terminal to stop it.
 
-Run `h-chat web` again in another folder and it opens the HeireisCode that is already running on that folder, instead of starting a second one. In the app, press `?` for the keyboard shortcuts; Ctrl/Cmd+K searches your sessions, and Settings can turn on a notification for when a reply finishes or needs approval while you're in another tab.
+Run `h-chat web` again in another folder and it opens the HieriesCode that is already running on that folder, instead of starting a second one. In the app, press `?` for the keyboard shortcuts; Ctrl/Cmd+K searches your sessions, and Settings can turn on a notification for when a reply finishes or needs approval while you're in another tab.
 
 ## What it can do
 
@@ -217,7 +217,7 @@ It reads, lists and searches files; creates, overwrites, appends to, edits and m
 
 - Start in a mode: `h-chat --mode manual` (or `auto`, `plan`, `ultracode`). `--dangerously-skip-permissions` is the same as `--mode ultracode`.
 - Change it in a session: `/mode` (picker) or `/mode manual`. **Shift+Tab** cycles Auto → Manual → Plan. UltraCode is only reachable with `/mode ultracode` or `--mode`, and `/mode` makes you type `yes` first.
-- `/mode` saves your choice as the default (`"permissions": { "mode": "auto" }` in `~/.heireischat/settings.json`), except Plan, which is for one task at a time. A team can set a default per project in `.heireischat/settings.json`.
+- `/mode` saves your choice as the default (`"permissions": { "mode": "auto" }` in `~/.hierieschat/settings.json`), except Plan, which is for one task at a time. A team can set a default per project in `.hierieschat/settings.json`.
 - At each prompt you can choose **yes**, **yes for the rest of this session**, or **no, and tell it what to do instead**.
 - In Auto mode a command runs on its own only if every part of it (split on `&&`, `;`, `|`) is on the safe list and nothing in it looks destructive. Anything it doesn't recognise asks.
 
@@ -226,12 +226,12 @@ It reads, lists and searches files; creates, overwrites, appends to, edits and m
 Use it for bigger changes, when you want to agree on the approach before any file is touched.
 
 1. `/plan add a login page` (or Shift+Tab to **⏸ plan mode on**, then describe the task).
-2. HeireisChat explores the project read-only and may ask you questions.
+2. HieriesChat explores the project read-only and may ask you questions.
 3. It shows the plan and asks **Would you like to proceed?**
    - **Yes, and auto-accept edits** switches to Auto and it starts building.
    - **Yes, and manually approve edits** switches to Manual.
    - **No, keep planning** lets you say what to change; it revises the plan and asks again.
-4. Plans are saved to `~/.heireischat/plans/`. `/plan show` prints the current one; `/plan off` leaves plan mode.
+4. Plans are saved to `~/.hierieschat/plans/`. `/plan show` prints the current one; `/plan off` leaves plan mode.
 
 ### Safety
 
@@ -241,7 +241,7 @@ Use it for bigger changes, when you want to agree on the approach before any fil
 
 ## Cavalry and Infantry: agents that delegate
 
-HeireisChat can hand work to agents of its own. Each one works in its own context and returns only a short report, so your conversation stays small however much reading and editing they do.
+HieriesChat can hand work to agents of its own. Each one works in its own context and returns only a short report, so your conversation stays small however much reading and editing they do.
 
 - **Cavalry** (agents, the generals) take a large objective, such as a feature across many files, a refactor or a migration. A general looks at the project, splits the objective into tasks, sends Infantry for the parts that can be done separately, does tightly connected parts itself, checks the soldiers' work, and reports back.
 - **Infantry** (sub-agents, the soldiers) carry out one concrete task. A **scout** (read-only) explores and answers a question. A soldier sent to **write** may change only the files it was given, and nobody else may change them while it works.
@@ -251,11 +251,11 @@ The chain of command: **your conversation** can send Cavalry and Infantry, **Cav
 What you see:
 
 - **Terminal**: one line per agent when it starts and when it finishes, indented under whoever sent it, a line when one has to wait (for a free slot, the rate limit or your approval), and a spinner that counts who is working. `/agents` lists them with their state, the requests each made and the files they changed. Approval prompts say which soldier is asking.
-- **HeireisCode**: a card per agent, the Forces tree in the side panel, and a Stop button on each running agent (stopping one leaves the others working).
+- **HieriesCode**: a card per agent, the Forces tree in the side panel, and a Stop button on each running agent (stopping one leaves the others working).
 
 Safety: agents follow your permission mode. In Plan mode only read-only scouts can be sent. `/undo` and Rewind also put back what agents changed. While a soldier works, its files are claimed: a write to them from anyone else is refused with a message naming the soldier.
 
-**Your own agent types.** Besides the built-in `cavalry`, `infantry` (can write) and `infantry-scout` (read-only), you can add types as Markdown files in `.heireischat/agents/` (per project) or `~/.heireischat/agents/` (yours). The model sees each type's description and picks one by name:
+**Your own agent types.** Besides the built-in `cavalry`, `infantry` (can write) and `infantry-scout` (read-only), you can add types as Markdown files in `.hierieschat/agents/` (per project) or `~/.hierieschat/agents/` (yours). The model sees each type's description and picks one by name:
 
 ```markdown
 ---
@@ -279,7 +279,7 @@ You review code. Look for bugs, unhandled errors and missing tests, and report t
 
 ## Attaching files
 
-You can attach a file of any kind. HeireisChat works out what it is and gives the model what it can use:
+You can attach a file of any kind. HieriesChat works out what it is and gives the model what it can use:
 
 | File | What the model gets |
 |---|---|
@@ -290,13 +290,13 @@ You can attach a file of any kind. HeireisChat works out what it is and gives th
 | Zip archives | A list of what is inside |
 | Audio, video, anything else | Its name, type, size and where it is saved, so the agent can work on it with its tools (for example a command-line converter) |
 
-In **HeireisCode**, drop files on the page, paste them, or use the paperclip. Each one uploads straight away with a progress bar, and its chip then shows what was found (pages, sheets, slides). A file can be up to 8 GB (`"maxUploadBytes"` in settings), and the files in one message up to 16 GB together. Big files are read only as far as needed: a large text file goes in by its start and the model reads on from the file; PDF, Office and zip files over 512 MB are kept and passed by path, without their text. If you press Enter before the uploads finish, the message is sent as soon as they do. Uploads are kept in `~/.heireischat/uploads/` and deleted with their conversation.
+In **HieriesCode**, drop files on the page, paste them, or use the paperclip. Each one uploads straight away with a progress bar, and its chip then shows what was found (pages, sheets, slides). A file can be up to 8 GB (`"maxUploadBytes"` in settings), and the files in one message up to 16 GB together. Big files are read only as far as needed: a large text file goes in by its start and the model reads on from the file; PDF, Office and zip files over 512 MB are kept and passed by path, without their text. If you press Enter before the uploads finish, the message is sent as soon as they do. Uploads are kept in `~/.hierieschat/uploads/` and deleted with their conversation.
 
 In the **terminal**, drag or paste a file in (or `@path` for project files); PDFs and Office files are read the same way.
 
 ## Conversations are saved
 
-Every conversation is saved as you go to `~/.heireischat/sessions/`, grouped by project folder (the 30 most recent per folder are kept). If you close the terminal or interrupt a task, run `h-chat -c` and type `continue`. Saved conversations contain the files the agent read, and they stay on your machine.
+Every conversation is saved as you go to `~/.hierieschat/sessions/`, grouped by project folder (the 30 most recent per folder are kept). If you close the terminal or interrupt a task, run `h-chat -c` and type `continue`. Saved conversations contain the files the agent read, and they stay on your machine.
 
 ## Rate limits
 
@@ -306,12 +306,12 @@ All of them share **one request queue per key**, so together they never go over 
 
 - A request takes its slot before it is sent. Requests that have to wait are let through one at a time as the minute frees up, never in a burst.
 - **Your conversation goes first.** Infantry can't use the last 4 slots of each minute and Cavalry the last 2, so the conversation you're watching never freezes behind agents working in the background.
-- The count is **shared between h-chat processes** (a small file per key in `~/.heireischat/rate/`), so the terminal, HeireisCode and several terminals together stay under 40 too.
+- The count is **shared between h-chat processes** (a small file per key in `~/.hierieschat/rate/`), so the terminal, HieriesCode and several terminals together stay under 40 too.
 - If the server still says to wait (another tool using the same key), h-chat waits as long as it says and retries.
 
-`/agents` in the terminal and the side panel in HeireisCode show the requests this minute, how many are waiting, and who made them.
+`/agents` in the terminal and the side panel in HieriesCode show the requests this minute, how many are waiting, and who made them.
 
-**More keys for your agents (optional).** If you have more than one NVIDIA key (`h-chat login nvidia-work`), you can let Cavalry and Infantry spread their requests over them. Your conversation keeps its own key, and each agent request goes to the pooled key with the most room left that minute. List the keys in `.heireischat/settings.local.json` (or your user settings):
+**More keys for your agents (optional).** If you have more than one NVIDIA key (`h-chat login nvidia-work`), you can let Cavalry and Infantry spread their requests over them. Your conversation keeps its own key, and each agent request goes to the pooled key with the most room left that minute. List the keys in `.hierieschat/settings.local.json` (or your user settings):
 
 ```json
 { "keyPool": ["nvidia", "nvidia-work"] }
@@ -343,14 +343,14 @@ Any OpenAI-compatible provider works. Log in with `h-chat login <provider>`, the
 | Setting | How to set | Default |
 |---|---|---|
 | API keys | `h-chat login`, or environment variables | — |
-| Model | `/model`, `-m`, `"model"` in settings, or `HEIREIS_MODEL` | `qwen/qwen4-35b-a3b` |
-| Max tokens per reply | `HEIREIS_MAX_TOKENS` | 65536 |
-| Stream idle timeout | `"streamIdleTimeout"` (seconds) or `HEIREIS_STREAM_IDLE_MS` | 120 s. A reply that sends nothing for this long is retried (up to 3 times) if nothing has been shown yet |
+| Model | `/model`, `-m`, `"model"` in settings, or `HIERIES_MODEL` | `qwen/qwen4-35b-a3b` |
+| Max tokens per reply | `HIERIES_MAX_TOKENS` | 65536 |
+| Stream idle timeout | `"streamIdleTimeout"` (seconds) or `HIERIES_STREAM_IDLE_MS` | 120 s. A reply that sends nothing for this long is retried (up to 3 times) if nothing has been shown yet |
 | Fallback model | `"fallbackModel"` in settings | none |
 | Helper model | `"auxModel"`: a cheaper model for compaction summaries, and for Cavalry and Infantry unless `"cavalryModel"` / `"infantryModel"` are set | the main model |
 | Agents | `"maxCavalry"`, `"maxInfantry"`, `"maxAgentsPerTurn"` and more ([Cavalry and Infantry](#cavalry-and-infantry-agents-that-delegate)) | 2, 3, 12 |
 | Key pool | `"keyPool": ["nvidia", "nvidia-work"]`: NVIDIA keys Cavalry and Infantry may share ([Rate limits](#rate-limits)) | off |
-| Biggest upload | `"maxUploadBytes"` in HeireisCode, per file | 8 GB |
+| Biggest upload | `"maxUploadBytes"` in HieriesCode, per file | 8 GB |
 | Planning model | `"planModel"`: used while the mode is Plan | the main model |
 | Check after edits | `"verifyCommand"`, e.g. `"pnpm test"`: runs when the model has changed files and says it's done; failures go back to it (`"verifyMaxAttempts"`, default 2) | off |
 | Clearing old tool output | At 50% of the context window, old file reads and command output are replaced by a short note (the last 8 stay). `"pruneToolResults": false` turns it off; `"pruneThreshold": 0.5` tunes it. Anthropic does this on its server instead | on |
@@ -360,10 +360,10 @@ Any OpenAI-compatible provider works. Log in with `h-chat login <provider>`, the
 | Thinking shown | `/think`, `--thinking` / `--no-thinking` | on |
 | Skip thinking on quick edits | `/think auto`, `"autoThinking": false` | on |
 | Models that read images | `"vision": false` in a model's `modelOptions` turns images off for it | all models |
-| Full screen | `"tui": false`, `--inline` or `HEIREIS_INLINE=1` for the classic scrollback mode | on |
-| Data folder | `HEIREIS_CONFIG_DIR` | `~/.heireischat` |
+| Full screen | `"tui": false`, `--inline` or `HIERIES_INLINE=1` for the classic scrollback mode | on |
+| Data folder | `HIERIES_CONFIG_DIR` | `~/.hierieschat` |
 
-Settings files: `~/.heireischat/settings.json` (yours), `.heireischat/settings.json` (per project, commit it) and `.heireischat/settings.local.json` (per project, personal). Later files win; `/config` shows what is in effect.
+Settings files: `~/.hierieschat/settings.json` (yours), `.hierieschat/settings.json` (per project, commit it) and `.hierieschat/settings.local.json` (per project, personal). Later files win; `/config` shows what is in effect.
 
 ## Scripting: print mode, JSON, piping
 
@@ -382,18 +382,18 @@ In print mode nobody can answer permission prompts, so whatever the mode would a
 | Feature | How |
 |---|---|
 | Themes | `/theme` (dark, light, halo, halo-light, ocean, forest, purple, high-contrast, mono), or `--theme` |
-| Project memory | `/init` writes `HEIREIS.md`; `/memory add <note>`. Also reads `~/.heireischat/HEIREIS.md` and `HEIREIS.local.md`, and falls back to `AGENTS.md` / `CLAUDE.md` |
-| Custom commands | Markdown files in `.heireischat/commands/` or `~/.heireischat/commands/`; `/name args`, with `$ARGUMENTS` and `$1…$9` in the file |
+| Project memory | `/init` writes `HIERIES.md`; `/memory add <note>`. Also reads `~/.hierieschat/HIERIES.md` and `HIERIES.local.md`, and falls back to `AGENTS.md` / `CLAUDE.md` |
+| Custom commands | Markdown files in `.hierieschat/commands/` or `~/.hierieschat/commands/`; `/name args`, with `$ARGUMENTS` and `$1…$9` in the file |
 | Skills | Folders with a `SKILL.md` (see below); `/skills`, `/skills new <name>`, `/skills add <list>`, `/<skill> <task>` |
 | Hooks | `hooks` in settings (see below); `/hooks` lists them |
 | File mentions | `@src/app.js` or `@src/app.js#L10-40` attaches a file to your message |
-| Update notices | A line over the input says when an update is available (checked at most every 12 hours). Turn it off with `"autoUpdateCheck": false` or `HEIREIS_NO_UPDATE_CHECK=1` |
+| Update notices | A line over the input says when an update is available (checked at most every 12 hours). Turn it off with `"autoUpdateCheck": false` or `HIERIES_NO_UPDATE_CHECK=1` |
 | Long tasks | No limit on steps per task: the agent keeps going until it's done (Esc / Ctrl+C stops it). `--max-turns <n>` or `"maxTurns"` in settings sets a cap |
-| Auto-compact | At 80% of the model's context window, the older part of the conversation is summarized so the task can continue. Turn off with `"autoCompact": false` (or `HEIREIS_AUTO_COMPACT=0`); tune with `"autoCompactThreshold": 0.8` and `"contextWindow"` |
+| Auto-compact | At 80% of the model's context window, the older part of the conversation is summarized so the task can continue. Turn off with `"autoCompact": false` (or `HIERIES_AUTO_COMPACT=0`); tune with `"autoCompactThreshold": 0.8` and `"contextWindow"` |
 
 Model requests are built to make good use of the providers' prompt caches: the system prompt and tool list stay the same for the whole conversation (the permission mode is told in a note on your message instead), and old output is cleared in one go rather than bit by bit. `/stats` shows how much input was served from cache.
 
-`search` uses [ripgrep](https://github.com/BurntSushi/ripgrep) when `rg` is installed (faster, and it skips what `.gitignore` lists), otherwise its built-in search. `HEIREIS_NO_RIPGREP=1` forces the built-in one.
+`search` uses [ripgrep](https://github.com/BurntSushi/ripgrep) when `rg` is installed (faster, and it skips what `.gitignore` lists), otherwise its built-in search. `HIERIES_NO_RIPGREP=1` forces the built-in one.
 
 The `anthropic` provider talks to the Messages API directly through `@anthropic-ai/sdk`: prompt caching, adaptive thinking (shown when `/think` is on), effort, server-side clearing of old tool results, and server-side fallbacks when a request is declined on safety grounds (`"anthropicFallbacks": false` turns those off).
 
@@ -401,11 +401,11 @@ Web search uses Brave (`h-chat login brave`) or Tavily (`h-chat login tavily`) w
 
 ### Skills
 
-A skill is a playbook the model loads when a task matches it. HeireisChat ships with its own skills (`project-architecture`, `frontend-design`, `web-app-scaffold`, `debugging`, `testing`, `code-review`, `git-workflow`, `api-design`, `skill-creator`) plus a set from [claude-code-templates](https://www.aitmpl.com) (senior-backend/frontend/fullstack/security, typescript-expert, nextjs-best-practices, postgres-best-practices, docker-expert, mcp-builder and more). `h-chat skills list` shows them all. Add your own:
+A skill is a playbook the model loads when a task matches it. HieriesChat ships with its own skills (`project-architecture`, `frontend-design`, `web-app-scaffold`, `debugging`, `testing`, `code-review`, `git-workflow`, `api-design`, `skill-creator`) plus a set from [claude-code-templates](https://www.aitmpl.com) (senior-backend/frontend/fullstack/security, typescript-expert, nextjs-best-practices, postgres-best-practices, docker-expert, mcp-builder and more). `h-chat skills list` shows them all. Add your own:
 
 ```
-.heireischat/skills/<name>/SKILL.md     project skills (win over the rest)
-~/.heireischat/skills/<name>/SKILL.md   your skills
+.hierieschat/skills/<name>/SKILL.md     project skills (win over the rest)
+~/.hierieschat/skills/<name>/SKILL.md   your skills
 .claude/skills, ~/.claude/skills         read too, so existing Claude-style skills work
 ```
 
@@ -421,11 +421,11 @@ Install skills from claude-code-templates by pasting the catalog's install comma
 
 ```bash
 h-chat skills add "npx claude-code-templates@latest --skill development/senior-backend,productivity/humanizer"
-h-chat skills add development/docker-expert,development/mcp-builder --project   # into .heireischat/skills
+h-chat skills add development/docker-expert,development/mcp-builder --project   # into .hierieschat/skills
 h-chat skills remove docker-expert
 ```
 
-Without a flag, skills go to `~/.heireischat/skills`. Nothing in a skill is run during install. Skills whose licence forbids redistribution are skipped. The catalog downloads through GitHub's API (60 anonymous requests an hour); if a long list hits the limit, run the same command again later and only the missing skills are fetched.
+Without a flag, skills go to `~/.hierieschat/skills`. Nothing in a skill is run during install. Skills whose licence forbids redistribution are skipped. The catalog downloads through GitHub's API (60 anonymous requests an hour); if a long list hits the limit, run the same command again later and only the missing skills are fetched.
 
 Settings: `"skills": { "readClaudeDirs": false, "disabled": ["git-workflow"], "paths": ["../shared-skills"] }`.
 
@@ -449,7 +449,7 @@ Events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse` and `Sto
 The package can also be used from code. It uses the same logins as the CLI.
 
 ```js
-import { query } from '@heireistechcompany/heireischat-cli';
+import { query } from '@hieriestechcompany/hierieschat-cli';
 
 for await (const event of query({
   prompt: 'Find unused exports in src/',
@@ -470,7 +470,7 @@ The events are the same as `--output-format stream-json`, including `agent_start
 Set-up notes for VS Code (a task plus a `Ctrl+Esc` keybinding) and JetBrains (a terminal run configuration) are in the package's `integrations/` folder. Find it with:
 
 ```bash
-npm root -g     # then open @heireistechcompany/heireischat-cli/integrations
+npm root -g     # then open @hieriestechcompany/hierieschat-cli/integrations
 ```
 
 ## Update
@@ -482,7 +482,7 @@ h-chat update
 or reinstall the latest version globally (keep the `-g`):
 
 ```bash
-npm install -g @heireistechcompany/heireischat-cli@latest
+npm install -g @hieriestechcompany/hierieschat-cli@latest
 ```
 
 Your logins, settings and conversations are kept. `h-chat web` picks up the new web app the next time you start it.

@@ -5,9 +5,9 @@
 //   description: When and why to use this skill (the model sees only this until it loads it).
 //   ---
 // Searched in this order (first one wins when names clash):
-//   <project>/.heireischat/skills   project skills
-//   ~/.heireischat/skills           your skills
-//   <install>/skills                skills bundled with HeireisChat
+//   <project>/.hierieschat/skills   project skills
+//   ~/.hierieschat/skills           your skills
+//   <install>/skills                skills bundled with HieriesChat
 //   <project>/.claude/skills, ~/.claude/skills   Claude-style skills, for compatibility
 //                                   (turn off with "skills": { "readClaudeDirs": false })
 import fs from 'node:fs';

@@ -1,8 +1,8 @@
 {
-  "name": "heireiscode-web",
+  "name": "hieriescode-web",
   "private": true,
   "version": "0.1.0",
-  "description": "HeireisCode: the web app for the HeireisChat agent. Built into web/dist and served by `h-chat web`.",
+  "description": "HieriesCode: the web app for the HieriesChat agent. Built into web/dist and served by `h-chat web`.",
   "type": "module",
   "scripts": {
     "dev": "vite",

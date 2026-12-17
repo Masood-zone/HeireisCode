@@ -1,4 +1,4 @@
-// Install skills from claude-code-templates (aitmpl.com) into HeireisChat.
+// Install skills from claude-code-templates (aitmpl.com) into HieriesChat.
 //
 //   h-chat skills add "npx claude-code-templates@latest --skill development/senior-backend,…"
 //   h-chat skills add development/senior-backend,productivity/humanizer --bundle
@@ -6,9 +6,9 @@
 // The catalog's own installer runs in an empty temp folder (`npx claude-code-templates --skill …
 // --yes -d <tmp>`), which writes <tmp>/.claude/skills/<name>/. Each skill folder found there is
 // copied into one of:
-//   user     ~/.heireischat/skills            (default: this machine only)
-//   project  <project>/.heireischat/skills    (commit it to share with a project)
-//   bundle   <install>/skills                 (ships with HeireisChat itself, for the whole team)
+//   user     ~/.hierieschat/skills            (default: this machine only)
+//   project  <project>/.hierieschat/skills    (commit it to share with a project)
+//   bundle   <install>/skills                 (ships with HieriesChat itself, for the whole team)
 // Only files are copied. Nothing in a skill is run. Skills whose licence forbids copying or
 // redistribution are skipped (for the user target, --force installs them anyway).
 import fs from 'node:fs';
@@ -112,7 +112,7 @@ export function copySkills(found, dest, { force = false, allowRestricted = false
 
 /** Run claude-code-templates in an empty temp folder. Resolves to { tmp, output }. */
 export function fetchFromTemplates(specs, { log = () => {}, signal } = {}) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'heireis-skills-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hieries-skills-'));
   const args = ['-y', 'claude-code-templates@latest', '--skill', specs.join(','), '--yes', '-d', tmp];
   return new Promise((resolve, reject) => {
     // cwd = the empty temp folder, so npx isn't affected by the project's package.json.

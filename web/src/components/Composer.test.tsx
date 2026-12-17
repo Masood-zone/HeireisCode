@@ -70,7 +70,7 @@ describe('composer keyboard', () => {
 
 describe('composer popovers and chips', () => {
   const commands = [
-    { name: 'init', description: 'Write a HEIREIS.md', kind: 'builtin' as const, scope: null },
+    { name: 'init', description: 'Write a HIERIES.md', kind: 'builtin' as const, scope: null },
     { name: 'frontend-design', description: 'Distinctive UI', kind: 'skill' as const, scope: 'bundled' },
     { name: 'review', description: 'Review a file', kind: 'command' as const, scope: 'project' },
   ];

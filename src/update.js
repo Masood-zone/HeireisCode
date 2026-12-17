@@ -1,4 +1,4 @@
-// h-chat update: update HeireisChat in place.
+// h-chat update: update HieriesChat in place.
 //   1. If the install folder is a git checkout: git pull --ff-only, then reinstall dependencies.
 //   2. Otherwise, if the package is published on npm: npm install -g <package name>@latest.
 //   3. Otherwise explain how to make updates possible.
@@ -22,7 +22,7 @@ const newer = (a, b) => {
 
 export function selfUpdate(installDir) {
   const before = version(installDir);
-  console.log(`HeireisChat CLI ${before}`);
+  console.log(`HieriesChat CLI ${before}`);
   console.log(c.grey(`Installed in ${installDir}\n`));
 
   if (fs.existsSync(path.join(installDir, '.git'))) {
@@ -44,7 +44,7 @@ export function selfUpdate(installDir) {
     return 0;
   }
 
-  const name = pkg(installDir).name || 'heireischat-cli';
+  const name = pkg(installDir).name || 'hierieschat-cli';
   const view = run(`npm view ${name} version`, NPM_CWD);
   const latest = view.status === 0 ? view.stdout.trim() : null;
   if (latest) {
@@ -82,7 +82,7 @@ export function installedState(installDir) {
   return { version: version(installDir), revision: installedRevision(installDir) };
 }
 
-/** True when HeireisChat on disk is no longer what this process started from ("restart to update"). */
+/** True when HieriesChat on disk is no longer what this process started from ("restart to update"). */
 export function changedSince(installDir, start) {
   const now = installedState(installDir);
   return now.version !== start.version || (start.revision != null && now.revision !== start.revision);
@@ -115,7 +115,7 @@ export async function checkForUpdate(installDir, cacheFile, { maxAgeMs = 12 * 36
       if (behind !== null) available = Number(behind) > 0;
     }
   } else {
-    const latest = await runAsync(`npm view ${pkg(installDir).name || 'heireischat-cli'} version`, NPM_CWD, 15_000);
+    const latest = await runAsync(`npm view ${pkg(installDir).name || 'hierieschat-cli'} version`, NPM_CWD, 15_000);
     if (latest) available = newer(latest, start.version);
   }
   if (available !== null) {

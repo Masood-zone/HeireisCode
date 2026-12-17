@@ -1,11 +1,11 @@
-# HeireisChat CLI: next features plan
+# HieriesChat CLI: next features plan
 
 Status: draft for review, nothing implemented yet (2026-12-16, after 2.1.0).
 
 This plan compares `h-chat` 2.1.0 with the Claude Code CLI reference
-(https://code.claude.com/docs/en/cli-reference) and picks what is worth building for HeireisChat.
+(https://code.claude.com/docs/en/cli-reference) and picks what is worth building for HieriesChat.
 The aim is not to copy Claude Code. It is to take the ideas that make an agent CLI more useful for
-day-to-day coding, scripting and teams, and fit them to HeireisChat. The main provider is NVIDIA NIM,
+day-to-day coding, scripting and teams, and fit them to HieriesChat. The main provider is NVIDIA NIM,
 so every item has to work there first.
 
 ## Where h-chat stands today
@@ -70,7 +70,7 @@ Done when: each flag is in `--help` and the README, has a test, and the existing
 1. **Checkpoints and `/rewind`.** *Done in 2.2.0* (src/checkpoint.js): kept in memory for the running session;
    still open: keeping them on disk across `/resume`, and cutting the conversation back on rewind.
    Before any write, edit, move or append, keep the file's previous content
-   (per session, under `~/.heireischat/history/<session>/`). `/rewind` lists the user's messages; picking one
+   (per session, under `~/.hierieschat/history/<session>/`). `/rewind` lists the user's messages; picking one
    restores the files as they were then and, if asked, cuts the conversation back to that point.
    Commands run by `run_command` can't be undone; `/rewind` says so.
 2. **`accept-edits` mode.** File edits inside the project run without asking; commands still ask.
@@ -92,7 +92,7 @@ have a table-driven test.
 1. **MCP client.** Connect to MCP servers so users can add tools (GitHub, databases, browsers, docs) without
    changes to h-chat.
    - Transports: stdio first, then streamable HTTP. OAuth later.
-   - Config: `.heireischat/mcp.json` (project, shareable) and user-level; `--mcp-config <file|json>`,
+   - Config: `.hierieschat/mcp.json` (project, shareable) and user-level; `--mcp-config <file|json>`,
      `--strict-mcp-config`.
    - Commands: `h-chat mcp add <name> -- <command…>`, `h-chat mcp add --http <name> <url>`, `mcp list`,
      `mcp remove`, `/mcp` in a session.
@@ -102,12 +102,12 @@ have a table-driven test.
      load tool schemas on demand, because smaller NIM models get worse with long tool lists.
    - New dependency: the official MCP TypeScript SDK (`@modelcontextprotocol/sdk`). Load it lazily, as with
      the Anthropic SDK.
-2. **Custom agents.** Agent files in `.heireischat/agents/<name>.md` (frontmatter: description, tools, model,
+2. **Custom agents.** Agent files in `.hierieschat/agents/<name>.md` (frontmatter: description, tools, model,
    mode; the body is the prompt), `--agents <json|file>` for one run, `--agent <name>` to run the main session
    as that agent. The `task` tool takes an `agent` argument, so the model can pick "reviewer" or "test-writer".
 3. **More hook events.** `SessionEnd`, `PreCompact`, `SubagentStop`, `Notification` (the CLI is waiting for
    the user), plus `--include-hook-events` in stream-json output.
-4. **Output styles.** `.heireischat/output-styles/*.md` to change how the assistant writes (e.g. teaching
+4. **Output styles.** `.hierieschat/output-styles/*.md` to change how the assistant writes (e.g. teaching
    mode, terse mode) without replacing the system prompt; `/output-style` to switch.
 
 Done when: an MCP server from the official examples (e.g. the filesystem server) works end to end over stdio
@@ -115,7 +115,7 @@ and HTTP in a test, and a custom agent is used by `task` in a test.
 
 ## Phase 4: Workspace and housekeeping (medium to large)
 
-1. **Worktrees.** `h-chat -w [name]` creates a git worktree under `.heireischat/worktrees/<name>` on a new
+1. **Worktrees.** `h-chat -w [name]` creates a git worktree under `.hierieschat/worktrees/<name>` on a new
    branch and starts the session there, so several sessions can change the same repo without clashing.
    `-w #123` (GitHub PR number) checks out that PR's branch.
 2. **Background sessions.** `h-chat --bg "task"` starts a session with no terminal and prints its ID;
@@ -123,7 +123,7 @@ and HTTP in a test, and a custom agent is used by `task` in a test.
    supervisor process; do it after worktrees, since background work usually wants its own worktree.
 3. **`h-chat purge [path]`.** Delete saved conversations, checkpoints and history for a project
    (`--dry-run`, `-y`).
-4. **`h-chat import`.** Bring config over from other agents: `CLAUDE.md` → `HEIREIS.md`, `.claude/skills`,
+4. **`h-chat import`.** Bring config over from other agents: `CLAUDE.md` → `HIERIES.md`, `.claude/skills`,
    `.claude/commands`, `.claude/agents`, `.mcp.json`. Dry run first, then copy. Useful for users moving from
    other tools.
 5. **Images.** `@image.png` and pasted images, sent only to models that accept images (NIM's vision models);

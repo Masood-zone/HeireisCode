@@ -1,6 +1,6 @@
-// HeireisChat Agent SDK: run the HeireisChat agent from your own Node.js code.
+// HieriesChat Agent SDK: run the HieriesChat agent from your own Node.js code.
 //
-//   import { query } from 'heireischat-cli';
+//   import { query } from 'hierieschat-cli';
 //   for await (const event of query({ prompt: 'List the files here', cwd: process.cwd() })) {
 //     if (event.type === 'assistant') console.log(event.message.content);
 //     if (event.type === 'result') console.log('done:', event.result);

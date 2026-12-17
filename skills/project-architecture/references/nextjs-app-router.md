@@ -43,7 +43,7 @@ hooks/   stores/                      ← client hooks, client state (zustand)
 prisma/
   schema.prisma, migrations/, seed-*.ts
 public/                               ← static files, brand/ for logos
-AGENTS.md or HEIREIS.md               ← structure + commands for agents
+AGENTS.md or HIERIES.md               ← structure + commands for agents
 .env.example, README.md
 ```
 

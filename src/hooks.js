@@ -1,11 +1,11 @@
 // Hooks: shell commands that run at points in the agent loop, configured in settings.json:
 //
 //   "hooks": {
-//     "PreToolUse":  [{ "matcher": "run_command|Bash", "command": "node .heireischat/hooks/check.js" }],
+//     "PreToolUse":  [{ "matcher": "run_command|Bash", "command": "node .hierieschat/hooks/check.js" }],
 //     "PostToolUse": [{ "matcher": "write_file|edit_file", "command": "npx prettier --write ." }],
 //     "UserPromptSubmit": [{ "command": "echo Today is %DATE%" }],
 //     "SessionStart": [{ "command": "git status --short" }],
-//     "Stop": [{ "command": "echo done >> .heireischat/log.txt" }]
+//     "Stop": [{ "command": "echo done >> .hierieschat/log.txt" }]
 //   }
 //
 // Each command receives a JSON description of the event on stdin.
@@ -25,7 +25,7 @@ function matches(matcher, names) {
 
 function runOne(command, input, cwd, timeoutMs) {
   return new Promise((resolve) => {
-    const child = spawn(command, { cwd, shell: true, windowsHide: true, env: { ...process.env, HEIREIS_PROJECT_DIR: cwd } });
+    const child = spawn(command, { cwd, shell: true, windowsHide: true, env: { ...process.env, HIERIES_PROJECT_DIR: cwd } });
     let stdout = '', stderr = '';
     child.stdout.on('data', (d) => { if (stdout.length < 50_000) stdout += d; });
     child.stderr.on('data', (d) => { if (stderr.length < 50_000) stderr += d; });

@@ -6,7 +6,7 @@ import { ShieldAlert } from 'lucide-react';
 import { api, ApiError, type Mode, type PermissionRequest, type Preview } from '../api';
 import { Diff } from './Diff';
 
-/** "Allow HeireisCode to run this command?" from the request's tool and subject. */
+/** "Allow HieriesCode to run this command?" from the request's tool and subject. */
 export function permissionTitle(r: PermissionRequest): string {
   const p = r.preview;
   const subject = r.subject ?? '';
@@ -25,7 +25,7 @@ export function permissionTitle(r: PermissionRequest): string {
       default: return r.title.toLowerCase();
     }
   })();
-  return `Allow HeireisCode to ${what}?`;
+  return `Allow HieriesCode to ${what}?`;
 }
 
 /** The line under the preview: why this asks. */
@@ -95,7 +95,7 @@ export function PermissionCard({ sessionId, request, mode }: { sessionId: string
 
       {denying ? (
         <form className="mt-4 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void answer('no', feedback); }}>
-          <label htmlFor={`fb-${request.id}`} className="sr-only">What should HeireisCode do instead?</label>
+          <label htmlFor={`fb-${request.id}`} className="sr-only">What should HieriesCode do instead?</label>
           <input id={`fb-${request.id}`} ref={feedbackBox} value={feedback} onChange={(e) => setFeedback(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setDenying(false); setTimeout(() => first.current?.focus()); } }}
             placeholder="What should it do instead? (Enter with nothing to just stop)"

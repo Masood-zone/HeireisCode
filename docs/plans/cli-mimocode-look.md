@@ -1,11 +1,11 @@
-# HeireisChat CLI: the MiMoCode look
+# HieriesChat CLI: the MiMoCode look
 
 Goal: make the `h-chat` terminal UI look and feel like MiMoCode's: a calm neutral grey
 base, one warm orange primary, indigo for structure, panels instead of boxes and rules.
 Copying MiMoCode's look is approved (2026-12-16). The **name and the halo-H logo stay
-HeireisChat's**. We take MiMoCode's visual language, not its brand.
+HieriesChat's**. We take MiMoCode's visual language, not its brand.
 
-This covers the CLI only. The HeireisCode web/desktop app keeps its own light-first direction
+This covers the CLI only. The HieriesCode web/desktop app keeps its own light-first direction
 (docs/design/).
 
 ## What MiMoCode is
@@ -32,7 +32,7 @@ panel. Each reply ends with a `▣ Mode · model · time` line. The prompt is a 
 left bar and a meta row (mode, model, provider).
 
 ## The constraint
-HeireisChat is an **inline** CLI: readline plus scrollback, not an alternate-screen TUI.
+HieriesChat is an **inline** CLI: readline plus scrollback, not an alternate-screen TUI.
 We keep it that way, because a full-screen rewrite would be a separate project and would
 lose scrollback, copy/paste and the tested input stack. We carry over every visual rule
 that works inline.
@@ -61,8 +61,8 @@ that works inline.
 5b. **Full-screen mode (decided 2026-12-16: the default; `h-chat --inline` keeps scrollback mode).**
    MiMoCode's centred home screen and retractable sidebar need the whole screen, so the
    interactive CLI gets a full-screen mode (alternate screen) with the same agent underneath:
-   - `src/home.js` + `src/wordmark.js`: the home screen. The pixel HEIREISCHAT wordmark
-     ("HEIREIS" primary, "CHAT" grey, a line outline one cell down-right), "HeireisTechCompany"
+   - `src/home.js` + `src/wordmark.js`: the home screen. The pixel HIERIESCHAT wordmark
+     ("HIERIES" primary, "CHAT" grey, a line outline one cell down-right), "HieriesTechCompany"
      over its top-right corner, the input panel, key hints, a tip, the folder bottom-left, the
      version bottom-right, and faint stars.
    - `src/tui/vt.js`: an in-memory transcript. `out()` in ui.js writes there instead of

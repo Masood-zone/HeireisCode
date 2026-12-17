@@ -144,7 +144,7 @@ export function pinnedContextWindow(provider, model) {
 
 export const specOf = (provider, model) => `${provider.id}:${model}`;
 
-/** Max tokens per reply for a provider: NVIDIA keeps HEIREIS_MAX_TOKENS or 64k, others their own safe limit. */
+/** Max tokens per reply for a provider: NVIDIA keeps HIERIES_MAX_TOKENS or 64k, others their own safe limit. */
 export const replyLimit = (provider, settings = {}) =>
   settings.maxTokens ?? (provider.type === 'nvidia' ? DEFAULT_MAX_TOKENS : provider.maxTokens ?? 8192);
 

@@ -1,5 +1,5 @@
 ---
-name: HeireisChat Code
+name: HieriesChat Code
 colors:
   surface: '#fbf9f4'
   surface-dim: '#dbdad5'
@@ -128,7 +128,7 @@ spacing:
 
 ## Brand & Style
 
-HeireisChat Code is a calm, focused desktop-style web application for an AI coding agent. Designed for software engineers and technical builders who spend hours in deep focus, the interface evokes the warmth and clarity of fine stationery—bright, tactile, and unhurried—rather than the harsh, high-contrast fatigue of a traditional dark terminal.
+HieriesChat Code is a calm, focused desktop-style web application for an AI coding agent. Designed for software engineers and technical builders who spend hours in deep focus, the interface evokes the warmth and clarity of fine stationery—bright, tactile, and unhurried—rather than the harsh, high-contrast fatigue of a traditional dark terminal.
 
 This design system blends **Minimalism** with **Editorial / Paper-inspired** precision. Generous whitespace, hairline borders, and a restrained palette of warm ivory, deep navy, and muted gold create an environment that feels trustworthy, deliberate, and quietly authoritative. Every surface is engineered to reduce cognitive load, keeping the user's attention on code diffs, architectural plans, and agent conversations.
 

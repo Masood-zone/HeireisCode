@@ -214,7 +214,7 @@ function ChangesTab({ changes, running, onRevertAll }: { changes: ChangedFile[];
 function PlanTab({ items, todos }: { items: Item[]; todos: Todo[] }) {
   const plan = latestPlan(items);
   const [copied, setCopied] = useState(false);
-  if (!plan && !todos.length) return <p className="px-5 py-6 text-[14px] text-muted">No plan yet. Switch to Plan mode (Shift+Tab) to have HeireisCode explore first and propose one.</p>;
+  if (!plan && !todos.length) return <p className="px-5 py-6 text-[14px] text-muted">No plan yet. Switch to Plan mode (Shift+Tab) to have HieriesCode explore first and propose one.</p>;
   const done = todos.filter((t) => t.status === 'completed').length;
   return (
     <div className="p-5">
@@ -249,7 +249,7 @@ function PlanTab({ items, todos }: { items: Item[]; todos: Todo[] }) {
 
 function FilesTab({ items }: { items: Item[] }) {
   const files = filesRead(items);
-  if (!files.length) return <p className="px-5 py-6 text-[14px] text-muted">Files HeireisCode reads show here.</p>;
+  if (!files.length) return <p className="px-5 py-6 text-[14px] text-muted">Files HieriesCode reads show here.</p>;
   return (
     <div className="p-3">
       <p className="mb-2 px-2 text-[13px] text-muted">Read this session</p>

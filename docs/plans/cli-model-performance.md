@@ -1,6 +1,6 @@
 # Plan: get more out of the models in the h-chat CLI
 
-**Goal:** make HeireisChat (h-chat) agents finish more tasks correctly, with fewer requests, fewer tokens and less waiting, on every provider, and NVIDIA NIM most of all.
+**Goal:** make HieriesChat (h-chat) agents finish more tasks correctly, with fewer requests, fewer tokens and less waiting, on every provider, and NVIDIA NIM most of all.
 
 **Where things stand (v2.0.1):** every provider goes through one OpenAI-compatible streaming client ([src/api.js](../../src/api.js)). The agent loop ([src/agent.js](../../src/agent.js)) runs tool calls one at a time. Old tool output stays in the history until full compaction ([src/compact.js](../../src/compact.js)). Nothing measures how well a model performs.
 
@@ -61,7 +61,7 @@ Without numbers we can't tell whether a change helped.
 ## Phase 4: Bigger pieces (after Phases 1 to 3 show results)
 
 - **Sub-agent tool (`task`).** Starts a read-only agent on the aux model that has its own context and returns only a summary. Exploration stops filling the main context.
-- **Self-check step.** After file edits, run the project's test or type-check command automatically (from HEIREIS.md or detected) and send failures back to the model before the turn ends. Make it configurable with `verifyCommand`.
+- **Self-check step.** After file edits, run the project's test or type-check command automatically (from HIERIES.md or detected) and send failures back to the model before the turn ends. Make it configurable with `verifyCommand`.
 - **Per-task model routing.** Use the aux model for planning and exploration and the strong model for edits, with the eval results as the deciding data.
 
 ---

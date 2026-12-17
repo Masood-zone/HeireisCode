@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-agent-test-'));
-process.env.HEIREIS_CONFIG_DIR = path.join(tmp, 'home');
+process.env.HIERIES_CONFIG_DIR = path.join(tmp, 'home');
 process.env.NO_COLOR = '1';
 const project = path.join(tmp, 'project');
 fs.mkdirSync(project);

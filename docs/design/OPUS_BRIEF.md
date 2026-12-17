@@ -1,30 +1,30 @@
-# Brief for Opus: build HeireisCode, the web app and the desktop app
+# Brief for Opus: build HieriesCode, the web app and the desktop app
 
 Give Opus this file, the Stitch screens in `docs/design/screens/`, the logo
-(`docs/HeireisChat logo concepts.pdf`, concept A "Line wings") and access to this repo.
+(`docs/HieriesChat logo concepts.pdf`, concept A "Line wings") and access to this repo.
 
 ---
 
 ## What we are building
 
-HeireisChat (`h-chat`) is an AI coding agent. Its engine and terminal interface are about 80%
+HieriesChat (`h-chat`) is an AI coding agent. Its engine and terminal interface are about 80%
 done in this repo. We now want one light-mode app that drives the same agent, so people work
-with it in a calm, well-designed window instead of a terminal. That app is **HeireisCode**:
+with it in a calm, well-designed window instead of a terminal. That app is **HieriesCode**:
 
 | Build | Name | How it runs |
 |---|---|---|
-| CLI (exists) | **HeireisChat** (`h-chat`) | in the terminal; unchanged |
-| Web app | **HeireisCode** | `h-chat web` starts a local server and opens the browser |
-| Desktop app | **HeireisCode** | Electron app with its own installer, window and icon |
+| CLI (exists) | **HieriesChat** (`h-chat`) | in the terminal; unchanged |
+| Web app | **HieriesCode** | `h-chat web` starts a local server and opens the browser |
+| Desktop app | **HieriesCode** | Electron app with its own installer, window and icon |
 
 The web app and the desktop app are the **same front end** with the same name and wordmark
-("Heireis" navy + "Code" gold). Only the window frame differs (browser tab vs. screen 12).
+("Hieries" navy + "Code" gold). Only the window frame differs (browser tab vs. screen 12).
 The CLI keeps its own name and commands; do not rename `h-chat`, the npm package or
-`~/.heireischat`.
+`~/.hierieschat`.
 
 - **Web app first.** The agent must run locally because it reads files and runs commands in the
   project, so even the web app is served from the user's own machine.
-- **Desktop second, with Electron** (see "HeireisCode desktop (Electron)"). Electron is chosen
+- **Desktop second, with Electron** (see "HieriesCode desktop (Electron)"). Electron is chosen
   because the engine is Node.js: it runs inside Electron unchanged, in one language, with
   identical rendering on Windows, macOS and Linux.
 - **Light mode is the main look**, branded with the halo H logo. Dark mode is out of scope for now,
@@ -110,7 +110,7 @@ browser (web/)  ──HTTP + Server-Sent Events──▶  src/server.js  ──�
 - Native-only features (folder picker, open in editor) go behind a `platform` module in the
   front end with a web fallback (a path field, a copy-path button).
 
-## HeireisCode desktop (Electron)
+## HieriesCode desktop (Electron)
 
 Build this after the web app works end to end. It wraps the same front end and server.
 
@@ -131,7 +131,7 @@ Build this after the web app works end to end. It wraps the same front end and s
 
 **Security (required)**
 - `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `webSecurity: true`.
-- A minimal `preload` exposing only a typed `window.heireis` object via `contextBridge`:
+- A minimal `preload` exposing only a typed `window.hieries` object via `contextBridge`:
   `pickFolder()`, `openInEditor(path, line?)`, `revealInFolder(path)`, `appVersion()`,
   `onUpdateStatus(cb)`. No generic `ipcRenderer` passthrough.
 - Block navigation away from the app and `window.open`; open http(s) links in the default
@@ -148,14 +148,14 @@ Build this after the web app works end to end. It wraps the same front end and s
   At start, read the user's login-shell environment once (`$SHELL -ilc env` on macOS/Linux;
   the user's PATH from the registry-backed environment on Windows) and pass it to the engine.
 - **API keys:** the same as the web app and the CLI: pasted on the first-run screen (13) or in
-  Settings (9), checked with the provider, saved by `saveKey()` in `~/.heireischat/config.json`
+  Settings (9), checked with the provider, saved by `saveKey()` in `~/.hierieschat/config.json`
   (readable only by the user) and loaded by `applyCredentials()`. Real environment variables
   still win. A key saved by `h-chat login` works in the app, and the other way round.
-- Settings and sessions stay in `~/.heireischat`, shared with the CLI, so a session started in
+- Settings and sessions stay in `~/.hierieschat`, shared with the CLI, so a session started in
   the terminal can be resumed in the desktop app and back.
 
 **Packaging**
-- electron-builder: `appId` `com.heireistech.heireiscode`, `productName` `HeireisCode`.
+- electron-builder: `appId` `com.hieriestech.hieriescode`, `productName` `HieriesCode`.
 - Targets: Windows NSIS installer (x64 and arm64), macOS dmg (universal), Linux AppImage and deb.
 - Icons from the halo H, concept A, on an ivory rounded square: 1024 px master, then `.ico`,
   `.icns` and PNG sizes; small sizes drop the wings (as the logo sheet says).
@@ -203,7 +203,7 @@ component (the existing `assets/logo.svg` / `assets/icon.svg` may be reused if t
 | 09 | Settings: models and providers, permissions, thinking | `/api/providers`, `setModel`, `setPermissionMode`; paste, replace and remove keys via `PUT`/`DELETE /api/providers/:id/key`; fallback model |
 | 10 | States: tool failure, retry countdown, interrupted, disconnected, UltraCode, update | `tool_result.isError`, `retry`, `notice`, SSE reconnect |
 | 11 | Narrow window (1024 px): icon rail, overlay panel | responsive layout |
-| 12 | HeireisCode desktop window and title bar | Electron shell (phase 6) |
+| 12 | HieriesCode desktop window and title bar | Electron shell (phase 6) |
 | 13 | First run: connect NVIDIA (checking, refused), "use a different provider" | shown when no provider has a key; `PUT /api/providers/:id/key` |
 | 14 | Drag and drop, pasted images, pasted text, file chips | `src/attachments.js`; images go to the model only if it has vision |
 | 15 | Rewind to an earlier message | `listTurns`/`undoFrom` in `src/checkpoint.js`, incl. the "changed outside h-chat" conflict |
@@ -218,10 +218,10 @@ component (the existing `assets/logo.svg` / `assets/icon.svg` may be reused if t
 The screens were made one at a time and drift in places. Build to these rules, not to the
 screen that differs:
 
-- **Names:** the app is **HeireisCode** everywhere (sidebar, top bar, title bar, first run).
-  Never "HeireisChat Code" (screens 14, 19, 20). The assistant is also called **HeireisCode**
-  in the app: message headers, "Allow HeireisCode to run this command?", "Ask HeireisCode…"
-  placeholders. "h-chat" and "HeireisChat" are the CLI's names (screens 01, 03, 04, 06–08, 10, 13).
+- **Names:** the app is **HieriesCode** everywhere (sidebar, top bar, title bar, first run).
+  Never "HieriesChat Code" (screens 14, 19, 20). The assistant is also called **HieriesCode**
+  in the app: message headers, "Allow HieriesCode to run this command?", "Ask HieriesCode…"
+  placeholders. "h-chat" and "HieriesChat" are the CLI's names (screens 01, 03, 04, 06–08, 10, 13).
 - **Logo:** the halo H with wings (screens 01, 02, 12, 13), not a plain "H" in a navy square.
 - **Modes:** Auto, Manual, Plan, UltraCode only. Not "Agent" (08) or "Code" (11). Every
   composer shows the mode pill and the model (17 lacks the mode pill).
@@ -254,7 +254,7 @@ Ship each phase working end to end before starting the next.
 4. **Composer and navigation:** screens 01, 06, 07, 13, 14, 17, 19: first run, home, sidebar
    sessions, resume, `/` and `@`, skills, attachments, model picker.
 5. **Panels and settings:** screens 08, 09, 10, 11, 15, 16, 18, 20c–f.
-6. **HeireisCode desktop:** Electron shell, engine in a utility process, preload, title bar
+6. **HieriesCode desktop:** Electron shell, engine in a utility process, preload, title bar
    (screen 12), native folder picker, PATH fix, installers for all three platforms.
 7. **Release plumbing (when certificates exist):** signing, notarization, auto-update.
 
@@ -272,13 +272,13 @@ Ship each phase working end to end before starting the next.
 - Desktop: a Playwright-for-Electron smoke test that launches the app, waits for the engine,
   sends a prompt to a stubbed provider and sees the reply; plus checks that the renderer has no
   `require`/`process`, that navigation to an outside URL is blocked, and that the wordmark reads
-  "HeireisCode".
+  "HieriesCode".
 - Run `pnpm test` and the web tests and report the results.
 
 ## Out of scope for now
 
 - Dark mode, accounts, cloud hosting, multi-user, mobile layouts below 1024 px.
-- Showing a saved key in full, or storing keys anywhere other than `~/.heireischat/config.json`.
+- Showing a saved key in full, or storing keys anywhere other than `~/.hierieschat/config.json`.
 - Project templates (the "empty project" state in 20f only offers to start a session), redo after
   an undo, and accepting or staging changes: the agent writes files directly, so the only
   actions on changes are revert (undo) and rewind.
@@ -289,4 +289,4 @@ Ship each phase working end to end before starting the next.
 
 Small commits, one per phase step, each with tests. At the end: what works per screen, what you
 left out or simplified and why, and how to run each build: the web app (`pnpm --dir web build`,
-then `h-chat web`) and HeireisCode (`pnpm --dir desktop dev`, `pnpm --dir desktop dist`).
+then `h-chat web`) and HieriesCode (`pnpm --dir desktop dev`, `pnpm --dir desktop dist`).

@@ -1,7 +1,7 @@
 {
-  "name": "@heireistechcompany/heireischat-cli",
+  "name": "@hieriestechcompany/hierieschat-cli",
   "version": "2.5.1",
-  "description": "HeireisChat (h-chat): an AI coding agent for your terminal. Reads, edits and creates files, runs commands, searches the web and uses skills, powered by NVIDIA NIM Provider.",
+  "description": "HieriesChat (h-chat): an AI coding agent for your terminal. Reads, edits and creates files, runs commands, searches the web and uses skills, powered by NVIDIA NIM Provider.",
   "keywords": [
     "cli",
     "ai",
@@ -13,7 +13,7 @@
     "terminal"
   ],
   "license": "MIT",
-  "author": "HeireisTech",
+  "author": "HieriesTech",
   "type": "module",
   "main": "sdk.js",
   "exports": {
@@ -22,7 +22,7 @@
   },
   "bin": {
     "h-chat": "cli.js",
-    "heireis": "cli.js"
+    "hieries": "cli.js"
   },
   "files": [
     "cli.js",

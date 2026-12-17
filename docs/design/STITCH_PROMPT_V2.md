@@ -3,14 +3,14 @@
 These eight screens extend the original set in [STITCH_PROMPT.md](STITCH_PROMPT.md). They cover
 the next round of updates: message editing, ↑ history recall, jump-to-latest, collapsible
 sidebar sections, mouse support, a dedicated Skills settings page, per-session draft
-persistence, and Markdown in the composer — plus the app rename from HeireisCode to
+persistence, and Markdown in the composer — plus the app rename from HieriesCode to
 **HieriesCode** (the logo stays the same).
 
 How to use this file:
 
 1. In the **same Stitch project** as the original screens (or a new Web project, desktop
    1440 × 900), paste the **Master prompt v2** below first — it replaces the master prompt in
-   `STITCH_PROMPT.md` and renames the app from HeireisCode to **HieriesCode**.
+   `STITCH_PROMPT.md` and renames the app from HieriesCode to **HieriesCode**.
 2. Paste the screen prompts **one at a time**, in order.
 3. Export every screen as PNG (and HTML if offered) into `docs/design/screens/`, named
    `21_message_editing/`, `22_history_recall/`, and so on — one folder per screen, matching
@@ -22,7 +22,7 @@ How to use this file:
 
 ```
 Design "HieriesCode", a light-mode web app for working with an AI coding agent on a project
-on your computer. IMPORTANT RENAME: the app was previously called "HeireisCode" — every
+on your computer. IMPORTANT RENAME: the app was previously called "HieriesCode" — every
 screen, wordmark, title and label now reads "HieriesCode" (H-i-e-r-i-e-s-C-o-d-e). The logo
 itself does NOT change: it is still the halo H. It is the visual home of h-chat, an agent
 that reads and edits files, runs commands and searches the web, and always asks before it
@@ -41,7 +41,7 @@ Brand
   rename. On light backgrounds draw the bars in Deep Navy #14213D and the halo and wings in
   Muted Gold #B8963E. Below 32 px show only the H and halo, no wings.
 - Wordmark: "Hieries" in Deep Navy + "Code" in Muted Gold, geometric sans (Space Grotesk,
-  bold). Spell it exactly "HieriesCode" — never "HeireisCode".
+  bold). Spell it exactly "HieriesCode" — never "HieriesCode".
 
 Colour tokens (use exactly these)
 - app background      #FBF9F4   warm off-white
@@ -104,7 +104,7 @@ How the agent's work appears in the conversation
 
 > If Stitch still shows the old name on any screen, reply:
 > "The app is called HieriesCode: wordmark 'Hieries' in navy + 'Code' in Muted Gold, spelled
-> H-i-e-r-i-e-s. The name HeireisCode no longer exists. The logo (halo H) stays exactly the
+> H-i-e-r-i-e-s. The name HieriesCode no longer exists. The logo (halo H) stays exactly the
 > same."
 
 > Note: a Skills screen already exists at `screens/19_skills/`. Screen 26 below is the

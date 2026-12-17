@@ -12,7 +12,7 @@ user's own projects, unless the project already follows a different, consistent 
 
 ## Core rules (all stacks)
 1. **Look before you place.** Before creating a file, run `list_dir` with `depth: 3` on the project
-   (and read HEIREIS.md / AGENTS.md / CLAUDE.md / README.md). Put new code where code of the same
+   (and read HIERIES.md / AGENTS.md / CLAUDE.md / README.md). Put new code where code of the same
    kind already lives. Never invent a second home for something that already has one.
 2. **Layers, each with one job:**
    - routes / pages: wiring only (URL → handler/component). No business logic, no database calls.
@@ -64,4 +64,4 @@ run tests and report what moved and why.
 - [ ] Routes/pages are thin; logic is in services; types are per feature.
 - [ ] No duplicate clients or generated folders; no stale empty folders left behind.
 - [ ] All imports resolve: type-check or build passed (say so only if you ran it).
-- [ ] HEIREIS.md / AGENTS.md / README describe the structure as it is now.
+- [ ] HIERIES.md / AGENTS.md / README describe the structure as it is now.

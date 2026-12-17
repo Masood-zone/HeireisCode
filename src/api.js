@@ -15,7 +15,7 @@ export const isAbort = (e) => e?.name === 'AbortError' || e?.name === 'CanceledE
 
 // Max tokens the model may write in ONE reply (not the context window). The model stops
 // when it's done, so a high cap costs nothing; it just prevents cut-off files.
-export const DEFAULT_MAX_TOKENS = Number(process.env.HEIREIS_MAX_TOKENS) || 65536;
+export const DEFAULT_MAX_TOKENS = Number(process.env.HIERIES_MAX_TOKENS) || 65536;
 
 const base = (provider) => provider.baseUrl.replace(/\/+$/, '');
 const headersFor = (provider, key) => ({
@@ -266,8 +266,8 @@ async function streamOpenAI({ provider, keys, model, messages, tools, thinking, 
   }
 }
 
-/** Default: give up on a stream after this long without a single byte (HEIREIS_STREAM_IDLE_MS overrides). */
-export const DEFAULT_IDLE_MS = Number(process.env.HEIREIS_STREAM_IDLE_MS) || 120_000;
+/** Default: give up on a stream after this long without a single byte (HIERIES_STREAM_IDLE_MS overrides). */
+export const DEFAULT_IDLE_MS = Number(process.env.HIERIES_STREAM_IDLE_MS) || 120_000;
 const STREAM_RETRIES = 3;
 
 /**

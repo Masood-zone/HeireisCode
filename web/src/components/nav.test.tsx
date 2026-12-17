@@ -35,7 +35,7 @@ describe('first run', () => {
     const onConnected = vi.fn();
     const user = userEvent.setup();
     render(<FirstRun preferred="nvidia" onConnected={onConnected} />);
-    expect(screen.getByText('Welcome to HeireisCode')).toBeTruthy();
+    expect(screen.getByText('Welcome to HieriesCode')).toBeTruthy();
     const input = screen.getByLabelText('NVIDIA NIM API key') as HTMLInputElement;
     expect(input.type).toBe('password');
     await user.type(input, 'nvapi-wrong{Enter}');

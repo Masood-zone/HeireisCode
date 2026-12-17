@@ -8,8 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-forces-test-'));
-process.env.HEIREIS_CONFIG_DIR = path.join(tmp, 'home');
-process.env.HEIREIS_RATE_LEDGER = '0';
+process.env.HIERIES_CONFIG_DIR = path.join(tmp, 'home');
+process.env.HIERIES_RATE_LEDGER = '0';
 process.env.NO_COLOR = '1';
 const project = path.join(tmp, 'project');
 fs.mkdirSync(project);
@@ -221,7 +221,7 @@ test('plan mode allows only read-only scouts; custom agent types are listed and 
   assert.match((await deploy(s, 'cavalry', { description: 'x', objective: 'y' })).result, /Plan mode/);
   assert.match((await deploy(s, 'infantry', { description: 'x', prompt: 'y', access: 'write', files: ['a.txt'] })).result, /Plan mode/);
 
-  const dir = path.join(project, '.heireischat', 'agents');
+  const dir = path.join(project, '.hierieschat', 'agents');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'reviewer.md'), '---\nname: reviewer\nrank: infantry\naccess: read\ndescription: Reviews a change for bugs.\ntools: read_file, search\n---\nYou are the reviewer. Look for bugs.\n');
   const s2 = session();
@@ -234,7 +234,7 @@ test('plan mode allows only read-only scouts; custom agent types are listed and 
   assert.equal(r.result, 'looks fine');
   assert.match(sent.messages[0].content, /^You are the reviewer/);
   assert.deepEqual(toolNames(sent).sort(), ['read_file', 'search']);
-  fs.rmSync(path.join(project, '.heireischat'), { recursive: true });
+  fs.rmSync(path.join(project, '.hierieschat'), { recursive: true });
 });
 
 test('stream-json reports agents and tags what happens inside them', async () => {

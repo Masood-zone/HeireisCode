@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-feat-'));
-process.env.HEIREIS_CONFIG_DIR = path.join(tmp, 'home'); // must be set before the modules load
+process.env.HIERIES_CONFIG_DIR = path.join(tmp, 'home'); // must be set before the modules load
 process.env.NO_COLOR = '1';
 
 const { runTool } = await import('../src/tools.js');

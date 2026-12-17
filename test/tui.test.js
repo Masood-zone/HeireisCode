@@ -48,8 +48,8 @@ test('tui: the editor inserts, moves, keeps history and wraps', () => {
 });
 
 test('tui: the wordmark fits a 100-column terminal and has a narrow size', () => {
-  assert.ok(wordmarkGrid('HEIREIS', 'CHAT', 2).width <= 94);
-  assert.ok(wordmarkGrid('HEIREIS', 'CHAT', 1).width <= 60);
+  assert.ok(wordmarkGrid('HIERIES', 'CHAT', 2).width <= 94);
+  assert.ok(wordmarkGrid('HIERIES', 'CHAT', 1).width <= 60);
 });
 
 /** A full-screen app with stdout captured; run(fn) gets { tui, screen, send } and cleans up. */
@@ -82,7 +82,7 @@ test('tui: /clear empties the chat pane and stays in the session view', async ()
     tui.clearSession();
     const s = await screen();
     assert.doesNotMatch(s, /OLD-TRANSCRIPT-LINE/);
-    assert.doesNotMatch(s, /HeireisTechCompany/); // not the home screen
+    assert.doesNotMatch(s, /HieriesTechCompany/); // not the home screen
     assert.match(s, /Conversation cleared/);
     assert.equal(tui.transcript.text().trim(), '');
   });
@@ -90,10 +90,10 @@ test('tui: /clear empties the chat pane and stays in the session view', async ()
 
 test('tui: /clear typed on the home screen stays on the home screen', async () => {
   await withTui(async ({ tui, send, screen }) => {
-    assert.match(await screen(), /HeireisTechCompany/);
+    assert.match(await screen(), /HieriesTechCompany/);
     await send('/clear');
     tui.clearSession();
-    assert.match(await screen(), /HeireisTechCompany/);
+    assert.match(await screen(), /HieriesTechCompany/);
   });
 });
 

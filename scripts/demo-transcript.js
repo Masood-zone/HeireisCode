@@ -2,7 +2,7 @@
 //   node scripts/demo-transcript.js [theme]
 import { box, pickRow, cols, setTheme, userEcho, MarkdownStream, ThinkingStream, toolHeader, toolResult, diffLines, line, c, modeColor, modeName } from '../src/ui.js';
 
-setTheme(process.argv[2] || process.env.HEIREIS_THEME || 'dark');
+setTheme(process.argv[2] || process.env.HIERIES_THEME || 'dark');
 line();
 userEcho('Add a --json flag to the stats command and update the tests');
 line();
@@ -33,7 +33,7 @@ line();
 const w = Math.min(cols() - 2, 76);
 box([c.bold(c.warn('△ Edit file')), c.light('src/stats.js'), '', ...diffLines(18, '  return formatStats(s);', '  return opts.json ? JSON.stringify(s) : formatStats(s);', w - 4)], c.warn, w);
 line('  Do you want to make this edit to ' + c.bold('stats.js') + '?');
-['Yes', "Yes, and don't ask again for file edits this session", 'No, and tell HeireisChat what to do differently' + c.grey(' (esc)')]
+['Yes', "Yes, and don't ask again for file edits this session", 'No, and tell HieriesChat what to do differently' + c.grey(' (esc)')]
   .forEach((o, i) => line('  ' + pickRow(`${i === 0 ? '1.' : c.grey(`${i + 1}.`)} ${o}`, i === 0, cols() - 4)));
 line(c.grey('    ↑↓ select  enter confirm  esc cancel'));
 line();

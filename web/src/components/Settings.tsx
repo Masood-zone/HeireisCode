@@ -1,6 +1,6 @@
 // Settings (09): Models & providers (default and fallback model, provider keys, web search keys),
 // Permissions & thinking, Skills. Keys are pasted once, checked by the server with the provider and
-// saved in ~/.heireischat/config.json; the page only ever sees the masked form.
+// saved in ~/.hierieschat/config.json; the page only ever sees the masked form.
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Eye, EyeOff, Keyboard, Loader2, Lock, Sparkles } from 'lucide-react';
 import { notificationsSupported, notifyEnabled, setNotify } from '../attention';
@@ -27,7 +27,7 @@ export function SettingsPage({ sessionId, onKeysChanged, onShortcuts }: { sessio
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-[1040px] px-10 py-10">
         <h1 className="font-display text-[30px] font-semibold tracking-tight">Settings</h1>
-        <p className="mt-1 text-[15px] text-muted">Your defaults, provider keys and web search keys. They apply to HeireisCode and to h-chat in the terminal.</p>
+        <p className="mt-1 text-[15px] text-muted">Your defaults, provider keys and web search keys. They apply to HieriesCode and to h-chat in the terminal.</p>
         <div className="mt-8 flex gap-10">
           <nav aria-label="Settings sections" className="w-[220px] shrink-0">
             <ul className="space-y-1">
@@ -85,14 +85,14 @@ function ModelsTab({ sessionId, settings, save, onKeysChanged }: { sessionId: st
         <ul className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface">
           {providers.filter((p) => !p.search).map((p) => <ProviderRow key={p.id} p={p} onChanged={changed} />)}
         </ul>
-        <p className="mt-3 flex gap-2 text-[13px] text-muted"><Lock size={14} className="mt-0.5 shrink-0" /><span>Keys are checked with the provider, then saved on this computer in <span className="font-mono">~/.heireischat/config.json</span>. They are never shown again and only ever sent to that provider.</span></p>
+        <p className="mt-3 flex gap-2 text-[13px] text-muted"><Lock size={14} className="mt-0.5 shrink-0" /><span>Keys are checked with the provider, then saved on this computer in <span className="font-mono">~/.hierieschat/config.json</span>. They are never shown again and only ever sent to that provider.</span></p>
       </section>
       <section>
         <h2 className="mb-3 font-display text-[18px] font-semibold">Web search</h2>
         <ul className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface">
           {providers.filter((p) => p.search).map((p) => <ProviderRow key={p.id} p={p} onChanged={changed} />)}
         </ul>
-        <p className="mt-3 text-[13px] text-muted">Without a key HeireisCode uses DuckDuckGo, which often refuses requests.</p>
+        <p className="mt-3 text-[13px] text-muted">Without a key HieriesCode uses DuckDuckGo, which often refuses requests.</p>
       </section>
     </div>
   );
@@ -202,8 +202,8 @@ function NotifySection() {
     <section>
       <h2 className="mb-3 font-display text-[18px] font-semibold">Notifications</h2>
       <div className="overflow-hidden rounded-card border border-border bg-surface">
-        <Toggle label="Notify me when HeireisCode finishes or needs approval"
-          note={supported ? 'Only while you’re in another tab or window. The tab title also shows when it’s working or waiting.' : 'This browser can’t show notifications. The tab title still shows when HeireisCode is working or waiting.'}
+        <Toggle label="Notify me when HieriesCode finishes or needs approval"
+          note={supported ? 'Only while you’re in another tab or window. The tab title also shows when it’s working or waiting.' : 'This browser can’t show notifications. The tab title still shows when HieriesCode is working or waiting.'}
           on={on} onChange={(v) => { if (supported) void change(v); }} />
       </div>
       {note && <p role="alert" className="mt-2 text-[13px] text-danger">{note}</p>}
@@ -268,7 +268,7 @@ function AgentsTab({ sessionId }: { sessionId: string | null }) {
     <section>
       <h2 className="mb-1 font-display text-[18px] font-semibold">Cavalry & Infantry</h2>
       <p className="mb-4 text-[14px] text-muted">
-        HeireisCode can delegate. A <span className="font-medium text-text">Cavalry</span> general leads a large objective: it plans, sends Infantry, checks their work and reports back.
+        HieriesCode can delegate. A <span className="font-medium text-text">Cavalry</span> general leads a large objective: it plans, sends Infantry, checks their work and reports back.
         An <span className="font-medium text-text">Infantry</span> soldier does one task: it explores and reports, or changes only the files it is given. Your conversation can send both; Cavalry sends only Infantry.
       </p>
       {err && <p role="alert" className="text-[14px] text-danger">{err}</p>}
@@ -307,7 +307,7 @@ function SkillsTab({ sessionId }: { sessionId: string | null }) {
   return (
     <section>
       <h2 className="mb-1 font-display text-[18px] font-semibold">Skills</h2>
-      <p className="mb-3 text-[14px] text-muted">Playbooks HeireisCode loads when a task matches, or when you name one with /skill-name. Add more with <span className="font-mono">h-chat skills add</span>.</p>
+      <p className="mb-3 text-[14px] text-muted">Playbooks HieriesCode loads when a task matches, or when you name one with /skill-name. Add more with <span className="font-mono">h-chat skills add</span>.</p>
       {skills === null ? <p className="text-muted">Loading…</p> : (
         <ul className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface">
           {skills.map((s) => (

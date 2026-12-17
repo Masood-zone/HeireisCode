@@ -248,13 +248,13 @@ export function attachmentBlock(rec, { provider } = {}) {
   return `${head}\n${rec.note ? `${rec.note}\n` : ''}${body}\n</attachment>`;
 }
 
-/** Folder for one upload: ~/.heireischat/uploads/<id>/. */
+/** Folder for one upload: ~/.hierieschat/uploads/<id>/. */
 export const uploadDir = (id) => path.join(UPLOADS_DIR, id);
 
 /**
  * Terminal: read the dropped files that aren't plain text (PDF, Office, zip, audio, video…) before
  * their chips are expanded; each gets its <attachment> block (a.block). Extracted text is saved
- * under ~/.heireischat/uploads, never next to the user's file. Returns true if any was read.
+ * under ~/.hierieschat/uploads, never next to the user's file. Returns true if any was read.
  */
 export async function prepareDroppedFiles(list) {
   let any = false;

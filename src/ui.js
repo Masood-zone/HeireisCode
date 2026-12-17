@@ -1,4 +1,4 @@
-// Theme, layout helpers, spinner and streaming markdown renderer for HeireisChat CLI.
+// Theme, layout helpers, spinner and streaming markdown renderer for HieriesChat CLI.
 
 const ttyColor = process.stdout.isTTY && !process.env.NO_COLOR;
 
@@ -27,7 +27,7 @@ export const THEMES = {
     secondary: '#C45200', indigo: '#4338CA', warn: '#B45309', panel: '#F5F5F5', element: '#EBEBEB', border: '#B8B8B8',
     addBg: '#D5E5D5', delBg: '#F7D8DB', onAccent: '#FFFFFF',
   },
-  // The earlier HeireisChat brand palettes: halo gold, ivory and deep navy.
+  // The earlier HieriesChat brand palettes: halo gold, ivory and deep navy.
   halo: { accent: '#E8C468', light: '#F5F1E6', grey: '#8A93A8', green: '#7FB069', red: '#D16969', plan: '#5FB3B3', bar: '#2A2F3A' },
   'halo-light': { accent: '#8A6C22', light: '#14213D', grey: '#5B6478', green: '#3E7A2A', red: '#B03030', plan: '#1F6F6F', bar: '#E4E0D4' },
   ocean: { accent: '#4FA3D9', light: '#8CC8EE', grey: '#7D8A96', green: '#5FBF9F', red: '#E06C75', plan: '#56C2C2', bar: '#1E2A36' },
@@ -266,7 +266,7 @@ export function welcome({ version, modelSpec, model, provider, cwd, contextWindo
   // The three text lines sit beside the middle of the logo.
   const right = [
     '',
-    c.bold(c.light('HeireisChat')) + (version ? c.grey(` v${version}`) : ''),
+    c.bold(c.light('HieriesChat')) + (version ? c.grey(` v${version}`) : ''),
     c.light(truncate(name, room)) + c.grey(truncate(rest.length ? ' · ' + rest.join(' · ') : '', Math.max(0, room - name.length))),
     c.grey(truncate(where, room)),
   ];

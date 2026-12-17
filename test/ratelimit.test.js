@@ -10,8 +10,8 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const CONFIG = fs.mkdtempSync(path.join(os.tmpdir(), 'heireis-rate-'));
-process.env.HEIREIS_CONFIG_DIR = CONFIG;
+const CONFIG = fs.mkdtempSync(path.join(os.tmpdir(), 'hieries-rate-'));
+process.env.HIERIES_CONFIG_DIR = CONFIG;
 const rl = await import('../src/ratelimit.js');
 const { streamChat } = await import('../src/api.js');
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -125,10 +125,10 @@ test('a waiting main-session request goes before Infantry that queued earlier', 
 });
 
 test('two processes share one limit through the ledger file', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'heireis-rate-x-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hieries-rate-x-'));
   const child = path.join(here, 'fixtures', 'rate-child.mjs');
   const runOne = () => new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, [child], { env: { ...process.env, HEIREIS_CONFIG_DIR: dir, RATE_N: '6', RATE_RPM: '4', RATE_WINDOW: '1500' }, stdio: ['ignore', 'pipe', 'inherit'] });
+    const p = spawn(process.execPath, [child], { env: { ...process.env, HIERIES_CONFIG_DIR: dir, RATE_N: '6', RATE_RPM: '4', RATE_WINDOW: '1500' }, stdio: ['ignore', 'pipe', 'inherit'] });
     let out = '';
     p.stdout.on('data', (d) => { out += d; });
     p.on('error', reject);

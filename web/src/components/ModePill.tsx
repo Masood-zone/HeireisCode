@@ -91,7 +91,7 @@ function UltraConfirm({ onCancel, onConfirm }: { onCancel: () => void; onConfirm
           <TriangleAlert size={19} className="text-danger" />Turn on UltraCode?
         </h2>
         <p id="ultra-body" className="mt-3 text-[14px] text-muted">
-          Nothing will ask for approval. HeireisCode can run any command, change files outside this project and read
+          Nothing will ask for approval. HieriesCode can run any command, change files outside this project and read
           <span className="font-mono"> .env</span> files. Use it only in a project you can restore.
         </p>
         <div className="mt-5 flex justify-end gap-2">

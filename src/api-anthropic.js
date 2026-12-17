@@ -18,7 +18,7 @@ let sdk;
 async function loadSdk() {
   if (!sdk) {
     try { sdk = (await import('@anthropic-ai/sdk')).default; } catch (e) {
-      throw Object.assign(new Error(`The Anthropic provider needs the @anthropic-ai/sdk package (${e.message}). Reinstall HeireisChat, or run "npm i @anthropic-ai/sdk" in its folder.`), { status: 0, fatal: true });
+      throw Object.assign(new Error(`The Anthropic provider needs the @anthropic-ai/sdk package (${e.message}). Reinstall HieriesChat, or run "npm i @anthropic-ai/sdk" in its folder.`), { status: 0, fatal: true });
     }
   }
   return sdk;

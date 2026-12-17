@@ -1,6 +1,6 @@
 // Custom slash commands: Markdown prompt files.
-//   ~/.heireischat/commands/<name>.md       your commands, in every project
-//   <project>/.heireischat/commands/<name>.md  project commands (win over yours)
+//   ~/.hierieschat/commands/<name>.md       your commands, in every project
+//   <project>/.hierieschat/commands/<name>.md  project commands (win over yours)
 // Sub-folders give namespaced names: commands/git/commit.md → /git:commit
 //
 // Optional frontmatter:

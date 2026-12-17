@@ -10,7 +10,7 @@ node_modules/
 .vscode/
 
 # personal project settings for h-chat
-.heireischat/settings.local.json
+.hierieschat/settings.local.json
 
 # build and logs
 *.tgz

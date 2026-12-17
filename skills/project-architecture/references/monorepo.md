@@ -7,7 +7,7 @@ project/
   package.json        ← optional root scripts: "dev": "pnpm -r --parallel dev"
   pnpm-workspace.yaml ← packages: [backend, frontend]
   README.md           ← what it is, how to install, run both sides, env vars per side
-  HEIREIS.md          ← structure of BOTH sides + commands (keep it current)
+  HIERIES.md          ← structure of BOTH sides + commands (keep it current)
   .gitignore          ← node_modules, dist, .next, *.log, .env, generated/
 ```
 

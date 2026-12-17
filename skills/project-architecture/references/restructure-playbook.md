@@ -6,7 +6,7 @@ as before, and documents itself.
 
 ## 1. Survey (read before you change anything)
 - `list_dir` with `depth: 4` on the project root, then on each package (`backend/`, `frontend/`).
-- Read HEIREIS.md / AGENTS.md / README.md, every `package.json`, `tsconfig.json`, and framework config
+- Read HIERIES.md / AGENTS.md / README.md, every `package.json`, `tsconfig.json`, and framework config
   (`next.config.*`, `vite.config.*`, `prisma.config.ts` / `schema.prisma`).
 - Read the entry points (server.ts/app.ts, app/layout.tsx, main.tsx) and one full feature end to end.
 - Check if it's a git repo (`git status`). If it is, note uncommitted work; don't mix it with your moves.
@@ -27,11 +27,11 @@ Put each problem as `path → problem → fix`. Look for:
   commented-out code, unused dependencies.
 - **Hygiene:** `*.log` files, missing `.gitignore` entries, `.env` without `.env.example`, generated code
   committed, missing README or scripts (`dev`, `build`, `typecheck`, `lint`).
-- **Docs out of date:** HEIREIS.md / AGENTS.md describing folders that no longer exist.
+- **Docs out of date:** HIERIES.md / AGENTS.md describing folders that no longer exist.
 
 ## 3. Plan
 - Make a todo_write list: one item per change group (e.g. "Move backend/lib into backend/src/lib and fix
-  imports"), ending with "Type-check / build" and "Update HEIREIS.md".
+  imports"), ending with "Type-check / build" and "Update HIERIES.md".
 - If a change alters behaviour or public URLs, or deletes something that might be in use, ask first.
   Pure moves, renames, splits and deleting verified duplicates don't need asking.
 
@@ -51,7 +51,7 @@ Put each problem as `path → problem → fix`. Look for:
 - `search` once more for old paths and for imports of deleted files.
 
 ## 6. Document and report
-- Update HEIREIS.md (or AGENTS.md) "Project structure" section to match the new tree; add commands
+- Update HIERIES.md (or AGENTS.md) "Project structure" section to match the new tree; add commands
   that now exist.
 - Final message: what moved where (short list), what was deleted and why, what checks ran and their
   result, and anything you left for the user to decide.

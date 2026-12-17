@@ -1,16 +1,33 @@
 // Settings and environment loading.
-//   ~/.heireischat/settings.json            user settings (theme, model, … saved here by /theme, /model)
-//   <project>/.heireischat/settings.json    project settings (commit these)
-//   <project>/.heireischat/settings.local.json  personal project overrides (don't commit)
+//   ~/.hierieschat/settings.json            user settings (theme, model, … saved here by /theme, /model)
+//   <project>/.hierieschat/settings.json    project settings (commit these)
+//   <project>/.hierieschat/settings.local.json  personal project overrides (don't commit)
 // Later files win. Objects merge deeply; arrays (hooks, permissions.allow, …) are concatenated.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const HOME = process.env.HEIREIS_CONFIG_DIR || path.join(os.homedir(), '.heireischat');
+// Before the rename to Hieries the data folder was ~/.heireischat. Move it once so settings, keys and sessions survive.
+function migrateLegacyHome() {
+  const oldDir = path.join(os.homedir(), '.heireischat');
+  const newDir = path.join(os.homedir(), '.hierieschat');
+  try {
+    if (fs.existsSync(oldDir) && !fs.existsSync(newDir)) fs.renameSync(oldDir, newDir);
+  } catch {
+    // Could not move it (locked or read-only): carry on with the new empty folder.
+  }
+  return newDir;
+}
+
+export const HOME = process.env.HIERIES_CONFIG_DIR || migrateLegacyHome();
 export const HOME_DIR = HOME; // alias used by sessions.js
 export const USER_SETTINGS = path.join(HOME, 'settings.json');
-export const projectDir = (cwd) => path.join(cwd, '.heireischat');
+// Projects set up before the rename keep working: use .heireischat when only that folder exists.
+export const projectDir = (cwd) => {
+  const next = path.join(cwd, '.hierieschat');
+  const legacy = path.join(cwd, '.heireischat');
+  return !fs.existsSync(next) && fs.existsSync(legacy) ? legacy : next;
+};
 
 /** Problems found while reading settings files, shown once at startup. */
 export const warnings = [];

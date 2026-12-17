@@ -1,5 +1,5 @@
 // Full-screen mode, MiMoCode style. Two views:
-//   home     the HEIREISCHAT wordmark, the input panel, hints and a tip (src/home.js), until the
+//   home     the HIERIESCHAT wordmark, the input panel, hints and a tip (src/home.js), until the
 //            first message is sent;
 //   session  the transcript (everything out() writes, see vt.js), the input panel pinned to the
 //            bottom, and a sidebar on the right (title, context, mode and model, changed files,
@@ -166,7 +166,7 @@ export function createTui(opts) {
     }
     lines.forEach((l, i) => { if (i + 1 < rows - 3) put(canvas, i + 1, x + 2, back + l.split(RESET).join(RESET + back)); });
     put(canvas, rows - 3, x + 2, back + c.grey(truncate(s.cwd ?? '', w)));
-    put(canvas, rows - 2, x + 2, back + c.accent('●') + back + ' ' + c.bold(c.light('HeireisChat')) + back + c.grey(` v${s.version ?? ''}`) + back + ' '.repeat(Math.max(1, w - 15 - String(s.version ?? '').length - 9)) + c.grey('ctrl+b hide'));
+    put(canvas, rows - 2, x + 2, back + c.accent('●') + back + ' ' + c.bold(c.light('HieriesChat')) + back + c.grey(` v${s.version ?? ''}`) + back + ' '.repeat(Math.max(1, w - 15 - String(s.version ?? '').length - 9)) + c.grey('ctrl+b hide'));
   }
 
   function drawDialog(canvas) {
@@ -206,7 +206,7 @@ export function createTui(opts) {
     if (st.view === 'home') {
       const home = homeScreen({
         cols, rows, mode: state.mode, model: state.model, provider: state.provider, version: state.version,
-        cwd: state.cwd, tip: st.notice || state.note || state.tip, company: 'HeireisTechCompany', text: '',
+        cwd: state.cwd, tip: st.notice || state.note || state.tip, company: 'HieriesTechCompany', text: '',
       });
       home.lines.forEach((l, y) => put(canvas, y, 0, l));
       // Put the editor's real text into the panel's input row.

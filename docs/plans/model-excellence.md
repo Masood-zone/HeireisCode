@@ -1,4 +1,4 @@
-# Plan: make HeireisChat's models excellent to work with
+# Plan: make HieriesChat's models excellent to work with
 
 **Goal:** the agent finishes real, messy tasks correctly on the first try, checks its own work, and gets better over time. This applies to every pinned NIM model, Qwen 35B-A3B (the default) most of all.
 
@@ -15,7 +15,7 @@ We don't own the weights of the hosted NIM models, so there are three levers, fr
 | Lever | What it is | Cost | When |
 |---|---|---|---|
 | **A. Train the harness** | Change the prompts, tools, guardrails and feedback loops, and measure each change with evals | Developer time plus API credits | **Now.** This is the biggest lever for hosted models. |
-| **B. Train the memory** | The agent keeps project- and user-level lessons (HEIREIS.md, skills) and carries them between sessions | Small | Now, together with A |
+| **B. Train the memory** | The agent keeps project- and user-level lessons (HIERIES.md, skills) and carries them between sessions | Small | Now, together with A |
 | **C. Train the weights** | Fine-tune an open model (Qwen) with LoRA on our own successful sessions, then serve it ourselves | GPUs, a data pipeline and hosting | Later, only once A and B have levelled off and we have thousands of good sessions |
 
 Phases 1 to 4 below cover A and B. Phase 5 prepares for C without committing to it.
@@ -47,7 +47,7 @@ Phases 1 to 4 below cover A and B. Phase 5 prepares for C without committing to 
 
 | # | Change | Why |
 |---|---|---|
-| 3.1 | **Learn from corrections.** When the user corrects the agent ("no, we use pnpm", "put services in src/services"), it offers in one line to save the lesson to HEIREIS.md | Lessons carry into every later session at almost no cost, which is the closest thing to training a hosted model. |
+| 3.1 | **Learn from corrections.** When the user corrects the agent ("no, we use pnpm", "put services in src/services"), it offers in one line to save the lesson to HIERIES.md | Lessons carry into every later session at almost no cost, which is the closest thing to training a hosted model. |
 | 3.2 | **Write a lessons file after the eval.** After an eval run, a script turns the most common failure modes into short rules, for example "after renaming a function, search for remaining uses". These go into the prompt only if they score better in a re-run | This turns eval failures into prompt improvements, and the improvements are themselves measured. |
 | 3.3 | **Trigger skills more reliably.** Measure in the evals how often the agent loads the right skill (for example project-architecture for a restructure), and improve the skill descriptions where it misses | The 40+ skills are only useful when they get loaded. |
 
@@ -65,7 +65,7 @@ Only after Phases 1 to 4 have levelled off.
 3. **Serve it ourselves** (a self-hosted NIM or vLLM with the adapter) and add it as a provider. As far as I know, the hosted build.nvidia.com endpoint doesn't serve custom adapters, so check this first.
 4. **Only promote it if it beats the base model on the Phase 1 suite.**
 
-Realistic cost: thousands of good sessions, GPU time, and the hosting bill. It's worth it if HeireisChat has enough users to produce that data, not before.
+Realistic cost: thousands of good sessions, GPU time, and the hosting bill. It's worth it if HieriesChat has enough users to produce that data, not before.
 
 ---
 

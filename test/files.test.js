@@ -7,7 +7,7 @@ import path from 'node:path';
 import { makePdf, makeDocx, makeXlsx, makePptx, makeZip } from './fixtures/office.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-files-'));
-process.env.HEIREIS_CONFIG_DIR = path.join(tmp, 'home');
+process.env.HIERIES_CONFIG_DIR = path.join(tmp, 'home');
 const { inspectFile, attachmentBlock, detectKind, nativePdf, INLINE_CHARS } = await import('../src/files.js');
 const { sanitize } = await import('../src/api.js');
 const { toAnthropic } = await import('../src/api-anthropic.js');

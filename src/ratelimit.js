@@ -7,9 +7,9 @@
 // - Waiting requests are released one at a time, by priority (main 0, Cavalry 1, Infantry 2), then
 //   oldest first. Lower priorities can't use the last few slots of the minute, so the conversation
 //   the user is watching never freezes behind background agents.
-// - The count is kept in a ledger file per key under ~/.heireischat/rate/, behind a lock file, so
+// - The count is kept in a ledger file per key under ~/.hierieschat/rate/, behind a lock file, so
 //   several h-chat processes (terminal and web app) share one limit. If the file can't be used the
-//   count falls back to memory. HEIREIS_RATE_LEDGER=0 turns the file off.
+//   count falls back to memory. HIERIES_RATE_LEDGER=0 turns the file off.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -49,7 +49,7 @@ function bucketFor(provider, key) {
   return b;
 }
 
-const ledgerOn = () => process.env.HEIREIS_RATE_LEDGER !== '0';
+const ledgerOn = () => process.env.HIERIES_RATE_LEDGER !== '0';
 const ledgerDir = () => path.join(HOME, 'rate');
 
 const sleepSync = (ms) => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch { /* ignore */ } };

@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-process.env.HEIREIS_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'heireis-keys-'));
-process.env.HEIREIS_RATE_LEDGER = '0'; // in-memory counts, so _reset() starts each case from zero
+process.env.HIERIES_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hieries-keys-'));
+process.env.HIERIES_RATE_LEDGER = '0'; // in-memory counts, so _reset() starts each case from zero
 const { agentKeys, poolProviders, testKeys } = await import('../src/keys.js');
 const rl = await import('../src/ratelimit.js');
 

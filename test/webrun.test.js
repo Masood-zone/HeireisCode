@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-webrun-'));
-process.env.HEIREIS_CONFIG_DIR = path.join(tmp, 'home');
+process.env.HIERIES_CONFIG_DIR = path.join(tmp, 'home');
 const project = path.join(tmp, 'project');
 fs.mkdirSync(project);
 const { startServer } = await import('../src/server.js');

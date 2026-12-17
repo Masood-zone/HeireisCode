@@ -1,4 +1,4 @@
-// The HeireisCode web server: security checks, the event stream, approvals over HTTP, interrupt,
+// The HieriesCode web server: security checks, the event stream, approvals over HTTP, interrupt,
 // and API keys. A fake model server stands in for the provider, so these run offline.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import path from 'node:path';
 import http from 'node:http';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-server-'));
-process.env.HEIREIS_CONFIG_DIR = path.join(tmp, 'home'); // must be set before the modules load
+process.env.HIERIES_CONFIG_DIR = path.join(tmp, 'home'); // must be set before the modules load
 process.env.NO_COLOR = '1';
 delete process.env.TEST_API_KEY;
 const project = path.join(tmp, 'project');
@@ -138,7 +138,7 @@ test('POST bodies must be JSON (a plain form cannot drive the API)', async () =>
 test('the page is served without the token, with a strict CSP; paths cannot escape the build folder', async () => {
   const dist = path.join(tmp, 'dist');
   fs.mkdirSync(path.join(dist, 'assets'), { recursive: true });
-  fs.writeFileSync(path.join(dist, 'index.html'), '<!doctype html><title>HeireisCode</title>');
+  fs.writeFileSync(path.join(dist, 'index.html'), '<!doctype html><title>HieriesCode</title>');
   fs.writeFileSync(path.join(dist, 'assets', 'a.js'), 'console.log(1)');
   fs.writeFileSync(path.join(tmp, 'secret.txt'), 'nope');
   const s = await startServer({ cwd: project, settings, distDir: dist });
@@ -146,7 +146,7 @@ test('the page is served without the token, with a strict CSP; paths cannot esca
     const page = await fetch(`http://127.0.0.1:${s.port}/`);
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
-    assert.match(await page.text(), /HeireisCode/);
+    assert.match(await page.text(), /HieriesCode/);
     assert.equal((await fetch(`http://127.0.0.1:${s.port}/assets/a.js`)).status, 200);
     assert.equal((await fetch(`http://127.0.0.1:${s.port}/some/route`)).status, 200); // the app handles it
     const esc = await fetch(`http://127.0.0.1:${s.port}/..%2fsecret.txt`);
@@ -612,7 +612,7 @@ test('an Infantry scout streams tagged events, is listed in the summary, and rep
 });
 
 test('agent types are listed with the folders custom ones load from', async () => {
-  const dir = path.join(project, '.heireischat', 'agents');
+  const dir = path.join(project, '.hierieschat', 'agents');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'tester.md'), '---\nname: tester\nrank: infantry\naccess: write\ndescription: Writes tests.\n---\nWrite tests.\n');
   const r = (await json('/api/agent-types')).body;
@@ -620,7 +620,7 @@ test('agent types are listed with the folders custom ones load from', async () =
   assert.ok(['cavalry', 'infantry', 'infantry-scout', 'tester'].every((n) => names.includes(n)));
   assert.deepEqual(r.types.find((t) => t.name === 'tester'), { name: 'tester', rank: 'infantry', access: 'write', description: 'Writes tests.', scope: 'project', model: null, tools: null, file: r.types.find((t) => t.name === 'tester').file });
   assert.equal(r.limits.maxInfantry, 3);
-  fs.rmSync(path.join(project, '.heireischat'), { recursive: true });
+  fs.rmSync(path.join(project, '.hierieschat'), { recursive: true });
 });
 
 // ── Uploads (attach any file) ───────────────────────────────────────────────

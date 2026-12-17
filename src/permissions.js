@@ -1,4 +1,4 @@
-// Permission modes: how much HeireisChat may do without asking.
+// Permission modes: how much HieriesChat may do without asking.
 //   auto       reads, project file edits, web access and safe commands run on their own;
 //              risky or unknown commands ask first (the default)
 //   manual     every action asks first, reads included (todo lists and skills never ask)

@@ -1,13 +1,13 @@
-// Project memory: HEIREIS.md files whose contents are added to the system prompt.
-//   ~/.heireischat/HEIREIS.md   your notes for every project
-//   <project>/HEIREIS.md         shared project notes (commit it)
-//   <project>/HEIREIS.local.md   personal project notes (don't commit)
-// If a project has no HEIREIS.md, its AGENTS.md or CLAUDE.md is read instead.
+// Project memory: HIERIES.md files whose contents are added to the system prompt.
+//   ~/.hierieschat/HIERIES.md   your notes for every project
+//   <project>/HIERIES.md         shared project notes (commit it)
+//   <project>/HIERIES.local.md   personal project notes (don't commit)
+// If a project has no HIERIES.md, its AGENTS.md or CLAUDE.md is read instead.
 import fs from 'node:fs';
 import path from 'node:path';
 import { HOME } from './config.js';
 
-export const MEMORY_FILE = 'HEIREIS.md';
+export const MEMORY_FILE = 'HIERIES.md';
 const MAX_CHARS = 40_000;
 
 const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
@@ -23,7 +23,7 @@ export function loadMemory(cwd) {
   const project = path.join(cwd, MEMORY_FILE);
   if (fs.existsSync(project)) add(project, 'project');
   else for (const alt of ['AGENTS.md', 'CLAUDE.md']) { const f = path.join(cwd, alt); if (fs.existsSync(f)) { add(f, 'project'); break; } }
-  add(path.join(cwd, 'HEIREIS.local.md'), 'local');
+  add(path.join(cwd, 'HIERIES.local.md'), 'local');
   return out;
 }
 
@@ -33,7 +33,7 @@ export function memoryPrompt(files) {
     files.map((m) => `\n<memory file="${m.file}" scope="${m.scope}">\n${m.content.trim()}\n</memory>`).join('\n');
 }
 
-/** Append a note to the project's HEIREIS.md (creating it if needed). Returns the file path. */
+/** Append a note to the project's HIERIES.md (creating it if needed). Returns the file path. */
 export function addMemory(cwd, text) {
   const file = path.join(cwd, MEMORY_FILE);
   const existing = read(file);
@@ -42,7 +42,7 @@ export function addMemory(cwd, text) {
   return file;
 }
 
-export const INIT_PROMPT = `Please analyze this codebase and create a ${MEMORY_FILE} file in the project root. It will be given to future instances of you (HeireisChat) working in this repository.
+export const INIT_PROMPT = `Please analyze this codebase and create a ${MEMORY_FILE} file in the project root. It will be given to future instances of you (HieriesChat) working in this repository.
 
 Include:
 1. The commands used to build, lint, run, and test the project, including how to run a single test.
@@ -58,4 +58,4 @@ Rules:
 
 # ${MEMORY_FILE}
 
-This file guides HeireisChat when working with code in this repository.`;
+This file guides HieriesChat when working with code in this repository.`;

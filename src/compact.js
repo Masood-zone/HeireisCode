@@ -33,7 +33,7 @@ export async function contextWindowOf(session) {
   return FALLBACK_CONTEXT_WINDOW;
 }
 
-export const autoCompactEnabled = (session) => session.settings?.autoCompact !== false && process.env.HEIREIS_AUTO_COMPACT !== '0';
+export const autoCompactEnabled = (session) => session.settings?.autoCompact !== false && process.env.HIERIES_AUTO_COMPACT !== '0';
 
 /** How full the context is: the larger of the last reported usage and an estimate of the history. */
 export function currentTokens(session) {

@@ -1,7 +1,7 @@
-# HeireisChat: maintainer notes
+# HieriesChat: maintainer notes
 
 This repository is private. Users never clone it: they install the published package with
-`npm install -g @heireistechcompany/heireischat-cli` and log in with `h-chat login`.
+`npm install -g @hieriestechcompany/hierieschat-cli` and log in with `h-chat login`.
 The user guide is [README.md](../README.md); it is the page shown on npmjs.com, so keep it
 written for people who only have the installed package (no repo paths, no clone steps).
 
@@ -14,7 +14,7 @@ node cli.js        # run this checkout
 ```
 
 A git checkout reads `.env` files (in the folder you run it in, next to `cli.js`, and in
-`~/.heireischat/`), so `hvault pull` here still provides your keys. The published package never
+`~/.hierieschat/`), so `hvault pull` here still provides your keys. The published package never
 reads `.env` files: it only uses keys saved by `h-chat login` and real environment variables.
 `.env` files are never published (only the paths in `"files"` in `package.json` are).
 
@@ -36,13 +36,13 @@ the wrong one. Use `node cli.js` instead.
    pnpm publish --dry-run
    ```
 
-4. Publish (you must be logged in to npm as a member of the `heireistechcompany` org; check with `pnpm whoami`):
+4. Publish (you must be logged in to npm as a member of the `hieriestechcompany` org; check with `pnpm whoami`):
 
    ```bash
    pnpm publish
    ```
 
-5. Update your own install: `h-chat update` (or `npm install -g @heireistechcompany/heireischat-cli@latest`).
+5. Update your own install: `h-chat update` (or `npm install -g @hieriestechcompany/hierieschat-cli@latest`).
    If npm says the new version doesn't exist yet, add `--prefer-online`: its cached version list is out of date.
 
 Use `pnpm`, not `npm`, inside this folder: `devEngines` in `package.json` makes npm refuse to run here.

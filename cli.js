@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// HeireisChat CLI: an interactive coding agent in your terminal, for NVIDIA NIM and other providers.
+// HieriesChat CLI: an interactive coding agent in your terminal, for NVIDIA NIM and other providers.
 import readline from 'node:readline/promises';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,10 +38,10 @@ import { PassThrough, Writable } from 'node:stream';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const VERSION = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).version;
 
-const HELP_TEXT = `HeireisChat CLI ${VERSION}
+const HELP_TEXT = `HieriesChat CLI ${VERSION}
 
 Usage:
-  h-chat web [--port n] [--no-open]   open HeireisCode, the web app, for this folder (local only)
+  h-chat web [--port n] [--no-open]   open HieriesCode, the web app, for this folder (local only)
   h-chat login [provider] [--token KEY]  log in: paste your API key (default provider: nvidia)
   h-chat logout [provider]            forget saved keys (all of them if no provider is named)
   h-chat whoami                       show which providers you are logged in to
@@ -57,7 +57,7 @@ Usage:
   h-chat models [provider] [all] [q]  list a provider's pinned models (all: every model it offers)
   h-chat skills add "<list|npx line>" install skills from claude-code-templates (--bundle, --project, --force)
   h-chat skills list | remove <name>  show or remove installed skills
-  h-chat update                       update HeireisChat
+  h-chat update                       update HieriesChat
   h-chat -v, --version                show the version
 
 Options:
@@ -80,7 +80,7 @@ Options:
   --file <path> --lines <a-b>         attach an editor selection to the first prompt (IDE launchers)
   -h, --help                          show this help
 
-Settings: ${USER_SETTINGS} and <project>/.heireischat/settings.json
+Settings: ${USER_SETTINGS} and <project>/.hierieschat/settings.json
 A session ID can be shortened to any unique part of it, e.g. its last 6 characters.`;
 
 // ── Command-line flags ──────────────────────────────────────────────────────
@@ -144,7 +144,7 @@ applyCredentials();
 const settings = loadSettings(process.cwd());
 const loginHint = (id) => `Run "h-chat login${id && id !== 'nvidia' ? ' ' + id : ''}" and paste your API key.`;
 
-// `h-chat web`: serve HeireisCode on 127.0.0.1 and open it in the browser.
+// `h-chat web`: serve HieriesCode on 127.0.0.1 and open it in the browser.
 if (cmd === 'web') {
   const { startServer } = await import('./src/server.js');
   const { findRunning, recordRunning, forgetRunning, linkFor } = await import('./src/webrun.js');
@@ -156,7 +156,7 @@ if (cmd === 'web') {
   const running = opts.port == null && !dev ? await findRunning() : null;
   if (running) {
     const link = linkFor(running, process.cwd());
-    console.log(c.bold('HeireisCode') + c.grey(` is already running; opening it for ${process.cwd()}`));
+    console.log(c.bold('HieriesCode') + c.grey(` is already running; opening it for ${process.cwd()}`));
     console.log(`  ${link}`);
     if (!has('--no-open')) await openBrowser(link);
     process.exit(0);
@@ -169,7 +169,7 @@ if (cmd === 'web') {
     if (e.code !== 'EADDRINUSE' || opts.port != null) die(`Could not start the server: ${e.message}`);
     srv = await startServer({ cwd: process.cwd(), port: 0, origins, log }); // the usual port is taken: use any free one
   }
-  console.log(c.bold('HeireisCode') + c.grey(` is running for ${process.cwd()}`));
+  console.log(c.bold('HieriesCode') + c.grey(` is running for ${process.cwd()}`));
   console.log(`  ${srv.url}`);
   if (dev) console.log(c.grey(`  dev: run "pnpm --dir web dev" and open http://localhost:5173/#token=${srv.token}&port=${srv.port}`));
   console.log(c.grey('  Only this computer can reach it. Keep the link private: it can run commands here. Ctrl+C stops it.'));
@@ -295,7 +295,7 @@ if (cmd === 'keys') {
     }
     if (settings.keyPoolShared === true) console.log(c.light('\n  The pool is off: "h-chat keys test" found that these keys share one limit ("keyPoolShared" in settings).'));
     else if (pool.length >= 2) console.log(c.grey(`\n  Cavalry and Infantry spread their requests over ${pool.length} keys; the main session keeps its own.`));
-    else console.log(c.grey('\n  No pool. To let Cavalry and Infantry use more keys, list them in .heireischat/settings.local.json:\n') +
+    else console.log(c.grey('\n  No pool. To let Cavalry and Infantry use more keys, list them in .hierieschat/settings.local.json:\n') +
       c.light('    { "keyPool": ["nvidia", "nvidia-work"] }') + c.grey('\n  Then run "h-chat keys test nvidia nvidia-work" to check that they really have separate limits.'));
     process.exit(0);
   }
@@ -354,7 +354,7 @@ if (cmd === 'skills') {
       console.log(c.grey('  Fetching skills with claude-code-templates (this can take a minute)…'));
       const r = await installSkills(opts.positional, { cwd: process.cwd(), target: skillTarget(), force: has('--force'), log: (l) => console.log(c.grey('  │ ' + l)) });
       reportInstall(r, (l) => console.log(l));
-      if (skillTarget() === 'bundle' && r.installed.length) console.log(c.grey('\n  Bundled skills ship with HeireisChat: commit the skills/ folder so your team gets them.'));
+      if (skillTarget() === 'bundle' && r.installed.length) console.log(c.grey('\n  Bundled skills ship with HieriesChat: commit the skills/ folder so your team gets them.'));
       process.exit(r.failed.length ? 1 : 0);
     } catch (e) { die(e.message); }
   }
@@ -545,9 +545,9 @@ function resumeById(query) {
 
 // ── Terminal input ──────────────────────────────────────────────────────────
 // Full-screen mode (MiMoCode style) is the default on a terminal; --inline (or "tui": false in
-// settings, or HEIREIS_INLINE=1) keeps the scrollback mode. In full-screen mode src/tui/app.js owns
+// settings, or HIERIES_INLINE=1) keeps the scrollback mode. In full-screen mode src/tui/app.js owns
 // the keyboard and the screen, so readline gets a dummy input and output and is never asked anything.
-const TUI = !!(process.stdin.isTTY && process.stdout.isTTY && !has('--inline') && settings.tui !== false && !process.env.HEIREIS_INLINE);
+const TUI = !!(process.stdin.isTTY && process.stdout.isTTY && !has('--inline') && settings.tui !== false && !process.env.HIERIES_INLINE);
 const rl = TUI
   ? readline.createInterface({ input: new PassThrough(), output: new Writable({ write: (_c, _e, cb) => cb() }), historySize: 200, terminal: true })
   : readline.createInterface({ input: process.stdin, output: process.stdout, historySize: 200, terminal: true });
@@ -565,7 +565,7 @@ const interrupt = () => {
     controller.abort();
     out('\r\x1b[2K');
     const queued = typeahead?.queue.length;
-    line(c.red('  Interrupted') + c.grey(queued ? ` · sending your queued message${queued === 1 ? '' : 's'} next` : ' · what should HeireisChat do instead?'));
+    line(c.red('  Interrupted') + c.grey(queued ? ` · sending your queued message${queued === 1 ? '' : 's'} next` : ' · what should HieriesChat do instead?'));
     // Something may not respond to the stop (a stuck command or connection): don't keep the
     // keyboard hostage, return to the prompt anyway.
     const stopOf = forceStop;
@@ -819,7 +819,7 @@ function showPlan() {
 async function undoCommand(pick, arg) {
   const turns = listTurns(session);
   if (!turns.length) {
-    line(c.grey('  Nothing to undo: HeireisChat has not changed any files in this session. (Changes made by shell commands are not tracked.)'));
+    line(c.grey('  Nothing to undo: HieriesChat has not changed any files in this session. (Changes made by shell commands are not tracked.)'));
     return;
   }
   const relPath = (f) => path.relative(session.cwd, f) || f;
@@ -835,7 +835,7 @@ async function undoCommand(pick, arg) {
   }
   let r = undoFrom(session, target.id, { force: /\bforce\b/.test(arg) });
   if (r.conflicts.length) {
-    line(c.light('  These files were changed after HeireisChat wrote them:'));
+    line(c.light('  These files were changed after HieriesChat wrote them:'));
     for (const f of r.conflicts) line('    ' + c.light(relPath(f)));
     const question = 'Undo anyway? Your later changes to these files will be lost.';
     const yes = selectMenu
@@ -846,7 +846,7 @@ async function undoCommand(pick, arg) {
   }
   const rows = [
     ...r.restored.map((f) => c.green('  ↺ ') + c.light(relPath(f))),
-    ...r.deleted.map((f) => c.red('  ✕ ') + c.light(relPath(f)) + c.grey(' (created by HeireisChat, removed)')),
+    ...r.deleted.map((f) => c.red('  ✕ ') + c.light(relPath(f)) + c.grey(' (created by HieriesChat, removed)')),
     ...r.moved.map((m) => c.green('  ↺ ') + c.light(m.split(' → ').map(relPath).join(' → '))),
     ...r.skipped.map((s) => c.grey('  · skipped ' + s)),
   ];
@@ -931,10 +931,10 @@ const HELP = [
   [c.bold('Project'), ''],
   ['/init', `analyze the project and write ${MEMORY_FILE}`],
   ['/memory [add …]', `show memory files, or add a note to ${MEMORY_FILE}`],
-  ['/skills [new n]', 'list skills, or create one in .heireischat/skills'],
+  ['/skills [new n]', 'list skills, or create one in .hierieschat/skills'],
   ['/skills add <list>', 'install skills from claude-code-templates (--bundle, --project, --force)'],
   ['/<skill> [task]', 'run a skill directly, e.g. /frontend-design landing page'],
-  ['/commands', 'list custom commands (.heireischat/commands/*.md)'],
+  ['/commands', 'list custom commands (.hierieschat/commands/*.md)'],
   ['/hooks', 'list configured hooks'],
   ['/config', 'show settings files and values'],
   ['/status', 'model, provider, context and rate usage'],
@@ -956,7 +956,7 @@ const HELP = [
 
 /**
  * How to make Shift+Enter add a new line. Most terminals send the same key for Enter and Shift+Enter,
- * so the terminal is told to send ESC[13;2u for Shift+Enter instead, which HeireisChat reads as "new line".
+ * so the terminal is told to send ESC[13;2u for Shift+Enter instead, which HieriesChat reads as "new line".
  */
 function terminalSetup() {
   const seq = '\\u001b[13;2u';
@@ -975,7 +975,7 @@ function terminalSetup() {
   line();
   for (const r of inVsCode ? vs : inWt ? wt : [...wt, '', ...vs]) line('  ' + r);
   line();
-  line(c.grey('  Then restart HeireisChat. (Kitty, WezTerm, Ghostty and iTerm2 with CSI u already report Shift+Enter.)'));
+  line(c.grey('  Then restart HieriesChat. (Kitty, WezTerm, Ghostty and iTerm2 with CSI u already report Shift+Enter.)'));
 }
 
 /** Everything the "/" suggestion list can offer: built-ins, then custom commands and skills. */
@@ -1342,7 +1342,7 @@ function footer(stats) {
 // ── Notices above the input ─────────────────────────────────────────────────
 const installedAtStart = installedState(here);
 let updateAvailable = false;
-if (settings.autoUpdateCheck !== false && !process.env.HEIREIS_NO_UPDATE_CHECK) {
+if (settings.autoUpdateCheck !== false && !process.env.HIERIES_NO_UPDATE_CHECK) {
   checkForUpdate(here, path.join(HOME, 'update-check.json')).then((v) => { updateAvailable = v === true; }, () => {});
 }
 

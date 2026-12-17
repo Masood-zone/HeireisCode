@@ -3,13 +3,13 @@
     "key": "ctrl+escape",
     "mac": "cmd+escape",
     "command": "workbench.action.tasks.runTask",
-    "args": "HeireisChat"
+    "args": "HieriesChat"
   },
   {
     "key": "ctrl+shift+escape",
     "mac": "cmd+shift+escape",
     "command": "workbench.action.tasks.runTask",
-    "args": "HeireisChat: continue"
+    "args": "HieriesChat: continue"
   },
   {
     "key": "shift+enter",

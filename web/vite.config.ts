@@ -3,8 +3,8 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 // `pnpm dev` serves the app on :5173 and proxies /api to `h-chat web --dev` (port 4517 by default,
-// or HEIREIS_PORT). The browser's Origin stays http://localhost:5173, which --dev allows.
-const port = Number(process.env.HEIREIS_PORT) || 4517;
+// or HIERIES_PORT). The browser's Origin stays http://localhost:5173, which --dev allows.
+const port = Number(process.env.HIERIES_PORT) || 4517;
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],

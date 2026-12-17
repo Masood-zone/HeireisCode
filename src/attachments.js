@@ -162,7 +162,7 @@ const run = (cmd, args, timeoutMs = 8000) => new Promise((resolve) => {
 
 /**
  * What the clipboard holds that can be attached: { images: [path] } (saved as PNG under
- * ~/.heireischat/images), { files: [paths] } (files copied in Explorer/Finder), or {} for nothing.
+ * ~/.hierieschat/images), { files: [paths] } (files copied in Explorer/Finder), or {} for nothing.
  */
 export async function readClipboard() {
   fs.mkdirSync(IMAGES_DIR, { recursive: true });

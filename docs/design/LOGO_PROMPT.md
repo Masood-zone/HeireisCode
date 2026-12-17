@@ -1,4 +1,4 @@
-# HeireisChat CLI — logo brief and generation prompt
+# HieriesChat CLI — logo brief and generation prompt
 
 ## What we can learn from Claude's mark (principles, not a look to copy)
 
@@ -39,7 +39,7 @@ The new logo should still reduce to something this simple.
 
 ## Prompt to paste into the image AI
 
-> Design a logo mark for **HeireisChat**, a calm, trustworthy AI coding assistant that runs in
+> Design a logo mark for **HieriesChat**, a calm, trustworthy AI coding assistant that runs in
 > the terminal (command `h-chat`). Developers will see it in a README, on npm, as a favicon and
 > as a desktop app icon.
 >
@@ -60,7 +60,7 @@ The new logo should still reduce to something this simple.
 > 1. The mark alone on a cream background, large and centered.
 > 2. The mark as an app icon inside a navy rounded square (iOS-style squircle).
 > 3. The mark at 16, 32 and 64 px to prove it holds up small.
-> 4. A horizontal lockup: mark on the left, the word "HeireisChat" on the right in a clean
+> 4. A horizontal lockup: mark on the left, the word "HieriesChat" on the right in a clean
 >    modern sans-serif (like Inter or Geist), medium weight, the "Chat" part slightly lighter.
 > 5. A monochrome version.
 >

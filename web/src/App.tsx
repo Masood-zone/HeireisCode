@@ -1,4 +1,4 @@
-// HeireisCode: sidebar + one session. A new session shows the home screen (01) until its first
+// HieriesCode: sidebar + one session. A new session shows the home screen (01) until its first
 // message; then the conversation (02, 03, 20a–b) with its cards (04, 05), the side panel (08, 18),
 // rewind (15) and side questions (16). Settings (09). First run (13) when no provider has a key.
 // Below 1180 px wide the sidebar becomes an icon rail and the panel an overlay (11).
@@ -152,7 +152,7 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
         running={state.running && !plan} busy={s.sending || !!state.busy} queue={s.queue}
         mode={mode} model={modelName}
         disabled={needsKey ? 'Add a key for this model in Settings, or choose another model' : state.busy === 'compacting' ? 'Summarising older messages…' : null}
-        placeholder={plan ? 'Ask to refine the plan, or type a follow-up…' : state.stopped ? 'What should HeireisCode do instead?' : undefined}
+        placeholder={plan ? 'Ask to refine the plan, or type a follow-up…' : state.stopped ? 'What should HieriesCode do instead?' : undefined}
         onModeChange={s.setMode} onOpenModel={() => setPicker(true)} onNewSession={newSession}
         onBtw={(q) => { api.btw(info.id, q).catch((e: unknown) => s.setSendError(e instanceof Error ? e.message : String(e))); }}
         onRewind={(pick) => (pick === 'undo' ? void undo() : setRewind(pick))}
@@ -244,14 +244,14 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
       </main>
       {rewind && info && <RewindDialog sessionId={info.id} pick={rewind} onClose={() => setRewind(null)} />}
       {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
-      {/* Tell screen readers when HeireisCode is waiting for an answer. */}
-      <div aria-live="assertive" className="sr-only">{permission ? `HeireisCode needs your approval: ${permission.title}` : plan ? 'The plan is ready for your review.' : ''}</div>
+      {/* Tell screen readers when HieriesCode is waiting for an answer. */}
+      <div aria-live="assertive" className="sr-only">{permission ? `HieriesCode needs your approval: ${permission.title}` : plan ? 'The plan is ready for your review.' : ''}</div>
     </div>
   );
 }
 
 function NoToken() {
-  return <Centered title="Open HeireisCode from your terminal" body={'Run "h-chat web" in your project folder and open the link it prints. The link carries a private key for this run, so a bookmark or a copied address won\'t work.'} />;
+  return <Centered title="Open HieriesCode from your terminal" body={'Run "h-chat web" in your project folder and open the link it prints. The link carries a private key for this run, so a bookmark or a copied address won\'t work.'} />;
 }
 
 function Centered({ title, body }: { title: string; body: string }) {

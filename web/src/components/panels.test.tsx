@@ -82,7 +82,7 @@ describe('settings', () => {
     { id: 'brave', name: 'Brave Search', local: false, needsKey: true, site: 'https://brave.com/search/api', hasKey: false, maskedKey: null, saved: false, fromEnvironment: false, search: true },
   ];
   it('lists providers with masked keys; adds, refuses and removes keys', async () => {
-    vi.spyOn(api, 'settings').mockResolvedValue({ model: 'nvidia:m', fallbackModel: null, mode: 'auto', autoThinking: true, thinking: true, autoCompact: true, file: '~/.heireischat/settings.json' });
+    vi.spyOn(api, 'settings').mockResolvedValue({ model: 'nvidia:m', fallbackModel: null, mode: 'auto', autoThinking: true, thinking: true, autoCompact: true, file: '~/.hierieschat/settings.json' });
     vi.spyOn(api, 'providers').mockResolvedValue({ providers });
     vi.spyOn(api, 'models').mockResolvedValue({ current: 'nvidia:m', groups: [{ id: 'nvidia', name: 'NVIDIA NIM', local: false, models: [{ spec: 'nvidia:m', id: 'm', provider: 'nvidia', context: null, vision: true, tools: true }] }] });
     const put = vi.spyOn(api, 'putKey').mockRejectedValueOnce(new ApiError(400, 'Groq refused that key (401). Check it and try again.'));

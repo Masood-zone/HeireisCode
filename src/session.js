@@ -57,7 +57,7 @@ export function createSession({ cwd = process.cwd(), settings = {}, model, think
   };
   session.persist = () => saveSession(session);
   session.setMode = (mode) => setPermissionMode(session, mode);
-  setModel(session, model || process.env.HEIREIS_MODEL || settings.model);
+  setModel(session, model || process.env.HIERIES_MODEL || settings.model);
   reloadContext(session);
   resetHistory(session);
   return session;

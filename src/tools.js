@@ -322,7 +322,7 @@ export function applyEdit(text, oldT, newT, all = false) {
 let rgAvailable; // undefined = not checked yet
 function hasRipgrep() {
   if (rgAvailable === undefined) {
-    if (process.env.HEIREIS_NO_RIPGREP) rgAvailable = false;
+    if (process.env.HIERIES_NO_RIPGREP) rgAvailable = false;
     else {
       try { rgAvailable = spawnSync('rg', ['--version'], { windowsHide: true, timeout: 5000 }).status === 0; } catch { rgAvailable = false; }
     }
@@ -414,7 +414,7 @@ async function permit(ctx, kind, title, preview, question) {
     box([c.bold(c.warn('△ ' + title)), ...rows], c.warn); // MiMoCode's permission panel: a warning-coloured bar
     const pick = await ctx.select({
       question: asked,
-      options: ['Yes', `Yes, and don't ask again for ${kind} this session`, 'No, and tell HeireisChat what to do differently'],
+      options: ['Yes', `Yes, and don't ask again for ${kind} this session`, 'No, and tell HieriesChat what to do differently'],
       escHint: 2,
     });
     if (pick === 0) { line(); return { ok: true }; }
@@ -694,7 +694,7 @@ const impl = {
       r = await axios.get(u.href, {
         timeout: 20_000, maxContentLength: 5_000_000, maxRedirects: 5, responseType: 'arraybuffer', signal: ctx.signal,
         validateStatus: () => true,
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; HeireisChat-CLI)', Accept: 'text/html,application/json,text/plain;q=0.9,*/*;q=0.5' },
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; HieriesChat-CLI)', Accept: 'text/html,application/json,text/plain;q=0.9,*/*;q=0.5' },
       });
     } catch (e) {
       throw new ToolError(`Could not fetch ${u.href}: ${e.message}`);
@@ -769,7 +769,7 @@ const impl = {
       if (r === true || r?.behavior === 'allow') return approved('auto', where);
       return {
         summary: `Plan ready${where}`, finalText: text, stopTurn: true,
-        result: 'The plan was saved and handed to the user. HeireisChat is running non-interactively, so stop here and do not implement it.',
+        result: 'The plan was saved and handed to the user. HieriesChat is running non-interactively, so stop here and do not implement it.',
       };
     }
 
@@ -831,7 +831,7 @@ function approved(mode, where = '') {
   };
 }
 
-/** Save a plan as Markdown under ~/.heireischat/plans. Returns the file path, or null. */
+/** Save a plan as Markdown under ~/.hierieschat/plans. Returns the file path, or null. */
 async function savePlan(text) {
   const title = (/^#+\s+(.+)$/m.exec(text)?.[1] ?? text.split('\n')[0]).toLowerCase();
   const slug = title.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'plan';
@@ -915,7 +915,7 @@ function denied({ feedback, nonInteractive, external, mode }, ctx) {
   if (nonInteractive) {
     const tool = ctx?.tool ?? 'this tool';
     const why = mode === 'manual' ? 'the permission mode is Manual' : 'Auto mode treats this action as risky';
-    const msg = `Permission to use ${tool} was not granted: ${why}, HeireisChat is running non-interactively and nobody can approve it. ` +
+    const msg = `Permission to use ${tool} was not granted: ${why}, HieriesChat is running non-interactively and nobody can approve it. ` +
       `Do not retry it. Finish what you can without it and tell the user they can allow it with --allowedTools ${tool}, or with --mode ${mode === 'manual' ? 'auto' : 'ultracode'}.`;
     return { summary: `Not allowed (${mode} mode, non-interactive). Allow with --allowedTools ${tool}`, result: msg, denied: true, isError: true };
   }

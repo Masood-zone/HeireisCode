@@ -1,5 +1,5 @@
 // First run (13): no provider has a key yet. Paste one; the server checks it with the provider and
-// saves it in ~/.heireischat/config.json, as "h-chat login" does. The key leaves this component's
+// saves it in ~/.hierieschat/config.json, as "h-chat login" does. The key leaves this component's
 // state as soon as it has been sent; the page only ever sees the masked form.
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Eye, EyeOff, ExternalLink, Loader2, Lock } from 'lucide-react';
@@ -53,8 +53,8 @@ export function FirstRun({ preferred, onConnected }: { preferred: string | null;
     <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-8">
       <section aria-labelledby="first-run-title" className="w-full max-w-[560px] rounded-[20px] border border-border bg-surface px-10 py-10 shadow-composer">
         <LogoMark size={56} />
-        <h1 id="first-run-title" className="mt-6 font-display text-[28px] font-semibold tracking-tight">Welcome to HeireisCode</h1>
-        <p className="mt-2 text-[15px] text-muted">HeireisCode needs a model provider to work.{id === 'nvidia' ? ' NVIDIA NIM is free to start.' : ''}</p>
+        <h1 id="first-run-title" className="mt-6 font-display text-[28px] font-semibold tracking-tight">Welcome to HieriesCode</h1>
+        <p className="mt-2 text-[15px] text-muted">HieriesCode needs a model provider to work.{id === 'nvidia' ? ' NVIDIA NIM is free to start.' : ''}</p>
         <ol className="mt-7 list-decimal space-y-2.5 pl-5 text-[15px]">
           <li>Sign in at {site ? <a href={site} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-gold-text underline-offset-2 hover:underline">{new URL(site).host}<ExternalLink size={13} /></a> : name}</li>
           {hint.steps.map((s) => <li key={s}>{s}</li>)}
@@ -93,7 +93,7 @@ export function FirstRun({ preferred, onConnected }: { preferred: string | null;
           )}
         </div>
         <p className="mt-7 flex items-center justify-center gap-2 border-t border-border pt-6 text-[13px] text-muted">
-          <Lock size={13} />Saved only on this computer, in <span className="font-mono">~/.heireischat/config.json</span>.
+          <Lock size={13} />Saved only on this computer, in <span className="font-mono">~/.hierieschat/config.json</span>.
         </p>
       </section>
     </div>

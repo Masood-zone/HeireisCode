@@ -1,4 +1,4 @@
-// The HeireisCode web server: `h-chat web` serves the web app and drives the same agent the
+// The HieriesCode web server: `h-chat web` serves the web app and drives the same agent the
 // terminal uses. It runs on the user's own machine because the agent reads files and runs
 // commands there, so it only listens on 127.0.0.1 and every API call needs a per-run token.
 //
@@ -8,7 +8,7 @@
 //   - bound to 127.0.0.1 only;
 //   - Host must be 127.0.0.1:<port> or localhost:<port> (blocks DNS rebinding);
 //   - Origin, when sent, must be this server (blocks cross-site requests);
-//   - /api/* needs the token in the x-heireis-token header (the opened URL carries it once, in the
+//   - /api/* needs the token in the x-hieries-token header (the opened URL carries it once, in the
 //     #fragment, which browsers never send to a server);
 //   - request bodies must be JSON and are never logged; no response contains an API key, only
 //     maskKey() output.
@@ -41,7 +41,7 @@ import { queueState, onQueueChange } from './ratelimit.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DIST = path.join(here, '..', 'web', 'dist');
-export const TOKEN_HEADER = 'x-heireis-token';
+export const TOKEN_HEADER = 'x-hieries-token';
 const MAX_BODY = 40 * 1024 * 1024; // a prompt may carry pasted images
 const MAX_IMAGE = 20 * 1024 * 1024;
 const MAX_DROPPED_FILE = 2 * 1024 * 1024;
@@ -87,7 +87,7 @@ function sameToken(given, token) {
  */
 export async function startServer(opts = {}) {
   const host = opts.host ?? '127.0.0.1';
-  if (host !== '127.0.0.1') throw new Error('The HeireisCode server only listens on 127.0.0.1.');
+  if (host !== '127.0.0.1') throw new Error('The HieriesCode server only listens on 127.0.0.1.');
   const cwd = path.resolve(opts.cwd ?? process.cwd());
   const token = opts.token ?? newToken();
   const distDir = opts.distDir ?? DEFAULT_DIST;
@@ -200,7 +200,7 @@ export async function startServer(opts = {}) {
     });
   }
 
-  /** Pasted images are saved under ~/.heireischat/images (the agent reads them from disk); dropped files become <file> blocks. */
+  /** Pasted images are saved under ~/.hierieschat/images (the agent reads them from disk); dropped files become <file> blocks. */
   function attachments(session, body) {
     const images = [];
     const blocks = [];
@@ -253,7 +253,7 @@ export async function startServer(opts = {}) {
   /**
    * POST /api/uploads: the raw file as the body (Content-Type application/octet-stream, its name in
    * X-File-Name, URI-encoded). A plain HTML form can send neither, so another site can't post here.
-   * The file is saved under ~/.heireischat/uploads/<id>/, read, and described in the reply.
+   * The file is saved under ~/.hierieschat/uploads/<id>/, read, and described in the reply.
    */
   async function upload(req, res) {
     if (!/^application\/octet-stream\b/i.test(String(req.headers['content-type'] ?? ''))) throw new HttpError(415, 'Send the file as application/octet-stream.');
@@ -574,7 +574,7 @@ export async function startServer(opts = {}) {
         if (!turn) throw new HttpError(404, 'That point is no longer available to rewind to.');
         const r = undoFrom(entry.session, id, { force: !!body?.force });
         const rel = (f) => path.relative(entry.session.cwd, f) || f;
-        if (r.conflicts.length) return send(res, 409, { error: 'Some files were changed outside HeireisCode since then.', conflicts: r.conflicts.map(rel) });
+        if (r.conflicts.length) return send(res, 409, { error: 'Some files were changed outside HieriesCode since then.', conflicts: r.conflicts.map(rel) });
         const files = [...r.restored, ...r.deleted].map(rel);
         emitTo(entry, { type: 'rewound', label: turn.label, turns: r.turns, files, moved: r.moved.length, skipped: r.skipped });
         return send(res, 200, { files, deleted: r.deleted.map(rel), skipped: r.skipped, turns: r.turns });
@@ -662,7 +662,7 @@ export async function startServer(opts = {}) {
       const row = (kind) => (x) => ({ name: x.name, description: x.description ?? '', kind, scope: x.scope ?? null });
       return send(res, 200, {
         commands: [
-          { name: 'init', description: 'Write a HEIREIS.md for this project', kind: 'builtin', scope: null },
+          { name: 'init', description: 'Write a HIERIES.md for this project', kind: 'builtin', scope: null },
           ...[...s.commands.values()].map(row('command')),
           ...[...s.skills.values()].map(row('skill')),
         ],
@@ -729,8 +729,8 @@ export async function startServer(opts = {}) {
   }
 
   function missingBuild(res) {
-    const html = '<!doctype html><meta charset="utf-8"><title>HeireisCode</title>' +
-      '<body style="font:15px system-ui;margin:3rem;color:#1b2a4a"><h1>HeireisCode</h1>' +
+    const html = '<!doctype html><meta charset="utf-8"><title>HieriesCode</title>' +
+      '<body style="font:15px system-ui;margin:3rem;color:#1b2a4a"><h1>HieriesCode</h1>' +
       '<p>The web app has not been built yet. Run <code>pnpm --dir web install</code> and ' +
       '<code>pnpm --dir web build</code>, then reload this page.</p></body>';
     res.writeHead(503, { ...SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': PAGE_CSP, 'Cache-Control': 'no-store' });
@@ -747,7 +747,7 @@ export async function startServer(opts = {}) {
       if (origin !== undefined && !allowedOrigins().has(String(origin).toLowerCase())) throw new HttpError(403, 'Cross-origin requests are not allowed.');
       url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
-        if (!sameToken(req.headers[TOKEN_HEADER], token)) throw new HttpError(401, 'Missing or wrong token. Open HeireisCode from the link h-chat web printed.');
+        if (!sameToken(req.headers[TOKEN_HEADER], token)) throw new HttpError(401, 'Missing or wrong token. Open HieriesCode from the link h-chat web printed.');
         await api(req, res, url);
       } else {
         serveStatic(req, res, url);

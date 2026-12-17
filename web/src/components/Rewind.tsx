@@ -75,7 +75,7 @@ export function RewindDialog({ sessionId, pick = 'newest', onClose }: { sessionI
           {conflicts.length > 0 && (
             <div role="alert" className="mt-3 flex gap-3 rounded-card border border-border bg-sidebar px-4 py-3 text-[14px]">
               <TriangleAlert size={17} className="mt-0.5 shrink-0 text-gold-text" />
-              <p><span className="font-mono">{conflicts.join(', ')}</span> {conflicts.length === 1 ? 'was' : 'were'} changed outside HeireisCode since then. Rewinding overwrites {conflicts.length === 1 ? 'that change' : 'those changes'}.</p>
+              <p><span className="font-mono">{conflicts.join(', ')}</span> {conflicts.length === 1 ? 'was' : 'were'} changed outside HieriesCode since then. Rewinding overwrites {conflicts.length === 1 ? 'that change' : 'those changes'}.</p>
             </div>
           )}
           {err && <p role="alert" className="mt-3 px-2 text-[13px] text-danger">{err}</p>}

@@ -15,12 +15,12 @@ const cmd = (command: string, reason: string | null = 'deletes files'): Permissi
 });
 
 describe('permission card', () => {
-  it('says what it asks and why, in HeireisCode words', () => {
+  it('says what it asks and why, in HieriesCode words', () => {
     const r = cmd('rm -rf dist && npm run build');
-    expect(permissionTitle(r)).toBe('Allow HeireisCode to run this command?');
+    expect(permissionTitle(r)).toBe('Allow HieriesCode to run this command?');
     expect(permissionReason(r, 'auto')).toBe('This deletes files, so Auto mode asks first.');
     const edit: PermissionRequest = { ...r, tool: 'edit_file', kind: 'file edits', subject: 'auth.ts', preview: { kind: 'edit', path: 'src/auth.ts', hunks: [] } };
-    expect(permissionTitle(edit)).toBe('Allow HeireisCode to edit auth.ts?');
+    expect(permissionTitle(edit)).toBe('Allow HieriesCode to edit auth.ts?');
     expect(permissionReason(edit, 'manual')).toBe('Manual mode asks before every action.');
   });
 
@@ -36,7 +36,7 @@ describe('permission card', () => {
 
     render(<PermissionCard sessionId="s" request={{ ...cmd('rm -rf dist'), id: 'perm_2' }} mode="auto" />);
     await user.keyboard('3');
-    const box = screen.getByLabelText('What should HeireisCode do instead?');
+    const box = screen.getByLabelText('What should HieriesCode do instead?');
     expect(document.activeElement).toBe(box);
     await user.keyboard('1'); // typing a digit in the box is text, not an answer
     expect((box as HTMLInputElement).value).toBe('1');
@@ -56,7 +56,7 @@ describe('permission card', () => {
 });
 
 describe('plan card', () => {
-  const item = { kind: 'plan' as const, key: 'p', id: 'plan_1', markdown: '# Add rate limiting\n\n1. Add a limiter', file: '/home/u/.heireischat/plans/x.md', choice: null };
+  const item = { kind: 'plan' as const, key: 'p', id: 'plan_1', markdown: '# Add rate limiting\n\n1. Add a limiter', file: '/home/u/.hierieschat/plans/x.md', choice: null };
 
   it('renders the plan and approves with 1 / 2', async () => {
     const answer = vi.spyOn(api, 'answer').mockResolvedValue({ ok: true });

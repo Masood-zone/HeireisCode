@@ -14,7 +14,7 @@ export const SHORTCUTS: { group: string; items: [keys: string[], what: string][]
     [['Shift', 'Tab'], 'Switch mode: Auto, Manual, Plan'],
     [['Esc', 'Esc'], 'Rewind (in an empty message box)'],
   ] },
-  { group: 'While HeireisCode works', items: [
+  { group: 'While HieriesCode works', items: [
     [['Esc'], 'Stop the reply'],
     [['1', '2', '3'], 'Pick an option on an approval or plan card'],
   ] },

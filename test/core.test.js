@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-test-'));
-process.env.HEIREIS_CONFIG_DIR = path.join(tmp, 'home'); // must be set before the modules load
+process.env.HIERIES_CONFIG_DIR = path.join(tmp, 'home'); // must be set before the modules load
 process.env.NO_COLOR = '1';
 const project = path.join(tmp, 'project');
 fs.mkdirSync(project);
@@ -98,8 +98,8 @@ test('sessions save, list, find by short id and load', () => {
 test('settings: user + project files merge, project wins, arrays concatenate', () => {
   saveUserSetting('model', 'user-model');
   saveUserSetting('permissions', { allow: ['read_file'] });
-  fs.mkdirSync(path.join(project, '.heireischat'), { recursive: true });
-  fs.writeFileSync(path.join(project, '.heireischat', 'settings.json'), JSON.stringify({ model: 'project-model', permissions: { allow: ['search'] } }));
+  fs.mkdirSync(path.join(project, '.hierieschat'), { recursive: true });
+  fs.writeFileSync(path.join(project, '.hierieschat', 'settings.json'), JSON.stringify({ model: 'project-model', permissions: { allow: ['search'] } }));
   const st = loadSettings(project);
   assert.equal(st.model, 'project-model');
   assert.deepEqual(st.permissions.allow, ['read_file', 'search']);
@@ -356,9 +356,9 @@ test('copySkills copies folders, skips existing and restricted ones, writes a lo
   assert.equal(fs.readFileSync(path.join(dest, 'alpha', 'references', 'r.md'), 'utf8'), 'ref');
   assert.equal(JSON.parse(fs.readFileSync(path.join(dest, LOCK_FILE), 'utf8')).skills.alpha.source, 'dev/alpha');
   assert.match(copySkills(found, dest).skipped.find((x) => x.name === 'alpha').reason, /already installed/);
-  process.env.HEIREIS_CONFIG_DIR && fs.cpSync(path.join(dest, 'alpha'), path.join(process.env.HEIREIS_CONFIG_DIR, 'skills', 'alpha'), { recursive: true });
+  process.env.HIERIES_CONFIG_DIR && fs.cpSync(path.join(dest, 'alpha'), path.join(process.env.HIERIES_CONFIG_DIR, 'skills', 'alpha'), { recursive: true });
   removeSkill('alpha');
-  assert.equal(fs.existsSync(path.join(process.env.HEIREIS_CONFIG_DIR, 'skills', 'alpha')), false);
+  assert.equal(fs.existsSync(path.join(process.env.HIERIES_CONFIG_DIR, 'skills', 'alpha')), false);
 });
 
 test('parseFrontmatter reads YAML block and folded descriptions', async () => {

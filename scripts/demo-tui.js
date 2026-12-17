@@ -12,12 +12,12 @@ const realWrite = process.stdout.write.bind(process.stdout);
 process.stdout.write = (s) => { screen.write(s); return true; };
 
 const { setTheme, line, userEcho, toolHeader, toolResult, MarkdownStream } = await import('../src/ui.js');
-setTheme(process.env.HEIREIS_THEME || 'dark');
+setTheme(process.env.HIERIES_THEME || 'dark');
 const { createTui } = await import('../src/tui/app.js');
 
 const state = {
   mode: 'auto', model: 'qwen/qwen3-coder-480b', provider: 'NVIDIA NIM', busy: false, contextTokens: 0, contextWindow: 262144,
-  todos: [], files: [], cwd: '~\\Desktop\\Work\\HeireisCode', version: '2.2.1', note: '', tip: 'Run /init so the agent learns this project',
+  todos: [], files: [], cwd: '~\\Desktop\\Work\\HieriesCode', version: '2.2.1', note: '', tip: 'Run /init so the agent learns this project',
 };
 const tui = createTui({
   getState: () => state,
@@ -56,7 +56,7 @@ await shot();
 
 // 3. An approval dialog over the session.
 process.stdin.emit('data', '\x1b'); await tick();
-const pick = tui.select({ question: 'Do you want to make this edit to stats.js?', options: ['Yes', "Yes, and don't ask again for file edits this session", 'No, and tell HeireisChat what to do differently'], escHint: 2 });
+const pick = tui.select({ question: 'Do you want to make this edit to stats.js?', options: ['Yes', "Yes, and don't ask again for file edits this session", 'No, and tell HieriesChat what to do differently'], escHint: 2 });
 await shot();
 process.stdin.emit('data', '\r');
 await pick;

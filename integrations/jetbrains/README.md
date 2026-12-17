@@ -1,13 +1,13 @@
-# HeireisChat in JetBrains IDEs (IntelliJ, WebStorm, PyCharm, …)
+# HieriesChat in JetBrains IDEs (IntelliJ, WebStorm, PyCharm, …)
 
-HeireisChat runs in the IDE's built-in terminal. Pick either option.
+HieriesChat runs in the IDE's built-in terminal. Pick either option.
 
 ## Option A: Run configuration (recommended)
 
-1. Copy `HeireisChat.run.xml` into your project's `.run/` folder (create it if needed).
-2. The IDE picks it up automatically: choose **HeireisChat** in the run-configuration dropdown and press Run.
+1. Copy `HieriesChat.run.xml` into your project's `.run/` folder (create it if needed).
+2. The IDE picks it up automatically: choose **HieriesChat** in the run-configuration dropdown and press Run.
 
-It's a *Shell Script* configuration with **Execute in the terminal** turned on, so HeireisChat gets a real interactive terminal. It starts in the project folder.
+It's a *Shell Script* configuration with **Execute in the terminal** turned on, so HieriesChat gets a real interactive terminal. It starts in the project folder.
 
 On Windows, if the IDE can't find `h-chat`, change the script text to `h-chat.cmd`, or use the full path from `where h-chat`.
 
@@ -18,4 +18,4 @@ To skip typing, set **Settings → Tools → Terminal → Shell path** to a shel
 
 ## Mention files
 
-Inside HeireisChat, type `@path/to/file` or `@path/to/file#L10-40` to attach a file or a range of lines to your message.
+Inside HieriesChat, type `@path/to/file` or `@path/to/file#L10-40` to attach a file or a range of lines to your message.

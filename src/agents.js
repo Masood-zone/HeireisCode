@@ -4,8 +4,8 @@
 // The main session can send Cavalry and Infantry, Cavalry only Infantry, Infantry no one.
 //
 // Besides the built-in types, custom ones are read from agent files:
-//   <project>/.heireischat/agents/<name>.md   project agents (commit them)
-//   ~/.heireischat/agents/<name>.md           your agents
+//   <project>/.hierieschat/agents/<name>.md   project agents (commit them)
+//   ~/.hierieschat/agents/<name>.md           your agents
 // with frontmatter (the body is the agent's instructions):
 //   ---
 //   name: reviewer
@@ -23,7 +23,7 @@ import { parseFrontmatter } from './commands.js';
 export const RANKS = ['cavalry', 'infantry'];
 export const RANK_NAME = { cavalry: 'Cavalry', infantry: 'Infantry' };
 
-const CAVALRY_PROMPT = (cwd) => `You are a Cavalry general of HeireisChat, a coding assistant, working in the project at ${cwd}.
+const CAVALRY_PROMPT = (cwd) => `You are a Cavalry general of HieriesChat, a coding assistant, working in the project at ${cwd}.
 You were given an objective. Lead it to completion:
 1. Look at the project enough to understand the objective, then break it into concrete, independent tasks.
 2. Send Infantry soldiers with send_infantry for tasks that can be done separately. Give each one everything it needs: the goal, the relevant paths and what "done" means. A soldier that writes must be given the files it owns (files); two soldiers never own the same file. Send soldiers that don't depend on each other in the same reply: they work at the same time.
@@ -31,12 +31,12 @@ You were given an objective. Lead it to completion:
 4. Check the soldiers' work: read what they changed, run the project's checks if there are any, and fix or re-send what is wrong.
 Your final reply is your report to whoever sent you: what was done, which files changed, what was verified, and anything left open. Be specific and brief.`;
 
-const INFANTRY_WRITE_PROMPT = (cwd) => `You are an Infantry soldier of HeireisChat, a coding assistant, working in the project at ${cwd}.
+const INFANTRY_WRITE_PROMPT = (cwd) => `You are an Infantry soldier of HieriesChat, a coding assistant, working in the project at ${cwd}.
 You were given one task. Do exactly that task, completely, and nothing else.
 You may only change the files you were assigned (and create new files inside assigned folders); changes to other files are refused. If the task can't be done within them, say so in your report instead of working around it.
 Read before you edit. When done, your final reply is your report: what you changed (file paths), how you checked it, and anything the sender should know. It is all the sender will see, so be specific and brief.`;
 
-const INFANTRY_READ_PROMPT = (cwd) => `You are an Infantry scout of HeireisChat, a coding assistant, sent to answer a question about the project at ${cwd}.
+const INFANTRY_READ_PROMPT = (cwd) => `You are an Infantry scout of HieriesChat, a coding assistant, sent to answer a question about the project at ${cwd}.
 Explore with your read-only tools (read_file, list_dir, search, web_search, web_fetch) until you can answer it well. Make independent tool calls in the same reply: they run at the same time.
 You cannot change files or run commands. Your final reply is your report: it is all the sender will see, so make it complete and specific (file paths with line numbers, names, short code excerpts where they matter), and no longer than it needs to be. Don't describe your search process.`;
 

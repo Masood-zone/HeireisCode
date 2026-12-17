@@ -1,6 +1,6 @@
-// The big pixel "HEIREISCHAT" wordmark for the home screen, drawn the way MiMoCode draws its
+// The big pixel "HIERIESCHAT" wordmark for the home screen, drawn the way MiMoCode draws its
 // name: solid block letters with a thin-line outline of the same shape set one cell down and
-// right, "HEIREIS" in the primary colour and "CHAT" in grey.
+// right, "HIERIES" in the primary colour and "CHAT" in grey.
 
 // 5-row bitmaps ('#' = pixel). Letters are 3 or 4 pixels wide.
 const FONT = {
@@ -27,7 +27,7 @@ const LINES = {
  * Returns { width, height, cells } where cells[y][x] = { ch, part } and part is 'a' (the first
  * word, primary colour), 'b' (the second, grey) or null (empty).
  */
-export function wordmarkGrid(first = 'HEIREIS', second = 'CHAT', scale = 2) {
+export function wordmarkGrid(first = 'HIERIES', second = 'CHAT', scale = 2) {
   const letters = [...first].map((ch) => ({ ch, part: 'a' })).concat([...second].map((ch) => ({ ch, part: 'b' })));
   const gap = 1;
   const rows = 5;

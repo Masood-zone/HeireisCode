@@ -1,4 +1,4 @@
-// The home screen, MiMoCode style: the HEIREISCHAT wordmark in the middle of the screen with the
+// The home screen, MiMoCode style: the HIERIESCHAT wordmark in the middle of the screen with the
 // company name over its top-right corner, the input panel under it, key hints, one tip, the
 // folder bottom-left and the version bottom-right, on a field of faint stars.
 // homeScreen() only lays the screen out (a pure function of its inputs): the caller draws the
@@ -26,10 +26,10 @@ const hint = (pairs) => pairs.map(([k, label]) => c.light(k) + ' ' + c.grey(labe
  * Returns { lines (one per screen row), input: { row, col, width } } where input is the place
  * of the text on the input row (after the bar), for the caller's line editor.
  */
-export function homeScreen({ cols, rows, mode = 'auto', model = '', provider = '', version = '', cwd = '', tip = '', company = 'HeireisTechCompany', text = '' }) {
-  const big = cols >= wordmarkGrid('HEIREIS', 'CHAT', 2).width + 6;
+export function homeScreen({ cols, rows, mode = 'auto', model = '', provider = '', version = '', cwd = '', tip = '', company = 'HieriesTechCompany', text = '' }) {
+  const big = cols >= wordmarkGrid('HIERIES', 'CHAT', 2).width + 6;
   const scale = big ? 2 : 1;
-  const markW = wordmarkGrid('HEIREIS', 'CHAT', scale).width;
+  const markW = wordmarkGrid('HIERIES', 'CHAT', scale).width;
   const W = Math.min(cols - 4, Math.max(markW, 72)); // the width of the centred block
   const left = Math.max(0, Math.floor((cols - W) / 2));
 

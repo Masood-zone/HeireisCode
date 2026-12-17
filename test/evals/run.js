@@ -79,7 +79,7 @@ async function runOne(task, model, opts) {
   const args = [cli, '-p', task.prompt, '--output-format', 'json', '--mode', opts.mode];
   if (model) args.push('-m', model);
   const t0 = Date.now();
-  const r = await run(process.execPath, args, { cwd: work, timeoutMs, env: { HEIREIS_NO_UPDATE_CHECK: '1', NO_COLOR: '1' } });
+  const r = await run(process.execPath, args, { cwd: work, timeoutMs, env: { HIERIES_NO_UPDATE_CHECK: '1', NO_COLOR: '1' } });
   const wall = Date.now() - t0;
 
   let result = null;

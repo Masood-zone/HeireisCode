@@ -67,7 +67,7 @@ export function EmptyProject({ folder }: { folder: string }) {
     <section className="mt-10 w-full rounded-card border border-border bg-surface px-8 py-8 text-center">
       <FolderOpen size={22} className="mx-auto text-muted" />
       <h2 className="mt-3 font-display text-[20px] font-semibold">This folder is empty</h2>
-      <p className="mt-1 text-[14px] text-muted">Describe what to build in {folder} and HeireisCode will set it up: the stack, the first files and how to run it.</p>
+      <p className="mt-1 text-[14px] text-muted">Describe what to build in {folder} and HieriesCode will set it up: the stack, the first files and how to run it.</p>
     </section>
   );
 }

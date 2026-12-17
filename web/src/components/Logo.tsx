@@ -20,13 +20,13 @@ export function LogoMark({ size = 28, title }: { size?: number; title?: string }
   );
 }
 
-/** "Heireis" navy + "Code" gold. */
+/** "Hieries" navy + "Code" gold. */
 export function Wordmark({ size = 28 }: { size?: number }) {
   return (
     <span className="inline-flex items-center gap-2 select-none">
       <LogoMark size={size} />
       <span className="font-display text-[19px] font-semibold tracking-tight">
-        <span className="text-text">Heireis</span><span className="text-gold-text">Code</span>
+        <span className="text-text">Hieries</span><span className="text-gold-text">Code</span>
       </span>
     </span>
   );
