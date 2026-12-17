@@ -191,7 +191,7 @@ test('attachments: chips expand to images, file contents and pasted text', () =>
   assert.deepEqual(att.expandChips('nothing here', list, dir).images, []);
 });
 
-test('attachments: large files attach; the message total is capped at 10 GB', () => {
+test('attachments: large files attach; the message total is capped at 16 GB', () => {
   const dir = fs.mkdtempSync(path.join(tmp, 'big-'));
   const img = path.join(dir, 'big.png');
   const doc = path.join(dir, 'big.txt');
@@ -202,8 +202,8 @@ test('attachments: large files attach; the message total is capped at 10 GB', ()
   assert.equal(a.kind, 'image');
   assert.equal(b.kind, 'file');
   assert.equal(att.attachedBytes([a, b, { kind: 'paste', text: 'x' }]), a.size + b.size);
-  assert.equal(att.MAX_ATTACHMENT_BYTES, 10 * 1024 ** 3);
-  assert.match(att.fileAttachment(doc, att.MAX_ATTACHMENT_BYTES).error, /past 10\.0 GB/);
+  assert.equal(att.MAX_ATTACHMENT_BYTES, 16 * 1024 ** 3);
+  assert.match(att.fileAttachment(doc, att.MAX_ATTACHMENT_BYTES).error, /past 16\.0 GB/);
 });
 
 test('attachments: vision models get image parts; others get a note; Anthropic gets image blocks', () => {

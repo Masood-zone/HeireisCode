@@ -11,7 +11,7 @@ import { HOME } from './config.js';
 
 export const IMAGES_DIR = path.join(HOME, 'images');
 /** Attachments (images and files together) in one message may add up to this much. */
-export const MAX_ATTACHMENT_BYTES = 10 * 1024 ** 3; // 10 GB
+export const MAX_ATTACHMENT_BYTES = 16 * 1024 ** 3; // 16 GB: two files at the 8 GB per-file upload limit
 /** Pastes with at least this many lines, or this many characters, become a [Pasted text] chip. */
 export const PASTE_CHIP_LINES = 2;
 export const PASTE_CHIP_CHARS = 800;

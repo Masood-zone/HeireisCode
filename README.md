@@ -162,7 +162,7 @@ Menus (permission prompts, plan approval, `/mode`, `/model`, `/theme`, `/resume`
 
 The prompt grows with what you type: long lines wrap, the frame and status line stay under the last row, and the message shows in full in the transcript.
 
-**Images and files.** Every model is sent images as pictures (PNG, JPEG, GIF, WebP); set `"vision": false` in a model's `modelOptions` to send it a note instead. The attachments in one message can add up to 10 GB. Clipboard images are saved to `~/.heireischat/images/`.
+**Images and files.** Every model is sent images as pictures (PNG, JPEG, GIF, WebP); set `"vision": false` in a model's `modelOptions` to send it a note instead. The attachments in one message can add up to 16 GB. Clipboard images are saved to `~/.heireischat/images/`.
 
 **Quick edits skip thinking.** A short, clear edit such as "make the submit button blue" runs with extended thinking off and low effort, so it is done in seconds. Questions, bugs, refactors, multi-step or project-wide work keep your normal setting, and "think hard" (or "ultrathink") in a message asks for more. Turn this off with `/think auto` or `"autoThinking": false`.
 
@@ -290,7 +290,7 @@ You can attach a file of any kind. HeireisChat works out what it is and gives th
 | Zip archives | A list of what is inside |
 | Audio, video, anything else | Its name, type, size and where it is saved, so the agent can work on it with its tools (for example a command-line converter) |
 
-In **HeireisCode**, drop files on the page, paste them, or use the paperclip. Each one uploads straight away with a progress bar, and its chip then shows what was found (pages, sheets, slides). A file can be up to 8 GB (`"maxUploadBytes"` in settings), and the files in one message up to 10 GB together. Big files are read only as far as needed: a large text file goes in by its start and the model reads on from the file; PDF, Office and zip files over 512 MB are kept and passed by path, without their text. If you press Enter before the uploads finish, the message is sent as soon as they do. Uploads are kept in `~/.heireischat/uploads/` and deleted with their conversation.
+In **HeireisCode**, drop files on the page, paste them, or use the paperclip. Each one uploads straight away with a progress bar, and its chip then shows what was found (pages, sheets, slides). A file can be up to 8 GB (`"maxUploadBytes"` in settings), and the files in one message up to 16 GB together. Big files are read only as far as needed: a large text file goes in by its start and the model reads on from the file; PDF, Office and zip files over 512 MB are kept and passed by path, without their text. If you press Enter before the uploads finish, the message is sent as soon as they do. Uploads are kept in `~/.heireischat/uploads/` and deleted with their conversation.
 
 In the **terminal**, drag or paste a file in (or `@path` for project files); PDFs and Office files are read the same way.
 
