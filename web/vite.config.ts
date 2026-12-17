@@ -1,0 +1,19 @@
+import { defineConfig } from 'vitest/config';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+
+// `pnpm dev` serves the app on :5173 and proxies /api to `h-chat web --dev` (port 4517 by default,
+// or HEIREIS_PORT). The browser's Origin stays http://localhost:5173, which --dev allows.
+const port = Number(process.env.HEIREIS_PORT) || 4517;
+
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  base: '/',
+  server: {
+    port: 5173,
+    strictPort: true,
+    proxy: { '/api': { target: `http://127.0.0.1:${port}`, changeOrigin: true } },
+  },
+  build: { outDir: 'dist', emptyOutDir: true, sourcemap: false, assetsInlineLimit: 0 },
+  test: { environment: 'jsdom', globals: false },
+});

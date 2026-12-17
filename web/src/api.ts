@@ -1,0 +1,192 @@
+// The one module that talks to the server. Components never call fetch themselves: the desktop
+// shell will swap this module's transport out later, so everything the app needs from the engine
+// goes through here.
+//
+// The token arrives once, in the URL fragment that `h-chat web` opens (#token=…). It is read at
+// start-up, removed from the address bar, kept in memory only and sent as a header.
+
+export const TOKEN_HEADER = 'x-heireis-token';
+
+// ── Types (mirror src/server.js and the event list at the top of src/agent.js) ──
+export type Mode = 'auto' | 'manual' | 'plan' | 'ultracode';
+
+export interface SessionInfo {
+  id: string;
+  cwd: string;
+  model: string;
+  mode: Mode;
+  running: boolean;
+  provider: { id: string; name: string; available: boolean } | null;
+  pending: ApprovalRequest[];
+  todos: unknown[];
+}
+
+export interface SavedSession { id: string; title: string; updated: string; model: string; messageCount: number }
+
+export type Preview =
+  | { kind: 'path'; path: string }
+  | { kind: 'search'; pattern: string; path: string; glob: string | null }
+  | { kind: 'write'; path: string; exists: boolean; startLine: number; lines: string[]; total: number }
+  | { kind: 'append'; path: string; startLine: number; lines: string[]; total: number }
+  | { kind: 'edit'; path: string; hunks: { startLine: number; old: string; new: string }[] }
+  | { kind: 'move'; from: string; to: string }
+  | { kind: 'command'; command: string; note: string | null }
+  | { kind: 'url'; url: string }
+  | { kind: 'query'; query: string };
+
+export interface Option { id: string; label: string; feedback?: boolean }
+
+export interface PermissionRequest {
+  type: 'permission_request'; id: string; tool: string; kind: string; title: string;
+  preview: Preview | null; question: string; subject: string | null; options: Option[];
+}
+export interface PlanRequest { type: 'plan_request'; id: string; planMarkdown: string; file: string | null; options: Option[] }
+export type ApprovalRequest = PermissionRequest | PlanRequest;
+
+export type AgentEvent = { seq: number } & (
+  | { type: 'turn_start'; text: string; notes: string[]; expanded: string | null }
+  | { type: 'turn_end'; stats: Record<string, number | string | boolean> }
+  | { type: 'turn_error'; message: string }
+  | { type: 'request_start'; step: number }
+  | { type: 'thinking_delta'; text: string }
+  | { type: 'text_delta'; text: string }
+  | { type: 'tool_delta'; name: string; path?: string; chars: number }
+  | { type: 'reply_end' }
+  | { type: 'assistant'; content: string; tool_calls?: unknown[]; usage?: unknown; finishReason?: string }
+  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
+  | { type: 'tool_result'; id: string; name: string; summary: string; isError?: boolean; content?: string }
+  | { type: 'retry'; seconds: number; reason: string }
+  | { type: 'notice'; level: 'info' | 'warn' | 'error'; text: string }
+  | { type: 'compacted'; before: number; after: number }
+  | { type: 'mode'; mode: Mode }
+  | { type: 'model'; model: string }
+  | { type: 'request_closed'; id: string; choice: string }
+  | PermissionRequest
+  | PlanRequest
+);
+
+export interface ProviderInfo {
+  id: string; name: string; local: boolean; needsKey: boolean; site: string | null;
+  hasKey: boolean; maskedKey: string | null; saved: boolean; fromEnvironment: boolean; search: boolean;
+}
+export interface CommandInfo { name: string; description: string; kind: 'builtin' | 'command' | 'skill'; scope: string | null }
+export interface FileSuggestion { name: string; dir: boolean }
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+// ── Token ───────────────────────────────────────────────────────────────────
+let token: string | null = null;
+
+/** Read the token from the URL fragment once, then clear it from the address bar. */
+export function takeTokenFromUrl(loc: Location = window.location, hist: History = window.history): boolean {
+  const params = new URLSearchParams(loc.hash.replace(/^#/, ''));
+  const t = params.get('token');
+  if (t) {
+    token = t;
+    hist.replaceState(null, '', loc.pathname + loc.search);
+  }
+  return !!token;
+}
+export const hasToken = () => !!token;
+/** For tests and the desktop shell, which hands the token over directly. */
+export function setToken(t: string | null) { token = t; }
+
+// ── Requests ────────────────────────────────────────────────────────────────
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (!token) throw new ApiError(401, 'No token. Open HeireisCode from the link that "h-chat web" printed.');
+  const headers: Record<string, string> = { [TOKEN_HEADER]: token };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  let res: Response;
+  try {
+    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
+  } catch {
+    throw new ApiError(0, 'Lost the connection to h-chat web. Is it still running?');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? `Request failed (${res.status}).`);
+  return data as T;
+}
+
+const enc = encodeURIComponent;
+
+export const api = {
+  health: () => call<{ ok: boolean; cwd: string }>('GET', '/api/health'),
+  listSessions: () => call<{ open: SessionInfo[]; saved: SavedSession[] }>('GET', '/api/sessions'),
+  createSession: (opts: { resume?: string; model?: string; mode?: Mode } = {}) => call<SessionInfo>('POST', '/api/sessions', opts),
+  getSession: (id: string) => call<SessionInfo>('GET', `/api/sessions/${enc(id)}`),
+  prompt: (id: string, text: string) => call<{ ok: true }>('POST', `/api/sessions/${enc(id)}/prompt`, { text }),
+  answer: (id: string, requestId: string, choice: string, feedback = '') =>
+    call<{ ok: true }>('POST', `/api/sessions/${enc(id)}/answer`, { id: requestId, choice, feedback }),
+  interrupt: (id: string, force = false) => call<{ ok: true; stopped: boolean }>('POST', `/api/sessions/${enc(id)}/interrupt`, { force }),
+  setMode: (id: string, mode: Mode) => call<SessionInfo>('POST', `/api/sessions/${enc(id)}/mode`, { mode }),
+  setModel: (id: string, model: string) => call<SessionInfo>('POST', `/api/sessions/${enc(id)}/model`, { model }),
+  files: (q: string) => call<{ files: FileSuggestion[] }>('GET', `/api/files?q=${enc(q)}`),
+  commands: (sessionId?: string) => call<{ commands: CommandInfo[] }>('GET', `/api/commands${sessionId ? `?session=${enc(sessionId)}` : ''}`),
+  providers: () => call<{ providers: ProviderInfo[] }>('GET', '/api/providers'),
+  /** Sends the key once. The caller must not keep it afterwards; the reply only has the masked form. */
+  putKey: (providerId: string, key: string) =>
+    call<{ id: string; name: string; hasKey: boolean; maskedKey: string; saved: boolean }>('PUT', `/api/providers/${enc(providerId)}/key`, { key }),
+  deleteKey: (providerId: string) =>
+    call<{ id: string; removed: boolean; hasKey: boolean; maskedKey: string | null }>('DELETE', `/api/providers/${enc(providerId)}/key`),
+};
+
+// ── Event stream ────────────────────────────────────────────────────────────
+export type StreamStatus = 'connecting' | 'open' | 'reconnecting' | 'closed';
+
+/**
+ * Follow a session's events. Reconnects on its own and asks only for events it hasn't seen, so a
+ * dropped connection loses nothing. Returns a function that stops it.
+ */
+export function subscribe(sessionId: string, onEvent: (e: AgentEvent) => void, onStatus: (s: StreamStatus) => void = () => {}): () => void {
+  const ctl = new AbortController();
+  let lastSeq = 0;
+  let delay = 500;
+
+  const run = async () => {
+    while (!ctl.signal.aborted) {
+      onStatus(lastSeq ? 'reconnecting' : 'connecting');
+      try {
+        const res = await fetch(`/api/events?session=${enc(sessionId)}`, {
+          headers: { [TOKEN_HEADER]: token ?? '', ...(lastSeq ? { 'Last-Event-ID': String(lastSeq) } : {}) },
+          signal: ctl.signal,
+          cache: 'no-store',
+        });
+        if (res.status === 401 || res.status === 403 || res.status === 404) { onStatus('closed'); return; }
+        if (!res.ok || !res.body) throw new Error(`events ${res.status}`);
+        onStatus('open');
+        delay = 500;
+        await readEvents(res.body, (e) => { if (e.seq > lastSeq) { lastSeq = e.seq; onEvent(e); } });
+      } catch {
+        if (ctl.signal.aborted) break;
+      }
+      if (ctl.signal.aborted) break;
+      await new Promise((r) => setTimeout(r, delay));
+      delay = Math.min(delay * 2, 5000);
+    }
+    onStatus('closed');
+  };
+  void run();
+  return () => ctl.abort();
+}
+
+/** Parse a Server-Sent Events body. Exported for tests. */
+export async function readEvents(body: ReadableStream<Uint8Array>, onEvent: (e: AgentEvent) => void): Promise<void> {
+  const reader = body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buf += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+    let i: number;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const block = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      const data = block.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).replace(/^ /, '')).join('\n');
+      if (!data) continue;
+      try { onEvent(JSON.parse(data) as AgentEvent); } catch { /* skip a malformed event */ }
+    }
+  }
+}
