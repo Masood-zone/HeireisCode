@@ -1,25 +1,6 @@
 import type { ReactNode } from 'react';
-import { FolderOpen, GitBranch, Plus } from 'lucide-react';
-import { Wordmark } from './Logo';
+import { GitBranch } from 'lucide-react';
 import type { StreamStatus } from '../api';
-
-/** Sidebar (01, 02, 12): wordmark, New session, the project. The session list and Settings arrive in phases 4–5. */
-export function Sidebar({ folder, onNew }: { folder: string | null; onNew: () => void }) {
-  return (
-    <aside className="flex w-[264px] shrink-0 flex-col border-r border-border bg-sidebar px-4 py-5">
-      <div className="px-2"><Wordmark size={32} /></div>
-      <button type="button" onClick={onNew}
-        className="mt-6 flex items-center gap-2.5 rounded-card border border-border bg-surface px-4 py-2.5 text-[15px] font-medium hover:border-gold">
-        <Plus size={16} className="text-gold" />New session
-      </button>
-      {folder && (
-        <div className="mt-4 flex items-center gap-2.5 px-3 py-2 font-mono text-[13px] text-muted" title="Project folder">
-          <FolderOpen size={16} />{folder}
-        </div>
-      )}
-    </aside>
-  );
-}
 
 /** Shown under the top bar in Plan mode (screen 05). */
 export function PlanBanner() {

@@ -23,7 +23,17 @@ export interface SessionInfo {
   provider: { id: string; name: string; available: boolean } | null;
   pending: ApprovalRequest[];
   todos: Todo[];
+  effort: string | null;
+  effortLevels: string[];
+  thinking: boolean;
+  autoThinking: boolean;
 }
+
+export interface Project { cwd: string; cwdShort: string; name: string; updated: string | null; sessions: number }
+export interface ModelInfo { spec: string; id: string; provider: string; context: number | null; vision: boolean; tools: boolean }
+export interface ModelGroup { id: string; name: string; local: boolean; models: ModelInfo[] }
+/** What a message carries besides its text. Images are base64 without the data: prefix. */
+export interface Attachments { images?: { name: string; mime: string; data: string }[]; files?: { name: string; text: string }[] }
 
 export interface SavedSession { id: string; title: string; updated: string; model: string; messageCount: number }
 
@@ -89,7 +99,7 @@ export interface ProviderInfo {
   hasKey: boolean; maskedKey: string | null; saved: boolean; fromEnvironment: boolean; search: boolean;
 }
 export interface CommandInfo { name: string; description: string; kind: 'builtin' | 'command' | 'skill'; scope: string | null }
-export interface FileSuggestion { name: string; dir: boolean }
+export interface FileSuggestion { name: string; dir: boolean; lines: number | null }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -132,16 +142,20 @@ const enc = encodeURIComponent;
 
 export const api = {
   health: () => call<{ ok: boolean; cwd: string }>('GET', '/api/health'),
-  listSessions: () => call<{ open: SessionInfo[]; saved: SavedSession[] }>('GET', '/api/sessions'),
-  createSession: (opts: { resume?: string; model?: string; mode?: Mode } = {}) => call<SessionInfo>('POST', '/api/sessions', opts),
+  listSessions: (cwd?: string | null) => call<{ cwd: string; open: SessionInfo[]; saved: SavedSession[] }>('GET', `/api/sessions${cwd ? `?cwd=${enc(cwd)}` : ''}`),
+  createSession: (opts: { resume?: string; model?: string; mode?: Mode; cwd?: string | null } = {}) => call<SessionInfo>('POST', '/api/sessions', opts),
+  projects: () => call<{ projects: Project[] }>('GET', '/api/projects'),
+  models: (sessionId: string) => call<{ current: string | null; groups: ModelGroup[] }>('GET', `/api/models?session=${enc(sessionId)}`),
+  providerModels: (providerId: string) => call<{ models: ModelInfo[] }>('GET', `/api/providers/${enc(providerId)}/models`),
+  setSettings: (id: string, settings: { effort?: string | null; thinking?: boolean }) => call<SessionInfo>('POST', `/api/sessions/${enc(id)}/settings`, settings),
   getSession: (id: string) => call<SessionInfo>('GET', `/api/sessions/${enc(id)}`),
-  prompt: (id: string, text: string) => call<{ ok: true }>('POST', `/api/sessions/${enc(id)}/prompt`, { text }),
+  prompt: (id: string, text: string, attachments: Attachments = {}) => call<{ ok: true }>('POST', `/api/sessions/${enc(id)}/prompt`, { text, ...attachments }),
   answer: (id: string, requestId: string, choice: string, feedback = '') =>
     call<{ ok: true }>('POST', `/api/sessions/${enc(id)}/answer`, { id: requestId, choice, feedback }),
   interrupt: (id: string, force = false) => call<{ ok: true; stopped: boolean }>('POST', `/api/sessions/${enc(id)}/interrupt`, { force }),
   setMode: (id: string, mode: Mode) => call<SessionInfo>('POST', `/api/sessions/${enc(id)}/mode`, { mode }),
   setModel: (id: string, model: string) => call<SessionInfo>('POST', `/api/sessions/${enc(id)}/model`, { model }),
-  files: (q: string) => call<{ files: FileSuggestion[] }>('GET', `/api/files?q=${enc(q)}`),
+  files: (q: string, sessionId?: string) => call<{ files: FileSuggestion[] }>('GET', `/api/files?q=${enc(q)}${sessionId ? `&session=${enc(sessionId)}` : ''}`),
   commands: (sessionId?: string) => call<{ commands: CommandInfo[] }>('GET', `/api/commands${sessionId ? `?session=${enc(sessionId)}` : ''}`),
   providers: () => call<{ providers: ProviderInfo[] }>('GET', '/api/providers'),
   /** Sends the key once. The caller must not keep it afterwards; the reply only has the masked form. */

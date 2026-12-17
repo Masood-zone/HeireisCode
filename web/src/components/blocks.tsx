@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import {
   Brain, Check, ChevronDown, ChevronRight, CircleAlert, Copy, FileSearch, FilePen, FilePlus, FolderInput,
-  Globe, Hourglass, Layers, ListChecks, Loader2, Puzzle, Search, SquareTerminal, Bot, Wrench, X, FlaskConical, Info, TriangleAlert, OctagonX,
+  Globe, Hourglass, Layers, Sparkles, ListChecks, Loader2, Puzzle, Search, SquareTerminal, Bot, Wrench, X, FlaskConical, Info, TriangleAlert, OctagonX,
 } from 'lucide-react';
 import type { Todo } from '../api';
 import type { Item } from '../transcript';
@@ -21,10 +21,35 @@ export function fmtDuration(ms: number) {
 }
 
 // ── User ────────────────────────────────────────────────────────────────────
+/** The message with /skill names and @files shown as chips. */
+function MessageText({ text }: { text: string }) {
+  const parts = text.split(/((?:^|(?<=\s))[/@][\w./:#-]+)/g);
+  return (
+    <p className="whitespace-pre-wrap break-words">
+      {parts.map((p, i) => /^\/[\w.:-]+$/.test(p)
+        ? <span key={i} className="mx-0.5 inline-flex items-center gap-1 rounded-[6px] border border-gold/40 bg-gold-tint px-1.5 font-mono text-[13px] text-gold-text"><Sparkles size={12} />{p}</span>
+        : /^@[\w./:#-]+$/.test(p)
+          ? <span key={i} className="mx-0.5 rounded-[6px] border border-border bg-surface px-1.5 font-mono text-[13px]">{p}</span>
+          : <span key={i}>{p}</span>)}
+    </p>
+  );
+}
+
+const FOLD_LINES = 12;
+
 export function UserBlock({ item }: { item: Extract<Item, { kind: 'user' }> }) {
+  const [all, setAll] = useState(false);
+  if (!item.text && !item.notes.length) return null;
+  const lines = item.text.split('\n');
+  const folded = !all && lines.length > FOLD_LINES;
   return (
     <div className="rounded-card bg-sidebar px-5 py-4">
-      <p className="whitespace-pre-wrap break-words">{item.text}</p>
+      <MessageText text={folded ? lines.slice(0, FOLD_LINES).join('\n') : item.text} />
+      {lines.length > FOLD_LINES && (
+        <button type="button" onClick={() => setAll(!all)} className="mt-1.5 text-[13px] font-medium text-gold-text">
+          {folded ? `Show all ${lines.length} lines` : 'Show less'}
+        </button>
+      )}
       {item.notes.length > 0 && (
         <ul className="mt-2 flex flex-wrap gap-1.5">
           {item.notes.map((n) => <li key={n} className="rounded-control border border-border bg-surface px-2 py-0.5 font-mono text-[12px] text-muted">{n}</li>)}
@@ -54,6 +79,16 @@ function Row({ icon, children, right, open, onToggle, busy, error, label }: {
 
 const Mono = ({ children }: { children: ReactNode }) => <span className="font-mono text-[13px] text-text">{children}</span>;
 const Verb = ({ children }: { children: ReactNode }) => <span className="mr-2 font-medium text-text">{children}</span>;
+
+/** "Loaded skill frontend-design" when the message started with /skill-name (19). */
+export function SkillLoadedRow({ name }: { name: string }) {
+  return (
+    <div className="flex items-center gap-3 px-3 py-1.5 text-[14px] text-muted">
+      <Sparkles size={16} className="text-gold-text" />Loaded skill
+      <span className="rounded-[6px] border border-border bg-surface px-2 py-0.5 font-mono text-[13px] text-text">{name}</span>
+    </div>
+  );
+}
 
 // ── Thinking ────────────────────────────────────────────────────────────────
 export function ThinkingRow({ item }: { item: Extract<Item, { kind: 'thinking' }> }) {
@@ -262,6 +297,7 @@ export function TurnFooter({ item }: { item: Extract<Item, { kind: 'footer' }> }
     s.outTokens ? `${fmtTokens(s.outTokens)} out` : null,
     s.requests ? `${s.requests} request${s.requests === 1 ? '' : 's'}` : null,
   ].filter(Boolean);
+  if (!parts.length && !s.interrupted) return null; // e.g. a turn redrawn from a saved session
   return (
     <p className="font-mono text-[12px] text-faint">
       {s.interrupted && <span className="mr-2 inline-flex items-center gap-1 font-sans text-[13px] text-muted"><OctagonX size={13} />Stopped{parts.length ? ' ·' : ''}</span>}

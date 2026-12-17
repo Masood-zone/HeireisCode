@@ -3,7 +3,7 @@ import type { Todo } from '../api';
 import type { Item } from '../transcript';
 import { groupTurns, type Turn } from '../group';
 import { PlanCard } from './PlanCard';
-import { AnswerBlock, CompactedDivider, ExploreRow, NoticeRow, TasksCard, ThinkingRow, ToolRow, TurnFooter, UserBlock } from './blocks';
+import { AnswerBlock, SkillLoadedRow, CompactedDivider, ExploreRow, NoticeRow, TasksCard, ThinkingRow, ToolRow, TurnFooter, UserBlock } from './blocks';
 
 /** The latest task list written during a turn, if any. */
 function turnTodos(turn: Turn): Todo[] | null {
@@ -42,6 +42,7 @@ export function Conversation({ items, running, empty, sessionId = null, pendingI
             <article key={turn.key} className="flex flex-col gap-3">
               {todos && live && <TasksCard todos={todos} live />}
               {turn.user && <UserBlock item={turn.user} />}
+              {turn.user?.expanded === 'skill' && <SkillLoadedRow name={turn.user.text.match(/^\/([\w.:-]+)/)?.[1] ?? ''} />}
               {turn.blocks.map((b) => {
                 if (b.kind === 'explore') return <ExploreRow key={b.key} tools={b.tools} />;
                 const it = b.item;

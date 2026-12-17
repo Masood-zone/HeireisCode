@@ -3,7 +3,7 @@
 import type { AgentEvent, ApprovalRequest, Mode, Todo, ToolDisplay, TurnStats } from './api';
 
 export type Item =
-  | { kind: 'user'; key: string; text: string; notes: string[]; at: number }
+  | { kind: 'user'; key: string; text: string; notes: string[]; at: number; expanded?: string | null }
   | { kind: 'thinking'; key: string; text: string; startAt: number; endAt: number | null }
   | { kind: 'assistant'; key: string; text: string; streaming: boolean }
   | {
@@ -67,7 +67,7 @@ export function reduce(s: State, e: AgentEvent): State {
     case 'turn_start':
       return {
         ...s, running: true, error: null, stopped: false, turnStart: at, outChars: 0, activity: { phase: 'waiting' },
-        items: append(s, { kind: 'user', key: `u${e.seq}`, text: e.text, notes: e.notes ?? [], at }, at),
+        items: append(s, { kind: 'user', key: `u${e.seq}`, text: e.text, notes: e.notes ?? [], at, expanded: e.expanded }, at),
       };
     case 'request_start':
       return { ...s, activity: { phase: 'waiting' } };

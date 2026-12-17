@@ -1,6 +1,6 @@
 // One open session: its event stream, the transcript, the client-side queue and stop.
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { api, subscribe, type Mode, type SessionInfo, type StreamStatus } from './api';
+import { api, subscribe, type Attachments, type Mode, type SessionInfo, type StreamStatus } from './api';
 import { initialState, reduce } from './transcript';
 
 /** What to send next from the queue: one /command alone, or every message up to the next command, joined (as the CLI does). */
@@ -11,7 +11,9 @@ export function nextQueued(queue: string[]): [string, string[]] {
   return [queue.slice(0, take).join('\n\n'), queue.slice(take)];
 }
 
-export function useSession() {
+export interface SessionTarget { cwd?: string | null; resume?: string | null }
+
+export function useSession(target: SessionTarget = {}, onTurnEnd?: () => void) {
   const [info, setInfo] = useState<SessionInfo | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
   const [status, setStatus] = useState<StreamStatus>('connecting');
@@ -21,18 +23,27 @@ export function useSession() {
   const [sendError, setSendError] = useState<string | null>(null);
   const [skew, setSkew] = useState(0); // server clock minus ours, for live timers
   const lastStop = useRef(0);
+  const turnEnded = useRef(onTurnEnd);
+  turnEnded.current = onTurnEnd;
 
   const dispatch = useCallback((e: Parameters<typeof reduce>[1]) => {
     if (e.at) setSkew(e.at - Date.now());
     if (e.type === 'turn_start' || e.type === 'turn_error') setSending(false);
+    if (e.type === 'turn_end' || e.type === 'turn_error') turnEnded.current?.();
     dispatchRaw(e);
   }, []);
 
-  const open = useCallback(async (opts: Parameters<typeof api.createSession>[0] = {}) => {
-    const s = await api.createSession(opts);
+  const open = useCallback(async () => {
+    const s = await api.createSession({ cwd: target.cwd ?? undefined, resume: target.resume ?? undefined });
     setInfo(s);
     return s;
-  }, []);
+  }, [target.cwd, target.resume]);
+
+  /** Re-read the session (after a key is added, a model or setting changes). */
+  const refresh = useCallback(async () => {
+    if (!info) return;
+    try { setInfo(await api.getSession(info.id)); } catch { /* keep what we have */ }
+  }, [info]);
 
   useEffect(() => {
     let stop = () => {};
@@ -42,11 +53,11 @@ export function useSession() {
     return () => { cancelled = true; stop(); };
   }, [open, dispatch]);
 
-  const send = useCallback(async (text: string): Promise<boolean> => {
+  const send = useCallback(async (text: string, attachments: Attachments = {}): Promise<boolean> => {
     if (!info) return false;
     setSendError(null);
     setSending(true);
-    try { await api.prompt(info.id, text); return true; }
+    try { await api.prompt(info.id, text, attachments); return true; }
     catch (e) { setSending(false); setSendError(e instanceof Error ? e.message : String(e)); return false; }
   }, [info]);
 
@@ -85,5 +96,5 @@ export function useSession() {
     return taken;
   }, [queue]);
 
-  return { info, fatal, status, state, queue, sending, sendError, skew, send, stop, enqueue, unqueue, setMode, refinePlan };
+  return { info, setInfo, refresh, fatal, status, state, queue, sending, sendError, setSendError, skew, send, stop, enqueue, unqueue, setMode, refinePlan };
 }
