@@ -15,6 +15,7 @@ import { StatusStrip } from './components/StatusStrip';
 import { Composer, type ComposerHandle } from './components/Composer';
 import { editable, PermissionCard } from './components/Approval';
 import { ShortcutsDialog } from './components/Shortcuts';
+import { useAttention } from './attention';
 import { ModelPicker, modelLabel } from './components/ModelPicker';
 import { FirstRun } from './components/FirstRun';
 import { SidePanel, type PanelTab } from './components/SidePanel';
@@ -81,6 +82,15 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
   const needsKey = !!info?.provider && !info.provider.available;
   useEffect(() => { if (needsKey) api.providers().then((r) => setProviders(r.providers)).catch(() => setProviders([])); }, [needsKey]);
 
+  const firstUser = state.items.find((i) => i.kind === 'user');
+  const title = info?.title ?? (firstUser?.kind === 'user' && firstUser.text ? firstUser.text.split('\n')[0].replace(/\s+/g, ' ').slice(0, 80) : 'New session');
+  const waitingFor = state.pending.find((r) => r.type === 'permission_request') ?? state.pending.find((r) => r.type === 'plan_request');
+  useAttention({
+    title, running: state.running,
+    waiting: waitingFor ? (waitingFor.type === 'plan_request' ? 'plan' : 'approval') : null,
+    waitingText: waitingFor?.type === 'permission_request' ? waitingFor.title : undefined,
+  });
+
   if (s.fatal) return <Centered title="Couldn't open the session" body={s.fatal} />;
 
   const cwd = info?.cwd ?? null;
@@ -89,8 +99,6 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
   const modelSpec = state.model ?? info?.model ?? null;
   const permission = state.pending.find((r) => r.type === 'permission_request');
   const plan = state.pending.find((r) => r.type === 'plan_request');
-  const firstUser = state.items.find((i) => i.kind === 'user');
-  const title = info?.title ?? (firstUser?.kind === 'user' && firstUser.text ? firstUser.text.split('\n')[0].replace(/\s+/g, ' ').slice(0, 80) : 'New session');
   // No key for this session's provider: first run if no provider has one, else a banner (20e).
   const someKey = providers?.some((p) => !p.search && !p.local && p.hasKey) ?? false;
   const firstRun = needsKey && providers !== null && !someKey;

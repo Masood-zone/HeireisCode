@@ -3,6 +3,7 @@
 // saved in ~/.heireischat/config.json; the page only ever sees the masked form.
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Eye, EyeOff, Keyboard, Loader2, Lock, Sparkles } from 'lucide-react';
+import { notificationsSupported, notifyEnabled, setNotify } from '../attention';
 import { api, ApiError, type Mode, type ModelGroup, type ProviderInfo, type SkillInfo, type UserSettings } from '../api';
 import { modelLabel } from './ModelPicker';
 import { MODE_INFO } from './ModePill';
@@ -184,6 +185,30 @@ function Toggle({ label, note, on, onChange }: { label: string; note: string; on
   );
 }
 
+/** Browser notifications: kept in this browser, not in the settings file the terminal reads. */
+function NotifySection() {
+  const [on, setOn] = useState(notifyEnabled);
+  const [note, setNote] = useState<string | null>(null);
+  const supported = notificationsSupported();
+  const change = async (v: boolean) => {
+    setNote(null);
+    const now = await setNotify(v);
+    setOn(now);
+    if (v && !now) setNote('Your browser blocked notifications for this page. Allow them in its site settings, then try again.');
+  };
+  return (
+    <section>
+      <h2 className="mb-3 font-display text-[18px] font-semibold">Notifications</h2>
+      <div className="overflow-hidden rounded-card border border-border bg-surface">
+        <Toggle label="Notify me when HeireisCode finishes or needs approval"
+          note={supported ? 'Only while you’re in another tab or window. The tab title also shows when it’s working or waiting.' : 'This browser can’t show notifications. The tab title still shows when HeireisCode is working or waiting.'}
+          on={on} onChange={(v) => { if (supported) void change(v); }} />
+      </div>
+      {note && <p role="alert" className="mt-2 text-[13px] text-danger">{note}</p>}
+    </section>
+  );
+}
+
 function PermissionsTab({ settings, save }: { settings: UserSettings; save: (p: Partial<UserSettings>) => Promise<void> }) {
   return (
     <div className="space-y-10">
@@ -208,6 +233,7 @@ function PermissionsTab({ settings, save }: { settings: UserSettings; save: (p: 
           <Toggle label="Summarise long conversations" note="Older messages are summarised automatically when the context is 80% full." on={settings.autoCompact} onChange={(v) => save({ autoCompact: v })} />
         </div>
       </section>
+      <NotifySection />
     </div>
   );
 }
