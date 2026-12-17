@@ -30,12 +30,30 @@ export interface SessionInfo {
   effortLevels: string[];
   thinking: boolean;
   autoThinking: boolean;
+  /** Cavalry and Infantry sent in this conversation (without their messages). */
+  agents?: AgentInfo[];
 }
+
+// ── Cavalry (agents) and Infantry (sub-agents) ──────────────────────────────
+export type AgentRank = 'cavalry' | 'infantry';
+export type AgentState = 'queued' | 'working' | 'waiting_for_rate' | 'waiting_for_approval' | 'done' | 'failed' | 'stopped';
+/** On every event that happened inside an agent. */
+export interface AgentTag { id: string; rank: AgentRank; parentId: string | null }
+export interface AgentStats { requests: number; inTokens: number; outTokens: number; cachedTokens?: number; ms?: number }
+export interface AgentInfo {
+  id: string; rank: AgentRank; type: string; description: string; parentId: string | null; callId: string | null;
+  access: 'read' | 'write'; files: string[]; model: string; state: AgentState; step: number; requests: number;
+  startedAt: number; endedAt: number | null; report: string | null; changedFiles: string[]; stats: AgentStats | null;
+}
+export interface AgentTypeInfo { name: string; rank: AgentRank; access: 'read' | 'write' | null; description: string; scope: string; model: string | null; tools: string[] | null; file: string | null }
+export interface RateState { used: number; rpm: number | null; waiting: number; byWho: { main: number; cavalry: number; infantry: number } | null }
 
 export interface Usage {
   contextTokens: number; contextWindow: number; contextWindowKnown: boolean; compactAt: number; autoCompact: boolean;
   requests: number; inTokens: number; outTokens: number; cachedTokens: number; retries: number; fallbacks: number; turns: number;
   ttftMs: number | null; tokensPerSec: number | null; requestsLastMinute: number; rpm: number | null;
+  /** Requests waiting in the shared queue, and this minute's requests split by who made them. */
+  rateWaiting?: number; rateByWho?: { main: number; cavalry: number; infantry: number } | null;
 }
 export interface RewindTurn { id: number; label: string; at: number; files: string[]; moves: string[]; added: number; removed: number; conflicts: string[] }
 export interface UserSettings { model: string | null; fallbackModel: string | null; mode: Mode; autoThinking: boolean; thinking: boolean; autoCompact: boolean; file: string }
@@ -44,8 +62,12 @@ export interface SkillInfo { name: string; description: string; scope: string; f
 export interface Project { cwd: string; cwdShort: string; name: string; updated: string | null; sessions: number }
 export interface ModelInfo { spec: string; id: string; provider: string; context: number | null; vision: boolean; tools: boolean }
 export interface ModelGroup { id: string; name: string; local: boolean; models: ModelInfo[] }
-/** What a message carries besides its text. Images are base64 without the data: prefix. */
-export interface Attachments { images?: { name: string; mime: string; data: string }[]; files?: { name: string; text: string }[] }
+/** What a message carries besides its text: uploaded files by id (see uploadFile). The older
+ *  inline forms (base64 images, dropped text files) still work. */
+export interface Attachments { uploads?: string[]; images?: { name: string; mime: string; data: string }[]; files?: { name: string; text: string }[] }
+
+/** What the server found in an uploaded file. kind: text, image, pdf, docx, xlsx, pptx, zip, audio, video or binary. */
+export interface UploadInfo { id: string; name: string; size: number; mime: string; kind: string; info: string; note: string | null; pages: number | null }
 
 export interface SavedSession { id: string; title: string; updated: string; model: string; messageCount: number }
 
@@ -65,6 +87,8 @@ export interface Option { id: string; label: string; feedback?: boolean }
 export interface PermissionRequest {
   type: 'permission_request'; id: string; tool: string; kind: string; title: string;
   preview: Preview | null; question: string; subject: string | null; options: Option[];
+  /** Set when a Cavalry general or Infantry soldier is asking. */
+  agent?: { id: string; rank: AgentRank; description: string };
 }
 export interface PlanRequest { type: 'plan_request'; id: string; planMarkdown: string; file: string | null; options: Option[] }
 export type ApprovalRequest = PermissionRequest | PlanRequest;
@@ -83,8 +107,8 @@ export type ToolDisplay =
 
 export interface TurnStats { requests?: number; inTokens?: number; outTokens?: number; cachedTokens?: number; ms?: number; interrupted?: boolean; abandoned?: boolean; retries?: number }
 
-/** Every event carries seq (order) and at (server time, ms). */
-export type AgentEvent = { seq: number; at: number } & (
+/** Every event carries seq (order) and at (server time, ms); events from inside an agent carry agent. */
+export type AgentEvent = { seq: number; at: number; agent?: AgentTag } & (
   | { type: 'turn_start'; text: string; notes: string[]; expanded: string | null }
   | { type: 'turn_end'; stats: TurnStats }
   | { type: 'turn_error'; message: string }
@@ -108,6 +132,10 @@ export type AgentEvent = { seq: number; at: number } & (
   | { type: 'btw_start'; id: string; question: string }
   | { type: 'btw_delta'; id: string; text: string }
   | { type: 'btw_end'; id: string; error?: string | null; stopped?: boolean }
+  | { type: 'agent_start'; id: string; rank: AgentRank; agentType: string; description: string; parentId: string | null; callId: string | null; files: string[]; access: 'read' | 'write'; model: string; prompt?: string }
+  | { type: 'agent_status'; id: string; state: AgentState; step: number; requests: number }
+  | { type: 'agent_end'; id: string; state: AgentState; report: string | null; changedFiles: string[]; stats: AgentStats | null }
+  | ({ type: 'rate' } & RateState)
   | PermissionRequest
   | PlanRequest
 );
@@ -182,6 +210,9 @@ export const api = {
   settings: () => call<UserSettings>('GET', '/api/settings'),
   saveSettings: (patch: Partial<Omit<UserSettings, 'file'>>) => call<UserSettings>('PUT', '/api/settings', patch),
   skills: (sessionId?: string) => call<{ skills: SkillInfo[] }>('GET', `/api/skills${sessionId ? `?session=${enc(sessionId)}` : ''}`),
+  agentTypes: (sessionId?: string) => call<{ types: AgentTypeInfo[]; folders: { scope: string; dir: string }[]; limits: { maxCavalry: number; maxInfantry: number; maxAgentsPerTurn: number } }>('GET', `/api/agent-types${sessionId ? `?session=${enc(sessionId)}` : ''}`),
+  stopAgent: (id: string, agentId: string) => call<{ ok: true }>('POST', `/api/sessions/${enc(id)}/agents/${enc(agentId)}/stop`, {}),
+  deleteUpload: (uploadId: string) => call<{ ok: true }>('DELETE', `/api/uploads/${enc(uploadId)}`),
   update: () => call<{ available: boolean | null; version: string | null }>('GET', '/api/update'),
   setSettings: (id: string, settings: { effort?: string | null; thinking?: boolean }) => call<SessionInfo>('POST', `/api/sessions/${enc(id)}/settings`, settings),
   getSession: (id: string) => call<SessionInfo>('GET', `/api/sessions/${enc(id)}`),
@@ -200,6 +231,33 @@ export const api = {
   deleteKey: (providerId: string) =>
     call<{ id: string; removed: boolean; hasKey: boolean; maskedKey: string | null }>('DELETE', `/api/providers/${enc(providerId)}/key`),
 };
+
+// ── Uploads ─────────────────────────────────────────────────────────────────
+/**
+ * Upload one file of any kind as raw bytes. onProgress gets 0…1. Returns the request and a function
+ * that cancels it. (XMLHttpRequest, because fetch can't report upload progress.)
+ */
+export function uploadFile(file: File, onProgress: (share: number) => void = () => {}): { done: Promise<UploadInfo>; abort: () => void } {
+  const xhr = new XMLHttpRequest();
+  const done = new Promise<UploadInfo>((resolve, reject) => {
+    if (!token) { reject(new ApiError(401, 'No token. Open HeireisCode from the link that "h-chat web" printed.')); return; }
+    xhr.open('POST', '/api/uploads');
+    xhr.setRequestHeader(TOKEN_HEADER, token);
+    xhr.setRequestHeader('content-type', 'application/octet-stream');
+    xhr.setRequestHeader('x-file-name', encodeURIComponent(file.name || 'file'));
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onload = () => {
+      let data: unknown = {};
+      try { data = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+      if (xhr.status >= 200 && xhr.status < 300) { onProgress(1); resolve(data as UploadInfo); }
+      else reject(new ApiError(xhr.status, (data as { error?: string }).error ?? `Upload failed (${xhr.status}).`));
+    };
+    xhr.onerror = () => reject(new ApiError(0, 'Lost the connection to h-chat web while uploading.'));
+    xhr.onabort = () => reject(new ApiError(0, 'Upload cancelled.'));
+    xhr.send(file);
+  });
+  return { done, abort: () => xhr.abort() };
+}
 
 // ── Event stream ────────────────────────────────────────────────────────────
 export type StreamStatus = 'connecting' | 'open' | 'reconnecting' | 'closed';

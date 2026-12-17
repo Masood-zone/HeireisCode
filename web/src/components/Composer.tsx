@@ -5,8 +5,8 @@
 // queued one back.
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { ArrowUp, AtSign, Clock, Paperclip, Pencil, Square, X } from 'lucide-react';
-import { api, type Attachments, type CommandInfo, type FileSuggestion, type Mode } from '../api';
-import { buildMessage, fileToChip, rank, shouldChipPaste, triggerAt, type Chip, type Trigger } from '../attach';
+import { api, uploadFile, type Attachments, type CommandInfo, type FileSuggestion, type Mode } from '../api';
+import { buildMessage, fmtSize, MAX_UPLOAD, rank, shouldChipPaste, triggerAt, uploadChip, type Chip, type Trigger } from '../attach';
 import { ModePill, nextMode } from './ModePill';
 import { ChipRow } from './Chips';
 import { Popover, type PopoverItem } from './Popover';
@@ -59,19 +59,43 @@ export function Composer(props: ComposerProps) {
   const [sel, setSel] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Bumped when the uploads a send was waiting for have finished: send again with their ids.
+  const [sendAfterUpload, setSendAfterUpload] = useState(0);
+  const waitingForUploads = useRef(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const nextId = useRef(1);
   const lastEsc = useRef(0);
 
   const addChip = useCallback((c: Chip) => setChips((cs) => [...cs, c]), []);
-  const addFiles = useCallback(async (list: FileList | File[]) => {
+  // Uploads in flight, by chip id: sending waits for them, removing a chip cancels its upload.
+  const inflight = useRef(new Map<number, { done: Promise<unknown>; abort: () => void }>());
+  const patchChip = (id: number, patch: Partial<Extract<Chip, { kind: 'upload' }>>) =>
+    setChips((cs) => cs.map((c) => (c.id === id && c.kind === 'upload' ? { ...c, ...patch } : c)));
+  const addFiles = useCallback((list: FileList | File[]) => {
     setNotice(null);
     for (const f of Array.from(list)) {
-      const c = await fileToChip(f, nextId.current++);
-      if ('error' in c) setNotice(c.error); else addChip(c);
+      if (f.size > MAX_UPLOAD) { setNotice(`${f.name} is ${fmtSize(f.size)}; files can be up to ${fmtSize(MAX_UPLOAD)}.`); continue; }
+      const chip = uploadChip(f, nextId.current++);
+      addChip(chip);
+      const up = uploadFile(f, (p) => patchChip(chip.id, { progress: p }));
+      const done = up.done.then(
+        (r) => patchChip(chip.id, { status: 'ready', progress: 1, uploadId: r.id, fileKind: r.kind, info: r.info, note: r.note }),
+        (e) => patchChip(chip.id, { status: 'error', error: e instanceof Error ? e.message : String(e) }),
+      ).finally(() => inflight.current.delete(chip.id));
+      inflight.current.set(chip.id, { done, abort: up.abort });
     }
   }, [addChip]);
+  /** Take a chip away: cancel its upload, or forget the uploaded file on the server. */
+  const removeChip = (id: number) => setChips((cs) => cs.filter((c) => {
+    if (c.id !== id) return true;
+    if (c.kind === 'upload') {
+      inflight.current.get(id)?.abort();
+      if (c.uploadId) void api.deleteUpload(c.uploadId).catch(() => {});
+      if (c.url) URL.revokeObjectURL(c.url);
+    }
+    return false;
+  }));
   useImperativeHandle(ref, () => ({ addFiles, setText: (t) => { setText(t); setCursor(t.length); box.current?.focus(); setTimeout(() => box.current?.setSelectionRange(t.length, t.length)); }, focus: () => box.current?.focus() }), [addFiles]);
 
   useEffect(() => {
@@ -157,18 +181,33 @@ export function Composer(props: ComposerProps) {
     if (/^\/compact$/.test(raw) && !chips.length) { setText(''); onCompact?.(); return; }
     if (/^\/(new|clear)$/.test(raw) && !chips.length) { setText(''); onNewSession?.(); return; }
     if (!raw && !chips.length) return;
-    const msg = buildMessage(text, chips);
-    if (running) {
-      if (Object.keys(msg.attachments).length) { setNotice('Images and dropped files can be sent once this reply finishes.'); return; }
-      onQueue(msg.text); setText(''); setChips([]); return;
+    const uploads = chips.filter((c): c is Extract<Chip, { kind: 'upload' }> => c.kind === 'upload');
+    if (running && uploads.length) { setNotice('Attached files can be sent once this reply finishes.'); return; }
+    if (uploads.some((c) => c.status === 'uploading')) {
+      // Send as soon as the uploads finish (the chips show their progress meanwhile).
+      if (waitingForUploads.current) return;
+      waitingForUploads.current = true;
+      setNotice('Sending once the files finish uploading…');
+      await Promise.all([...inflight.current.values()].map((u) => u.done));
+      waitingForUploads.current = false;
+      setNotice(null);
+      setSendAfterUpload((n) => n + 1);
+      return;
     }
+    const failed = uploads.filter((c) => c.status === 'error');
+    if (failed.length) { setNotice(`${failed.map((c) => c.name).join(', ')} didn't upload. Remove ${failed.length === 1 ? 'it' : 'them'} or attach again.`); return; }
+    const msg = buildMessage(text, chips);
+    if (running) { onQueue(msg.text); setText(''); setChips([]); return; }
     if (busy) return;
     if (await onSend(msg.text, msg.attachments)) {
       setText(''); setNotice(null);
-      for (const c of chips) if (c.kind === 'image') URL.revokeObjectURL(c.url);
+      for (const c of uploads) if (c.url) URL.revokeObjectURL(c.url);
       setChips([]);
     }
   };
+
+  // The uploads a send was waiting for are done: send now, with the chips as they are now.
+  useEffect(() => { if (sendAfterUpload) void submit(); }, [sendAfterUpload]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const takeBack = (i: number) => {
     const t = onUnqueue(i);
@@ -203,7 +242,7 @@ export function Composer(props: ComposerProps) {
           </div>
         )}
         <form onSubmit={(e) => { e.preventDefault(); void submit(); }} className="px-4 pt-3.5 pb-3">
-          {chips.length > 0 && <ChipRow chips={chips} onRemove={(id) => setChips((cs) => cs.filter((c) => { if (c.id === id && c.kind === 'image') URL.revokeObjectURL(c.url); return c.id !== id; }))} />}
+          {chips.length > 0 && <ChipRow chips={chips} onRemove={removeChip} />}
           <label htmlFor="prompt" className="sr-only">Message</label>
           <textarea
             id="prompt" ref={box} rows={big ? 3 : 2} value={text} disabled={!!disabled}

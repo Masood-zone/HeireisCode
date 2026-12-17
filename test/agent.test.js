@@ -185,7 +185,7 @@ test('planModel is used in plan mode; compaction and sub-agents use auxModel', a
 test('task runs a read-only sub-agent on the aux model and returns its report', async () => {
   fs.writeFileSync(path.join(project, 'secret-sauce.js'), 'export const SAUCE = 42;\n');
   reset((p) => {
-    const sub = p.messages[0].content.startsWith('You are a research sub-agent');
+    const sub = p.messages[0].content.startsWith('You are an Infantry scout');
     if (sub) {
       const names = p.tools.map((t) => t.function.name);
       assert.ok(!names.includes('write_file') && !names.includes('run_command') && !names.includes('task'));
@@ -202,7 +202,7 @@ test('task runs a read-only sub-agent on the aux model and returns its report', 
   assert.equal(toolMsg.content, 'SAUCE is 42, in secret-sauce.js:1');
   assert.equal(stats.inTokens, 200); // 2 parent + 2 sub-agent replies, 50 each
   // The sub-agent's messages don't leak into the parent conversation.
-  assert.ok(!s.messages.some((m) => /research sub-agent/.test(String(m.content))));
+  assert.ok(!s.messages.some((m) => /Infantry scout/.test(String(m.content))));
 });
 
 // ── verifyCommand ───────────────────────────────────────────────────────────

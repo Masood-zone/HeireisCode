@@ -7,10 +7,11 @@ import { notificationsSupported, notifyEnabled, setNotify } from '../attention';
 import { api, ApiError, type Mode, type ModelGroup, type ProviderInfo, type SkillInfo, type UserSettings } from '../api';
 import { modelLabel } from './ModelPicker';
 import { MODE_INFO } from './ModePill';
+import { RankIcon } from './Agents';
 
-type Tab = 'models' | 'permissions' | 'skills';
+type Tab = 'models' | 'permissions' | 'agents' | 'skills';
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'models', label: 'Models & providers' }, { id: 'permissions', label: 'Permissions & thinking' }, { id: 'skills', label: 'Skills' },
+  { id: 'models', label: 'Models & providers' }, { id: 'permissions', label: 'Permissions & thinking' }, { id: 'agents', label: 'Cavalry & Infantry' }, { id: 'skills', label: 'Skills' },
 ];
 
 export function SettingsPage({ sessionId, onKeysChanged, onShortcuts }: { sessionId: string | null; onKeysChanged: () => void; onShortcuts?: () => void }) {
@@ -47,6 +48,7 @@ export function SettingsPage({ sessionId, onKeysChanged, onShortcuts }: { sessio
             {err && <p role="alert" className="mb-4 rounded-card bg-danger-tint px-4 py-3 text-[14px] text-danger">{err}</p>}
             {tab === 'models' && <ModelsTab sessionId={sessionId} settings={settings} save={save} onKeysChanged={onKeysChanged} />}
             {tab === 'permissions' && settings && <PermissionsTab settings={settings} save={save} />}
+            {tab === 'agents' && <AgentsTab sessionId={sessionId} />}
             {tab === 'skills' && <SkillsTab sessionId={sessionId} />}
             {settings && <p className="mt-8 text-[12px] text-faint">Saved in <span className="font-mono">{settings.file}</span></p>}
           </div>
@@ -235,6 +237,66 @@ function PermissionsTab({ settings, save }: { settings: UserSettings; save: (p: 
       </section>
       <NotifySection />
     </div>
+  );
+}
+
+type AgentTypes = Awaited<ReturnType<typeof api.agentTypes>>;
+
+function AgentsTab({ sessionId }: { sessionId: string | null }) {
+  const [data, setData] = useState<AgentTypes | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api.agentTypes(sessionId ?? undefined).then(setData).catch((e) => setErr(e instanceof Error ? e.message : String(e))); }, [sessionId]);
+  const group = (rank: 'cavalry' | 'infantry') => data?.types.filter((t) => t.rank === rank) ?? [];
+  const list = (rank: 'cavalry' | 'infantry') => (
+    <ul className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface">
+      {group(rank).map((t) => (
+        <li key={t.name} className="flex items-start gap-3 px-5 py-3.5">
+          <span className={`mt-0.5 shrink-0 ${rank === 'cavalry' ? 'text-gold-text' : 'text-muted'}`}><RankIcon rank={rank} /></span>
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-2 font-mono text-[14px] font-medium">{t.name}
+              {t.access && <span className="rounded-[6px] border border-border px-1.5 font-sans text-[11px] font-normal text-muted">{t.access === 'write' ? 'can change files' : 'read-only'}</span>}
+            </p>
+            <p className="line-clamp-2 text-[13px] text-muted">{t.description}</p>
+            {(t.model || t.tools) && <p className="mt-0.5 font-mono text-[12px] text-faint">{[t.model, t.tools?.join(', ')].filter(Boolean).join(' · ')}</p>}
+          </div>
+          <span className="shrink-0 text-[12px] text-faint" title={t.file ?? undefined}>{t.scope}</span>
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <section>
+      <h2 className="mb-1 font-display text-[18px] font-semibold">Cavalry & Infantry</h2>
+      <p className="mb-4 text-[14px] text-muted">
+        HeireisCode can delegate. A <span className="font-medium text-text">Cavalry</span> general leads a large objective: it plans, sends Infantry, checks their work and reports back.
+        An <span className="font-medium text-text">Infantry</span> soldier does one task: it explores and reports, or changes only the files it is given. Your conversation can send both; Cavalry sends only Infantry.
+      </p>
+      {err && <p role="alert" className="text-[14px] text-danger">{err}</p>}
+      {!data && !err && <p className="text-muted">Loading…</p>}
+      {data && (
+        <>
+          <h3 className="mb-2 text-[13px] font-semibold tracking-wide text-muted uppercase">Cavalry types</h3>
+          {list('cavalry')}
+          <h3 className="mt-5 mb-2 text-[13px] font-semibold tracking-wide text-muted uppercase">Infantry types</h3>
+          {list('infantry')}
+          <div className="mt-5 rounded-card border border-border bg-sidebar px-5 py-4 text-[13px] text-muted">
+            <p className="mb-1 font-medium text-text">Limits</p>
+            <p>At most {data.limits.maxCavalry} Cavalry and {data.limits.maxInfantry} Infantry work at once (more wait in a queue), and {data.limits.maxAgentsPerTurn} agents per message.
+              Change them with <span className="font-mono">maxCavalry</span>, <span className="font-mono">maxInfantry</span> and <span className="font-mono">maxAgentsPerTurn</span> in settings.
+              All agents share your provider's requests-per-minute limit; your own conversation always gets its turn first.</p>
+            <p className="mt-3 mb-1 font-medium text-text">Add your own type</p>
+            <p>Put a Markdown file in {data.folders.map((f, i) => <span key={f.dir}>{i ? ' or ' : ''}<span className="font-mono text-text">{f.dir}</span> ({f.scope})</span>)}:</p>
+            <pre className="mt-2 overflow-x-auto rounded-control border border-border bg-code px-3 py-2 font-mono text-[12px] text-text">{`---
+name: reviewer
+rank: infantry          # cavalry or infantry
+access: read            # read or write
+description: Reviews a change for bugs and missing tests.
+---
+How the agent should work…`}</pre>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 

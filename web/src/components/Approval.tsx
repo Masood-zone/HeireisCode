@@ -85,6 +85,11 @@ export function PermissionCard({ sessionId, request, mode }: { sessionId: string
       <h2 className="flex items-center gap-2.5 font-display text-[16px] font-semibold">
         <ShieldAlert size={18} className="text-gold-text" />{permissionTitle(request)}
       </h2>
+      {request.agent && (
+        <p className="mt-1 text-[13px] text-muted">
+          Asked by <span className="font-medium text-gold-text">{request.agent.rank === 'cavalry' ? 'Cavalry' : 'Infantry'}</span> “{request.agent.description}”
+        </p>
+      )}
       <PreviewBox preview={request.preview} />
       <p id={`why-${request.id}`} className="mt-2.5 text-[14px] text-muted">{permissionReason(request, mode)}</p>
 

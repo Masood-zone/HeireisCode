@@ -6,8 +6,15 @@ export type Chip =
   | { kind: 'file'; id: number; path: string; dir: boolean; lines: number | null }
   | { kind: 'skill'; id: number; name: string }
   | { kind: 'paste'; id: number; text: string; lines: number }
-  | { kind: 'image'; id: number; name: string; mime: string; data: string; size: number; url: string }
-  | { kind: 'dropped'; id: number; name: string; text: string; size: number };
+  /**
+   * A file of any kind, uploaded as soon as it is added. status: uploading (progress 0…1), ready
+   * (uploadId, what the server found: fileKind and info) or error. url: a preview for images.
+   */
+  | {
+      kind: 'upload'; id: number; name: string; size: number; mime: string; url: string | null;
+      status: 'uploading' | 'ready' | 'error'; progress: number; uploadId: string | null;
+      fileKind: string; info: string | null; note: string | null; error: string | null;
+    };
 
 export type Trigger =
   | { kind: 'slash'; query: string; start: number }      // "/mo" at the very start: commands and skills
@@ -54,34 +61,36 @@ export function buildMessage(text: string, chips: Chip[]): { text: string; attac
   if (files.length) out = `${out}${out ? '\n\n' : ''}${files.map((f) => `@${f.path}`).join(' ')}`;
   if (pastes.length) out = `${out}${out ? '\n\n' : ''}${pastes.map((p) => p.text).join('\n\n')}`;
   if (skills.length) out = `/${skills[0].name}${out ? ` ${out}` : ''}`;
-  const images = chips.filter((c): c is Extract<Chip, { kind: 'image' }> => c.kind === 'image').map(({ name, mime, data }) => ({ name, mime, data }));
-  const dropped = chips.filter((c): c is Extract<Chip, { kind: 'dropped' }> => c.kind === 'dropped').map(({ name, text: t }) => ({ name, text: t }));
-  return { text: out, attachments: { ...(images.length ? { images } : {}), ...(dropped.length ? { files: dropped } : {}) } };
+  const uploads = chips.filter((c): c is Extract<Chip, { kind: 'upload' }> => c.kind === 'upload' && c.status === 'ready' && !!c.uploadId).map((c) => c.uploadId as string);
+  return { text: out, attachments: uploads.length ? { uploads } : {} };
+}
+
+/** What a file probably is, from its name and type, until the server says (for the chip's icon). */
+export function guessKind(name: string, mime: string): string {
+  const ext = name.toLowerCase().split('.').pop() ?? '';
+  if (IMAGE_TYPES.includes(mime)) return 'image';
+  if (ext === 'pdf') return 'pdf';
+  if (ext === 'docx' || ext === 'doc') return 'docx';
+  if (ext === 'xlsx' || ext === 'xls' || ext === 'csv') return ext === 'csv' ? 'text' : 'xlsx';
+  if (ext === 'pptx' || ext === 'ppt') return 'pptx';
+  if (['zip', 'tar', 'gz', 'tgz', '7z', 'rar'].includes(ext)) return 'zip';
+  if (mime.startsWith('audio/')) return 'audio';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('text/') || ['md', 'json', 'ts', 'tsx', 'js', 'py', 'txt', 'yaml', 'yml', 'html', 'css', 'svg'].includes(ext)) return 'text';
+  return 'binary';
+}
+
+/** A new upload chip for a file (the upload itself is started by the composer). */
+export function uploadChip(file: File, id: number): Extract<Chip, { kind: 'upload' }> {
+  const kind = guessKind(file.name, file.type);
+  return {
+    kind: 'upload', id, name: file.name || 'file', size: file.size, mime: file.type, url: kind === 'image' ? URL.createObjectURL(file) : null,
+    status: 'uploading', progress: 0, uploadId: null, fileKind: kind, info: null, note: null, error: null,
+  };
 }
 
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
-export const MAX_IMAGE = 20 * 1024 * 1024;
-export const MAX_TEXT_FILE = 2 * 1024 * 1024;
+/** Biggest file the server takes by default (its maxUploadBytes setting can change that). */
+export const MAX_UPLOAD = 8 * 1024 ** 3; // 8 GB
 
-export const fmtSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);
-
-function base64(buf: ArrayBuffer): string {
-  const bytes = new Uint8Array(buf);
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-
-/** A dropped, pasted or picked file as a chip, or an error to show. */
-export async function fileToChip(file: File, id: number): Promise<Chip | { error: string }> {
-  if (IMAGE_TYPES.includes(file.type)) {
-    if (file.size > MAX_IMAGE) return { error: `${file.name} is over 20 MB.` };
-    const buf = await file.arrayBuffer();
-    return { kind: 'image', id, name: file.name || 'image.png', mime: file.type, data: base64(buf), size: file.size, url: URL.createObjectURL(file) };
-  }
-  if (file.type.startsWith('image/')) return { error: `${file.name}: only PNG, JPEG, GIF and WebP images can be sent.` };
-  if (file.size > MAX_TEXT_FILE) return { error: `${file.name} is over 2 MB. Attach project files with @ instead.` };
-  const buf = new Uint8Array(await file.arrayBuffer());
-  if (buf.subarray(0, 8000).includes(0)) return { error: `${file.name} isn't a text file, so it can't be attached.` };
-  return { kind: 'dropped', id, name: file.name, text: new TextDecoder().decode(buf), size: file.size };
-}
+export const fmtSize = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);

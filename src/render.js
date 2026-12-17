@@ -4,6 +4,8 @@ import { Spinner, MarkdownStream, ThinkingStream, toolHeader, toolResult, c, lin
 import { describeCall } from './tools.js';
 
 const VERBS = { write_file: 'Writing', append_file: 'Writing', edit_file: 'Editing', run_command: 'Preparing command' };
+const RANK = { cavalry: 'Cavalry', infantry: 'Infantry' };
+const STATE_TEXT = { queued: 'queued, waiting for a free slot', waiting_for_rate: 'waiting for the rate limit', waiting_for_approval: 'waiting for your approval' };
 
 export function createRenderer() {
   const spinner = new Spinner();
@@ -20,7 +22,56 @@ export function createRenderer() {
     printing = null;
   };
 
+  // Cavalry and Infantry: one line when each starts and ends (indented under whoever sent it), a line
+  // when one has to wait, and a spinner label counting who is working. Their own tool calls and text
+  // are not printed: the report comes back to the main session as the tool result.
+  const agents = new Map(); // id → { depth, rank, description, state }
+  const working = () => {
+    const n = { cavalry: 0, infantry: 0, queued: 0 };
+    for (const a of agents.values()) {
+      if (a.state === 'queued') n.queued++;
+      else if (!['done', 'failed', 'stopped'].includes(a.state)) n[a.rank]++;
+    }
+    const parts = [n.cavalry && `${n.cavalry} Cavalry`, n.infantry && `${n.infantry} Infantry`].filter(Boolean);
+    return parts.length || n.queued ? `${parts.join(' and ') || 'Agents'} working${n.queued ? ` · ${n.queued} queued` : ''}` : null;
+  };
+  const agentLine = (a, text) => {
+    const wasSpinning = spinner.active;
+    spinner.stop();
+    line(`${'  '.repeat(a.depth + 2)}${text}`);
+    const label = working();
+    if (label) spinner.start(label);
+    else if (wasSpinning) spinner.start();
+  };
+  const agentEvent = (e) => {
+    if (e.type === 'agent_start') {
+      const depth = e.parentId && agents.has(e.parentId) ? agents.get(e.parentId).depth + 1 : 0;
+      const a = { depth, rank: e.rank, description: e.description, state: 'queued' };
+      agents.set(e.id, a);
+      agentLine(a, `${c.accent(e.rank === 'cavalry' ? '♞' : '⚔')} ${c.bold(RANK[e.rank] ?? e.rank)} ${e.description}` +
+        c.grey(`${e.files?.length ? ` · owns ${e.files.join(', ')}` : e.rank === 'infantry' && e.access === 'read' ? ' · read-only' : ''}${e.model ? ` · ${e.model}` : ''}`));
+      return true;
+    }
+    const a = agents.get(e.id ?? e.agent?.id);
+    if (e.type === 'agent_status' && a) {
+      const was = a.state;
+      a.state = e.state;
+      if (STATE_TEXT[e.state] && was !== e.state) agentLine(a, c.grey(`${RANK[a.rank]} ${a.description}: ${STATE_TEXT[e.state]}…`));
+      else { const label = working(); if (label && !spinner.active) spinner.start(label); else if (label) spinner.setLabel(label); }
+      return true;
+    }
+    if (e.type === 'agent_end' && a) {
+      a.state = e.state;
+      const changed = e.changedFiles?.length ? `, ${e.changedFiles.length} file${e.changedFiles.length === 1 ? '' : 's'} changed` : '';
+      const mark = e.state === 'done' ? c.green('✓') : e.state === 'stopped' ? c.light('■') : c.red('✗');
+      agentLine(a, `${mark} ${RANK[a.rank]} ${a.description}` + c.grey(` · ${e.state}${e.stats ? ` · ${e.stats.requests} requests` : ''}${changed}`));
+      return true;
+    }
+    return !!e.agent; // anything else from inside an agent stays out of the main transcript
+  };
+
   const emit = (e) => {
+    if (e.agent || e.type.startsWith('agent_')) { agentEvent(e); return; }
     switch (e.type) {
       case 'request_start':
         md = new MarkdownStream();

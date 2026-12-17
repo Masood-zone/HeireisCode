@@ -11,6 +11,8 @@ import { loadSkills, skillsPrompt, skillDirs, renderSkill } from './skills.js';
 import { loadCustomCommands, expandCommand } from './commands.js';
 import { runHooks } from './hooks.js';
 import { normalizeMode, DEFAULT_MODE } from './permissions.js';
+import { loadAgentTypes } from './agents.js';
+import { forcesPrompt, restoreAgents } from './forces.js';
 
 const toSet = (...lists) => new Set(lists.flat().flatMap((x) => String(x ?? '').split(/[,\s]+/)).filter(Boolean));
 
@@ -82,6 +84,7 @@ export function reloadContext(session) {
   session.memory = loadMemory(session.cwd);
   session.skills = loadSkills(session.cwd, session.settings);
   session.commands = loadCustomCommands(session.cwd);
+  session.agentTypes = loadAgentTypes(session.cwd, session.settings);
   session.snapshot = projectSnapshot(session.cwd, session.settings);
   session.readRoots = skillDirs(session.cwd, session.settings).map((d) => d.dir).filter((d) => fs.existsSync(d));
 }
@@ -92,7 +95,7 @@ export const promptStyleOf = (session) =>
 
 export function buildSystemPrompt(session) {
   let s = systemPrompt(session.cwd, { maxTokens: session.maxTokens, style: promptStyleOf(session) }) +
-    (session.snapshot ?? '') + memoryPrompt(session.memory) + skillsPrompt(session.skills);
+    (session.snapshot ?? '') + memoryPrompt(session.memory) + skillsPrompt(session.skills) + forcesPrompt(session.agentTypes, 'main');
   if (session.hookContext) s += `\n\n# Session context (from SessionStart hooks)\n${session.hookContext}`;
   if (session.appendSystemPrompt) s += `\n\n${session.appendSystemPrompt}`;
   return s;
@@ -137,6 +140,7 @@ export function resumeInto(session, d) {
     try { setModel(session, d.model); } catch { /* keep the current model if the saved one can't resolve */ }
   }
   session.todos = d.todos ?? [];
+  if (Array.isArray(d.agents)) restoreAgents(session, d.agents);
   if (d.customTitle) session.customTitle = d.customTitle;
   session.messages = [{ role: 'system', content: buildSystemPrompt(session) }, ...d.messages];
   session.modeAnnounced = null; // say the mode again on the next message

@@ -580,3 +580,105 @@ test('lineDelta counts added and removed lines', async () => {
   assert.deepEqual(lineDelta('a\nb\nc', 'a\nB\nc\nd'), { added: 2, removed: 1 });
   assert.deepEqual(lineDelta('', 'x\ny'), { added: 2, removed: 0 });
 });
+
+// ── Cavalry and Infantry ───────────────────────────────────────────────────
+test('an Infantry scout streams tagged events, is listed in the summary, and replays after resume', async () => {
+  // Main sends a scout; the scout answers; main finishes. The fake model serves replies in order.
+  script = [call('inf1', 'send_infantry', { description: 'find the port', prompt: 'Which port?' }), { content: 'Port 8080.' }, { content: 'It listens on 8080.' }];
+  const s = await newSession();
+  const [events] = await Promise.all([collect(s.id, (e) => e.type === 'turn_end'), api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'which port' } })]);
+  const start = events.find((e) => e.type === 'agent_start');
+  assert.equal(start.rank, 'infantry');
+  assert.equal(start.callId, 'inf1');
+  assert.equal(start.access, 'read');
+  assert.ok(events.some((e) => e.type === 'text_delta' && e.agent?.id === start.id && e.text.includes('8080')));
+  const end = events.find((e) => e.type === 'agent_end');
+  assert.equal(end.state, 'done');
+  assert.equal(end.report, 'Port 8080.');
+  assert.ok(events.indexOf(end) < events.findIndex((e) => e.type === 'tool_result' && e.id === 'inf1'));
+
+  const summary = (await json(`/api/sessions/${s.id}`)).body;
+  assert.equal(summary.agents.length, 1);
+  assert.equal(summary.agents[0].state, 'done');
+  assert.ok(!('messages' in summary.agents[0]));
+  assert.equal((await api(`/api/sessions/${s.id}/agents/${start.id}/stop`, { method: 'POST', body: {} })).status, 404);
+
+  await api(`/api/sessions/${s.id}/close`, { method: 'POST', body: {} });
+  await json('/api/sessions', { method: 'POST', body: { resume: s.id } });
+  const replay = await collect(s.id, (e) => e.type === 'turn_end');
+  const types = replay.map((e) => (e.agent ? `${e.type}@agent` : e.type));
+  assert.deepEqual(types, ['turn_start', 'tool_use', 'agent_start@agent', 'text_delta@agent', 'reply_end@agent', 'agent_end@agent', 'tool_result', 'text_delta', 'reply_end', 'turn_end']);
+  assert.equal((await json(`/api/sessions/${s.id}`)).body.agents[0].state, 'done');
+});
+
+test('agent types are listed with the folders custom ones load from', async () => {
+  const dir = path.join(project, '.heireischat', 'agents');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'tester.md'), '---\nname: tester\nrank: infantry\naccess: write\ndescription: Writes tests.\n---\nWrite tests.\n');
+  const r = (await json('/api/agent-types')).body;
+  const names = r.types.map((t) => t.name);
+  assert.ok(['cavalry', 'infantry', 'infantry-scout', 'tester'].every((n) => names.includes(n)));
+  assert.deepEqual(r.types.find((t) => t.name === 'tester'), { name: 'tester', rank: 'infantry', access: 'write', description: 'Writes tests.', scope: 'project', model: null, tools: null, file: r.types.find((t) => t.name === 'tester').file });
+  assert.equal(r.limits.maxInfantry, 3);
+  fs.rmSync(path.join(project, '.heireischat'), { recursive: true });
+});
+
+// ── Uploads (attach any file) ───────────────────────────────────────────────
+const uploadRaw = (name, data, headers = {}) => fetch(`${base}/api/uploads`, {
+  method: 'POST',
+  headers: { [TOKEN_HEADER]: srv.token, 'content-type': 'application/octet-stream', ...(name == null ? {} : { 'x-file-name': encodeURIComponent(name) }), ...headers },
+  body: data,
+});
+
+test('uploads: a 50 MB binary streams to disk; requests without the octet-stream type or a name are refused', async () => {
+  const big = Buffer.alloc(50 * 1024 * 1024, 7);
+  const r = await uploadRaw('model weights.bin', big);
+  assert.equal(r.status, 201);
+  const up = await r.json();
+  assert.equal(up.size, big.length);
+  assert.equal(up.kind, 'binary');
+  assert.equal(up.name, 'model weights.bin');
+  assert.equal((await uploadRaw('x.txt', 'hi', { 'content-type': 'text/plain' })).status, 415);
+  assert.equal((await uploadRaw(null, 'hi')).status, 400);
+  assert.equal((await uploadRaw('../../etc/passwd', 'root')).status, 201); // the name is reduced to its last part
+  const noToken = await fetch(`${base}/api/uploads`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-file-name': 'a' }, body: 'x' });
+  assert.equal(noToken.status, 401);
+  assert.equal((await api(`/api/uploads/${up.id}`, { method: 'DELETE' })).status, 200);
+});
+
+test('uploads: a message carries their content; deleting the session deletes the files', async () => {
+  const { makeXlsx, makePdf } = await import('./fixtures/office.js');
+  const xls = await (await uploadRaw('prices.xlsx', makeXlsx({ Prices: [['Item', 'Price'], ['Tea', 3]] }))).json();
+  const pdf = await (await uploadRaw('notes.pdf', makePdf(['Meeting on Friday']))).json();
+  const png = await (await uploadRaw('shot.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]))).json();
+  assert.deepEqual([xls.kind, pdf.kind, png.kind], ['xlsx', 'pdf', 'image']);
+  assert.match(pdf.info, /^1 page/);
+  script = [{ content: 'Got them.' }];
+  const s = await newSession();
+  const [events] = await Promise.all([
+    collect(s.id, (e) => e.type === 'turn_end'),
+    api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'read these', uploads: [xls.id, pdf.id, png.id] } }),
+  ]);
+  assert.equal((await json(`/api/sessions/${s.id}`)).body.title, 'read these'); // no attachment markup in the title
+  const start = events.find((e) => e.type === 'turn_start');
+  assert.deepEqual(start.notes.slice(0, 3), [`Attached prices.xlsx (${xls.info})`, `Attached notes.pdf (${pdf.info})`, 'Attached image shot.png']);
+  const user = lastChat.messages.find((m) => m.role === 'user');
+  const text = Array.isArray(user.content) ? user.content.map((p) => p.text ?? '').join('') : user.content;
+  assert.match(text, /<attachment name="prices\.xlsx" kind="xlsx"[^>]*>\n## Sheet: Prices[\s\S]*Tea\t3/);
+  assert.match(text, /<attachment name="notes\.pdf" kind="pdf"[^>]*>\n--- Page 1 ---\nMeeting on Friday/);
+  assert.ok(Array.isArray(user.content) && user.content.some((p) => p.type === 'image_url'), 'the picture goes as an image');
+  // A used or unknown upload id is refused rather than silently dropped.
+  assert.equal((await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'again', uploads: ['nope'] } })).status, 400);
+  // Resumed later, the user message shows the attachment notes, not the extracted text.
+  await api(`/api/sessions/${s.id}/close`, { method: 'POST', body: {} });
+  await json('/api/sessions', { method: 'POST', body: { resume: s.id } });
+  const replay = await collect(s.id, (e) => e.type === 'turn_end');
+  const replayStart = replay.find((e) => e.type === 'turn_start');
+  assert.equal(replayStart.text, 'read these');
+  assert.deepEqual(replayStart.notes, [`Attached prices.xlsx (${xls.info})`, `Attached notes.pdf (${pdf.info})`]);
+  // Deleting the conversation removes its uploaded files.
+  const dirs = () => fs.readdirSync(path.join(tmp, 'home', 'uploads'));
+  assert.ok(dirs().includes(xls.id) && dirs().includes(png.id));
+  assert.equal((await api(`/api/sessions/${s.id}`, { method: 'DELETE' })).status, 200);
+  assert.ok(!dirs().includes(xls.id) && !dirs().includes(pdf.id) && !dirs().includes(png.id));
+});

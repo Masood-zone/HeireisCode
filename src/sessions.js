@@ -24,7 +24,7 @@ function titleOf(messages) {
   const c = first.content;
   const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => p?.text ?? '').join(' ') : String(c?.text ?? c ?? '');
   // Leave out the mode note and attached file blocks the message carries for the model.
-  return text.replace(/<system-note>[\s\S]*?<\/system-note>/g, '').replace(/<(file|folder)\b[\s\S]*?<\/\1>/g, '')
+  return text.replace(/<system-note>[\s\S]*?<\/system-note>/g, '').replace(/<(file|folder|attachment|document)\b[\s\S]*?<\/\1>/g, '')
     .replace(/\s+/g, ' ').trim().slice(0, 80) || '(empty)';
 }
 
@@ -47,6 +47,11 @@ export function saveSession(session) {
     contextTokens: session.contextTokens ?? 0,
     messages: session.messages.slice(1), // the system prompt is rebuilt fresh on resume
   };
+  // Cavalry and Infantry sent in this conversation, with their own messages (shown again on resume).
+  const agents = [...(session.forces?.agents?.values() ?? [])];
+  if (agents.length) {
+    data.agents = agents.map(({ controller, session: _s, stoppedByUser, changedFiles, ...a }) => ({ ...a, changedFiles: [...(changedFiles ?? [])] }));
+  }
   const tmp = file + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(data));
   fs.renameSync(tmp, file);

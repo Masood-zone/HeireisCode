@@ -37,7 +37,7 @@ export const nextMode = (mode) => CYCLE[(CYCLE.indexOf(mode) + 1) % CYCLE.length
 /** Tools that read only (they never asked before modes existed). */
 export const READ_TOOLS = new Set(['read_file', 'list_dir', 'search', 'web_search']);
 /** Tools with no effect outside the conversation: never ask, in any mode. */
-const FREE_TOOLS = new Set(['todo_write', 'use_skill', 'exit_plan_mode']);
+const FREE_TOOLS = new Set(['todo_write', 'use_skill', 'exit_plan_mode', 'task', 'send_cavalry', 'send_infantry']);
 export const WRITE_TOOLS = new Set(['write_file', 'append_file', 'edit_file', 'move_file']);
 
 /**
@@ -48,6 +48,9 @@ export function planModeBlock(tool, args = {}) {
   if (WRITE_TOOLS.has(tool)) {
     return 'Plan mode is on, so files cannot be changed yet. Keep exploring with read-only tools, then present your plan with exit_plan_mode. ' +
       'The user will switch modes when they approve it.';
+  }
+  if (tool === 'send_cavalry' || (tool === 'send_infantry' && args.access === 'write')) {
+    return 'Plan mode is on, so no one may change files yet: send only read-only Infantry scouts (access "read") while planning, then present your plan with exit_plan_mode.';
   }
   if (tool === 'run_command' && !isReadOnlyCommand(args.command)) {
     return 'Plan mode is on, so only read-only commands run (git status/diff/log, ls, cat, grep, Get-ChildItem…). ' +

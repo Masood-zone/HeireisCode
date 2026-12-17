@@ -6,9 +6,10 @@ import axios from 'axios';
 import { c, box, truncate, line, cols, planRows } from './ui.js';
 import { previewRows, questionText } from './approval.js';
 import { renderSkill } from './skills.js';
-import { decide, READ_TOOLS, planModeBlock, explainCommand } from './permissions.js';
+import { decide, READ_TOOLS, WRITE_TOOLS, planModeBlock, explainCommand } from './permissions.js';
 import { HOME } from './config.js';
 import { recordBefore, recordAfter, recordMove } from './checkpoint.js';
+import { claimBlock } from './claims.js';
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.pnpm-store', 'dist', 'build', '.next']);
 const MAX_OUTPUT = 20_000;
@@ -89,11 +90,22 @@ export const toolSchemas = [
   fn('use_skill', 'Load a skill (an expert playbook) by name. Its instructions are returned; follow them. Call this before starting a task that matches a listed skill.', {
     name: { type: 'string', description: 'Skill name from the Skills list.' },
   }, ['name']),
-  fn('task', 'Start a sub-agent that explores the project read-only (read, list, search, web) in its own context and returns only a short report. ' +
-    'Use it for broad questions that would need many reads ("where is auth handled and how does it work?"), so the details don\'t fill your context. ' +
-    'Several task calls in one reply run at the same time. Not for edits: it cannot change files or run commands.', {
+  fn('send_cavalry', 'Send a Cavalry general to lead a large objective with several parts (a feature across many files, a refactor, a migration). ' +
+    'It works in its own context: it plans, sends Infantry soldiers, edits files itself, checks the work and returns only a report. ' +
+    'Use it when the objective would otherwise fill your context or needs several soldiers coordinated. Several send_cavalry calls in one reply run at the same time; give them objectives that touch different files.', {
+    description: { type: 'string', description: 'A 3-6 word label for the objective.' },
+    objective: { type: 'string', description: 'The objective with all the context the general needs: the goal, relevant paths, constraints, and what "done" means.' },
+    type: { type: 'string', description: 'Optional: a Cavalry type from the "Your forces" list in the system prompt. Default: cavalry.' },
+  }, ['description', 'objective']),
+  fn('send_infantry', 'Send an Infantry soldier to carry out one concrete task in its own context; it returns only a short report. ' +
+    'access "read": a scout explores and answers a question (where is X handled, how does Y work), so the details don\'t fill your context. ' +
+    'access "write": the soldier changes the files listed in files (and may create files inside listed folders), and nothing else. Two soldiers never own the same file. ' +
+    'Several send_infantry calls in one reply run at the same time: use that for independent pieces of work.', {
     description: { type: 'string', description: 'A 3-6 word label for the task.' },
-    prompt: { type: 'string', description: 'What to find out, with all the context the sub-agent needs, and what its report should contain.' },
+    prompt: { type: 'string', description: 'The task with all the context the soldier needs, and what its report should contain.' },
+    access: { type: 'string', enum: ['read', 'write'], description: 'read (explore and report) or write (change the files given). Default read.' },
+    files: { type: 'array', items: { type: 'string' }, description: 'With access "write": the files (or folders) this soldier owns and may change, relative to the project root.' },
+    type: { type: 'string', description: 'Optional: an Infantry type from the "Your forces" list in the system prompt.' },
   }, ['description', 'prompt']),
   fn('exit_plan_mode', 'Only in plan mode. Present your finished implementation plan to the user for approval. ' +
     'Call it once you have explored enough to know exactly what to change. If they approve, the mode switches and you implement the plan; ' +
@@ -373,6 +385,8 @@ function ripgrep({ pattern, full, glob, cwd, any, signal }) {
  */
 async function permit(ctx, kind, title, preview, question) {
   const perms = ctx.permissions ?? {};
+  // A Cavalry general or Infantry soldier asking: say which one.
+  if (ctx.session?.agentId && !ctx.request) title = `${ctx.session.rank === 'cavalry' ? 'Cavalry' : 'Infantry'} "${ctx.session.description}": ${title}`;
   const mode = perms.mode ?? (perms.skip ? 'ultracode' : 'auto');
   if (mode === 'ultracode') return { ok: true };
   const always = (perms.always ??= new Set());
@@ -445,6 +459,38 @@ export function permissionRequest(tool, kind, title, preview, question) {
 const ask = (text, bold) => ({ text, bold });
 /** Lines for a preview: a web front end gets up to this many, the terminal shows fewer. */
 const PREVIEW_LINES = 400;
+/** Files bigger than this are read line by line by read_file instead of whole. */
+export const LARGE_FILE_BYTES = 64 * 1024 * 1024;
+
+/** read_file for a very large file: stream to the lines wanted, without loading the whole file. */
+async function readLargeFile(full, start, limit, size) {
+  const { createReadStream } = await import('node:fs');
+  const readline = await import('node:readline');
+  const lines = [];
+  let n = 0;
+  let more = false;
+  const stream = createReadStream(full, { encoding: 'utf8' });
+  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  try {
+    for await (const l of rl) {
+      n++;
+      if (n < start) continue;
+      if (lines.length >= limit) { more = true; break; }
+      lines.push(l);
+    }
+  } finally {
+    rl.close();
+    stream.destroy();
+  }
+  if (!lines.length && n < start) throw new ToolError(`offset ${start} is past the end of the file (${n} lines).`);
+  // Number them from `start` (numberedLines counts from the first line it is given).
+  const { body: raw, count } = numberedLines(lines, 1, limit);
+  const body = raw.replace(/^ *(\d+)\t/gm, (_, k) => `${String(Number(k) + start - 1).padStart(5)}\t`);
+  const next = start + count;
+  const tail = more || count < lines.length ? `\n… (showing lines ${start}-${next - 1} of a ${(size / 1024 ** 2).toFixed(0)} MB file; read on with offset ${next})` : '';
+  return { summary: `Read ${count} lines`, result: (body + tail) || '(empty file)' };
+}
+
 /** Text cut to PREVIEW_LINES lines, for the data a front end shows. */
 const capLines = (t) => { const l = String(t).split('\n'); return l.length > PREVIEW_LINES ? l.slice(0, PREVIEW_LINES).join('\n') : String(t); };
 
@@ -453,6 +499,8 @@ const capLines = (t) => { const l = String(t).split('\n'); return l.length > PRE
 const impl = {
   // Run by the agent loop (agent.js runSubagent): it needs the model, which tools.js doesn't know.
   async task() { throw new ToolError('The task tool can only run inside the agent loop.'); },
+  async send_cavalry() { throw new ToolError('send_cavalry can only run inside the agent loop.'); },
+  async send_infantry() { throw new ToolError('send_infantry can only run inside the agent loop.'); },
 
   async read_file({ path: p, offset = 1, limit = 2000 }, ctx) {
     const full = resolveSafe(ctx.cwd, p, ctx.readRoots, ultra(ctx));
@@ -460,9 +508,12 @@ const impl = {
     const base = path.basename(full);
     const ok = await permit(ctx, 'file reads', 'Read file', { kind: 'path', path: rel(ctx.cwd, full) }, ask(`Allow reading ${base}?`, base));
     if (!ok.ok) return denied(ok, ctx);
+    const start = Math.max(1, offset);
+    // A very large file (an uploaded log or data dump) is streamed: only the lines asked for are kept.
+    const st = await fs.stat(full);
+    if (st.size > LARGE_FILE_BYTES) return readLargeFile(full, start, Math.min(Number(limit) || 2000, 2000), st.size);
     const text = await fs.readFile(full, 'utf8');
     const all = text.split(/\r?\n/);
-    const start = Math.max(1, offset);
     if (start > all.length && all.length > 1) throw new ToolError(`offset ${start} is past the end of the file (${all.length} lines).`);
     const { body, count } = numberedLines(all, start, Math.min(Number(limit) || 2000, 2000));
     const next = start + count;
@@ -924,7 +975,7 @@ function runShell(command, cwd, signal) {
 export const LABELS = {
   read_file: 'Read', list_dir: 'List', search: 'Search', write_file: 'Write', append_file: 'Append', edit_file: 'Update',
   move_file: 'Move', run_command: 'Bash', web_fetch: 'Fetch', web_search: 'WebSearch', todo_write: 'Todos', use_skill: 'Skill',
-  exit_plan_mode: 'Plan', task: 'Task',
+  exit_plan_mode: 'Plan', task: 'Task', send_cavalry: 'Cavalry', send_infantry: 'Infantry',
 };
 export function describeCall(name, args) {
   const label = LABELS[name] || name;
@@ -936,7 +987,7 @@ export function describeCall(name, args) {
     : name === 'use_skill' ? String(args.name ?? '')
     : name === 'exit_plan_mode' ? truncate((/^#+\s+(.+)$/m.exec(String(args.plan ?? ''))?.[1] ?? '').trim(), 60)
     : name === 'move_file' ? `${args.from ?? ''} → ${args.to ?? ''}`
-    : name === 'task' ? truncate(String(args.description ?? ''), 60)
+    : name === 'task' || name === 'send_cavalry' || name === 'send_infantry' ? truncate(String(args.description ?? ''), 60)
     : args.path ?? (name === 'list_dir' ? '.' : '');
   return { label, arg };
 }
@@ -957,6 +1008,12 @@ export async function runTool(name, args, ctx) {
   if (ctx.permissions?.mode === 'plan') {
     const why = planModeBlock(name, args);
     if (why) return { summary: 'Blocked: plan mode is read-only', result: why, isError: true };
+  }
+  // File claims: a soldier writing owns its files; nobody else may change them meanwhile.
+  if (WRITE_TOOLS.has(name) && ctx.session) {
+    const targets = (name === 'move_file' ? [args.from, args.to] : [args.path]).filter(Boolean).map((p) => path.resolve(ctx.cwd, String(p)));
+    const why = claimBlock(ctx.session, ctx.cwd, targets);
+    if (why) return { summary: 'Blocked: the file belongs to another soldier', result: why, isError: true };
   }
   try {
     return await f(args, { ...ctx, tool: name, args });
