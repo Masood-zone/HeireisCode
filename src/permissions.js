@@ -127,6 +127,35 @@ const RISKY = [
   /\b(crontab|schtasks|systemctl|launchctl|sc\.exe)\b/i,
 ];
 
+/**
+ * Why a command needs approval, in a few plain words for an approval card ("deletes files").
+ * Only a description: decide() and the patterns above make the decision.
+ */
+const REASONS = [
+  [/\brm\s|\bremove-item\b|\b(rd|rmdir)\b|\bdel\b|\b(rmSync|rmdirSync|unlinkSync|rimraf|rmtree|os\.remove|os\.unlink)\b|\bfind\b[^|;&]*\s-delete\b/i, 'deletes files'],
+  [/\bgit\s+(push)\b/i, 'pushes to a remote'],
+  [/\bgit\s+(reset|clean|rebase|filter-branch|filter-repo|update-ref|reflog|gc|checkout|branch|stash)\b/i, 'can discard git history or changes'],
+  [/\b(npm|pnpm|yarn|bun)\s+(publish|unpublish|deprecate|owner|token|login|adduser)/i, 'publishes or changes a package account'],
+  [/\s(-g|--global)\b/i, 'installs globally'],
+  [/\b(curl|wget)\b[^|]*\|/i, 'runs a downloaded script'],
+  [/\b(sudo|doas|runas)\b|(^|\s)su\s/i, 'runs as another user'],
+  [/\b(chmod|chown|chgrp|icacls|takeown|attrib)\b/i, 'changes file permissions'],
+  [/\b(stop-process|kill|killall|pkill|taskkill|shutdown|reboot|halt|poweroff|restart-computer|stop-computer)\b/i, 'stops processes or the computer'],
+  [/\bformat(-volume)?\s+[a-z]:|\bmkfs|\bdd\s+if=|\bdiskpart\b|\breg\s|-itemproperty\b|\bhk(lm|cu|cr|u):|\bset-executionpolicy\b/i, 'changes disks or system settings'],
+  [/\b(docker|kubectl|terraform|tofu|pulumi|helm)\b/i, 'changes containers or infrastructure'],
+  [/\b(drop|truncate)\s+(table|database|schema)\b|\bdelete\s+from\b/i, 'changes database data'],
+  [/\$\(|`|\bxargs\b|\bfind\b[^|;&]*\s-(exec|execdir|ok)\b|\b(iex|invoke-expression)\b/i, 'builds the command it runs on the fly'],
+  [/\b(ssh|scp|rsync|ftp|sftp|nc|ncat|telnet)\b/i, 'connects to another machine'],
+  [/\b(crontab|schtasks|systemctl|launchctl|sc\.exe)\b/i, 'changes system services or schedules'],
+];
+
+export function explainCommand(command, cwd = process.cwd()) {
+  const cmd = String(command ?? '').trim();
+  if (redirectsOutside(cmd, cwd)) return 'writes outside the project';
+  for (const [re, why] of REASONS) if (re.test(cmd)) return why;
+  return "isn't on the list of safe commands";
+}
+
 /** Strip quotes and the path of a program name: "C:\x\node.exe" → "node". */
 const programName = (tok) => path.basename(tok.replace(/^["'&]+|["']+$/g, '')).toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/, '');
 

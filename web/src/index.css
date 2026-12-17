@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+/* Every colour, radius, font and shadow comes from these tokens (docs/design/OPUS_BRIEF.md,
+   "Design tokens (light)"). Components use the Tailwind names, never raw values, so a dark
+   theme can later swap this block alone. */
+@theme {
+  --color-*: initial;
+  --color-bg: #fbf9f4;
+  --color-sidebar: #f5f1e6;
+  --color-surface: #ffffff;
+  --color-border: #e6e0d0;
+  --color-text: #14213d;
+  --color-muted: #5b6478;
+  --color-faint: #8a93a8;
+  --color-gold: #b8963e;
+  --color-gold-text: #8a6c22;
+  --color-gold-tint: #fbf3dc;
+  --color-primary: #14213d;
+  --color-on-primary: #f5f1e6;
+  --color-success: #3e7a2a;
+  --color-success-tint: #e8f3e1;
+  --color-danger: #b03030;
+  --color-danger-tint: #f8e3e1;
+  --color-plan: #1f6f6f;
+  --color-plan-tint: #e3f1f0;
+  --color-code: #f7f4ec;
+  --color-transparent: transparent;
+
+  --font-sans: "Inter Variable", Inter, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Space Grotesk Variable", "Space Grotesk", Inter, "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-composer: 16px;
+
+  --shadow-composer: 0 4px 16px rgb(20 33 61 / 0.06), 0 1px 2px rgb(20 33 61 / 0.04);
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-bg text-text font-sans antialiased;
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  :focus-visible { outline: 2px solid var(--color-gold); outline-offset: 2px; }
+  ::selection { background: var(--color-gold-tint); }
+  /* Code shows the characters typed: no => to ⇒ ligatures. */
+  .font-mono, code, pre, kbd { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
+}
+
+/* Code highlighting (rehype-highlight / highlight.js classes), in the palette's colours. */
+.markdown .hljs-keyword, .markdown .hljs-built_in, .markdown .hljs-selector-tag { color: var(--color-plan); }
+.markdown .hljs-string, .markdown .hljs-attr, .markdown .hljs-template-tag { color: var(--color-success); }
+.markdown .hljs-number, .markdown .hljs-literal, .markdown .hljs-symbol { color: var(--color-gold-text); }
+.markdown .hljs-comment, .markdown .hljs-quote { color: var(--color-faint); font-style: italic; }
+.markdown .hljs-title, .markdown .hljs-section, .markdown .hljs-name { color: var(--color-text); font-weight: 600; }
+.markdown .hljs-type, .markdown .hljs-class, .markdown .hljs-variable { color: var(--color-muted); }
+.markdown .hljs-deletion { color: var(--color-danger); background: var(--color-danger-tint); }
+.markdown .hljs-addition { color: var(--color-success); background: var(--color-success-tint); }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }

@@ -1,0 +1,46 @@
+import { useEffect, useState } from 'react';
+import { Hourglass, Loader2 } from 'lucide-react';
+import type { Activity } from '../transcript';
+import { fmtDuration, fmtTokens } from './blocks';
+
+const TOOL_VERBS: Record<string, string> = {
+  read_file: 'Reading', list_dir: 'Listing', search: 'Searching', write_file: 'Writing', append_file: 'Writing',
+  edit_file: 'Editing', move_file: 'Moving', run_command: 'Running', web_fetch: 'Fetching', web_search: 'Searching the web',
+  todo_write: 'Updating tasks', use_skill: 'Loading a skill', task: 'Sub-agent working', exit_plan_mode: 'Presenting the plan',
+};
+
+export function activityLabel(a: Activity, now: number): { label: string; detail?: string } {
+  switch (a.phase) {
+    case 'thinking': return { label: 'Thinking…' };
+    case 'writing': return { label: 'Writing…' };
+    case 'preparing': return { label: `${TOOL_VERBS[a.tool] ?? 'Preparing'}…`, detail: a.path ?? undefined };
+    case 'tool': {
+      const detail = String(a.input.path ?? a.input.command ?? a.input.url ?? a.input.query ?? a.input.description ?? '').split('\n')[0];
+      return { label: `${TOOL_VERBS[a.tool] ?? a.tool}…`, detail: detail || undefined };
+    }
+    case 'retrying': return { label: `Retrying in ${Math.max(0, Math.ceil((a.until - now) / 1000))}s…`, detail: a.reason };
+    default: return { label: 'Waiting for the model…' };
+  }
+}
+
+/** The line over the composer while a turn runs (screen 03). Time is counted from the turn's start. */
+export function StatusStrip({ activity, turnStart, outChars, skew, waiting = null }: {
+  activity: Activity; turnStart: number | null; outChars: number; skew: number;
+  /** Set while a card waits for the user: "Waiting for your approval…". */
+  waiting?: string | null;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const serverNow = now + skew;
+  const { label, detail } = waiting ? { label: waiting, detail: undefined } : activityLabel(activity, serverNow);
+  const elapsed = turnStart ? Math.max(0, serverNow - turnStart) : 0;
+  return (
+    <div className="flex items-center gap-2 px-2 pb-2 text-[13px]" role="status">
+      {waiting ? <Hourglass size={14} className="text-gold-text" aria-hidden /> : <Loader2 size={14} className="animate-spin text-gold" aria-hidden />}
+      <span className="font-medium text-text">{label}</span>
+      {detail && <span className="truncate font-mono text-[12px] text-muted">{detail}</span>}
+      <span className="shrink-0 text-muted">{fmtDuration(elapsed)}{outChars > 0 ? ` · ${fmtTokens(Math.round(outChars / 4))} tokens` : ''}</span>
+      <span className="ml-auto shrink-0 text-[12px] text-faint">Esc to stop</span>
+    </div>
+  );
+}

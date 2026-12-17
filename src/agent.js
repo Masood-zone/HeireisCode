@@ -10,7 +10,8 @@
 //   { type: 'reply_end' }                         the streamed reply is over (or was aborted)
 //   { type: 'assistant', content, tool_calls, usage, finishReason }
 //   { type: 'tool_use', id, name, input }
-//   { type: 'tool_result', id, name, summary, isError, content }
+//   { type: 'tool_result', id, name, summary, isError, content, display? }
+//                                                 display: structured data for a front end (tools.js)
 //   { type: 'retry', seconds, reason }
 //   { type: 'notice', level: 'info'|'warn'|'error', text }
 //   { type: 'compacted', before, after }          older history was replaced by a summary
@@ -127,7 +128,9 @@ const PARALLEL_TOOLS = new Set(['read_file', 'list_dir', 'search', 'web_fetch', 
 
 /**
  * Run one user turn. Mutates `session.messages`.
- * io: { emit(event), ask(question) → Promise<string> (interactive only), pause(), resume(label) }
+ * io: { emit(event), ask(question) → Promise<string> (interactive only), pause(), resume(label),
+ *       request(req) → Promise<{ choice, feedback }> (a front end that answers permission_request /
+ *       plan_request itself; see tools.js permissionRequest and planRequest) }
  * Returns stats { requests, inTokens, outTokens, cachedTokens, retries, fallback, ms, interrupted, blocked, result }.
  */
 export async function runTurn(session, userInput, io = {}, signal = new AbortController().signal) {
@@ -185,6 +188,7 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
     signal,
     ask: io.ask,
     select: io.select,
+    request: io.request,
     session,
     permissions: session.permissions,
     readRoots: session.readRoots ?? [],
@@ -413,7 +417,7 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
         res = { ...res, result: `${res.result}\n\n${modeNote(res.switchMode)}` };
         emit({ type: 'mode', mode: res.switchMode });
       }
-      emit({ type: 'tool_result', id: call.id, name, summary: res.summary, isError: !!res.isError, content: String(res.result) });
+      emit({ type: 'tool_result', id: call.id, name, summary: res.summary, isError: !!res.isError, content: String(res.result), ...(res.display ? { display: res.display } : {}) });
       session.messages.push({ role: 'tool', tool_call_id: call.id, content: String(res.result) });
       if (!res.isError && WRITE_TOOLS.has(name)) wroteFiles = true;
       if (res.finalText) stats.result = res.finalText;
@@ -462,7 +466,8 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
     io.pause?.();
     if (signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     const ok = r.code === 0;
-    emit({ type: 'tool_result', id: `verify_${verifyRuns}`, name: 'run_command', isError: !ok, content: r.output, summary: ok ? `verifyCommand passed` : `verifyCommand failed (exit code ${r.code})` });
+    emit({ type: 'tool_result', id: `verify_${verifyRuns}`, name: 'run_command', isError: !ok, content: r.output, summary: ok ? `verifyCommand passed` : `verifyCommand failed (exit code ${r.code})`,
+      display: { kind: 'check', command: cmd, exitCode: r.code, attempt: verifyRuns + 1, maxAttempts: max } });
     if (ok) return false;
     if (verifyRuns >= max) {
       emit({ type: 'notice', level: 'warn', text: `verifyCommand still fails after ${max} fix attempt${max === 1 ? '' : 's'}; stopping here.` });

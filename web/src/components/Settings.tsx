@@ -1,0 +1,234 @@
+// Settings (09): Models & providers (default and fallback model, provider keys, web search keys),
+// Permissions & thinking, Skills. Keys are pasted once, checked by the server with the provider and
+// saved in ~/.heireischat/config.json; the page only ever sees the masked form.
+import { useEffect, useRef, useState } from 'react';
+import { ExternalLink, Eye, EyeOff, Loader2, Lock, Sparkles } from 'lucide-react';
+import { api, ApiError, type Mode, type ModelGroup, type ProviderInfo, type SkillInfo, type UserSettings } from '../api';
+import { modelLabel } from './ModelPicker';
+import { MODE_INFO } from './ModePill';
+
+type Tab = 'models' | 'permissions' | 'skills';
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'models', label: 'Models & providers' }, { id: 'permissions', label: 'Permissions & thinking' }, { id: 'skills', label: 'Skills' },
+];
+
+export function SettingsPage({ sessionId, onKeysChanged }: { sessionId: string | null; onKeysChanged: () => void }) {
+  const [tab, setTab] = useState<Tab>('models');
+  const [settings, setSettings] = useState<UserSettings | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api.settings().then(setSettings).catch((e) => setErr(String(e?.message ?? e))); }, []);
+  const save = async (patch: Partial<Omit<UserSettings, 'file'>>) => {
+    setErr(null);
+    try { setSettings(await api.saveSettings(patch)); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+  };
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto max-w-[1040px] px-10 py-10">
+        <h1 className="font-display text-[30px] font-semibold tracking-tight">Settings</h1>
+        <p className="mt-1 text-[15px] text-muted">Your defaults, provider keys and web search keys. They apply to HeireisCode and to h-chat in the terminal.</p>
+        <div className="mt-8 flex gap-10">
+          <nav aria-label="Settings sections" className="w-[220px] shrink-0">
+            <ul className="space-y-1">
+              {TABS.map((t) => (
+                <li key={t.id}>
+                  <button type="button" aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}
+                    className={`w-full rounded-control px-4 py-2.5 text-left text-[15px] ${tab === t.id ? 'bg-gold-tint font-medium' : 'text-muted hover:bg-sidebar hover:text-text'}`}>{t.label}</button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <div className="min-w-0 flex-1">
+            {err && <p role="alert" className="mb-4 rounded-card bg-danger-tint px-4 py-3 text-[14px] text-danger">{err}</p>}
+            {tab === 'models' && <ModelsTab sessionId={sessionId} settings={settings} save={save} onKeysChanged={onKeysChanged} />}
+            {tab === 'permissions' && settings && <PermissionsTab settings={settings} save={save} />}
+            {tab === 'skills' && <SkillsTab sessionId={sessionId} />}
+            {settings && <p className="mt-8 text-[12px] text-faint">Saved in <span className="font-mono">{settings.file}</span></p>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ModelsTab({ sessionId, settings, save, onKeysChanged }: { sessionId: string | null; settings: UserSettings | null; save: (p: Partial<UserSettings>) => Promise<void>; onKeysChanged: () => void }) {
+  const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [groups, setGroups] = useState<ModelGroup[]>([]);
+  const load = () => {
+    api.providers().then((r) => setProviders(r.providers)).catch(() => {});
+    if (sessionId) api.models(sessionId).then((r) => setGroups(r.groups)).catch(() => {});
+  };
+  useEffect(load, [sessionId]);
+  const changed = () => { load(); onKeysChanged(); };
+  const options = groups.flatMap((g) => g.models.map((m) => ({ spec: m.spec, label: `${modelLabel(m.id)} · ${g.name}` })));
+  const withCurrent = (spec: string | null) => (spec && !options.some((o) => o.spec === spec) ? [{ spec, label: spec }, ...options] : options);
+  return (
+    <div className="space-y-10">
+      <section>
+        <h2 className="mb-3 font-display text-[18px] font-semibold">Default model</h2>
+        <Select label="Default model" value={settings?.model ?? ''} onChange={(v) => save({ model: v })}
+          options={[...(settings?.model ? [] : [{ spec: '', label: 'Provider default' }]), ...withCurrent(settings?.model ?? null)]} />
+        <p className="mt-5 mb-2 text-[14px] text-muted">Fallback model, used when the main model is busy or down</p>
+        <Select label="Fallback model" value={settings?.fallbackModel ?? ''} onChange={(v) => save({ fallbackModel: v || null })}
+          options={[{ spec: '', label: 'None' }, ...withCurrent(settings?.fallbackModel ?? null)]} />
+        <p className="mt-2 text-[12px] text-faint">Only models of providers with a key are listed.</p>
+      </section>
+      <section>
+        <h2 className="mb-3 font-display text-[18px] font-semibold">Providers</h2>
+        <ul className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface">
+          {providers.filter((p) => !p.search).map((p) => <ProviderRow key={p.id} p={p} onChanged={changed} />)}
+        </ul>
+        <p className="mt-3 flex gap-2 text-[13px] text-muted"><Lock size={14} className="mt-0.5 shrink-0" /><span>Keys are checked with the provider, then saved on this computer in <span className="font-mono">~/.heireischat/config.json</span>. They are never shown again and only ever sent to that provider.</span></p>
+      </section>
+      <section>
+        <h2 className="mb-3 font-display text-[18px] font-semibold">Web search</h2>
+        <ul className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface">
+          {providers.filter((p) => p.search).map((p) => <ProviderRow key={p.id} p={p} onChanged={changed} />)}
+        </ul>
+        <p className="mt-3 text-[13px] text-muted">Without a key HeireisCode uses DuckDuckGo, which often refuses requests.</p>
+      </section>
+    </div>
+  );
+}
+
+function Select({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: { spec: string; label: string }[] }) {
+  return (
+    <label className="block">
+      <span className="sr-only">{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}
+        className="w-full appearance-none rounded-card border border-border bg-surface bg-[length:16px] bg-[right_16px_center] bg-no-repeat px-4 py-3 text-[15px] outline-none focus:border-gold"
+        style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235B6478' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")" }}>
+        {options.map((o) => <option key={o.spec} value={o.spec}>{o.label}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function ProviderRow({ p, onChanged }: { p: ProviderInfo; onChanged: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [key, setKey] = useState('');
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (editing) input.current?.focus(); }, [editing]);
+  const status = p.local ? 'No key needed' : p.hasKey ? 'Connected' : 'Not connected';
+  const save = async () => {
+    const k = key.trim();
+    if (!k) return;
+    setBusy(true); setErr(null);
+    try { await api.putKey(p.id, k); setEditing(false); onChanged(); }
+    catch (e) { setErr(e instanceof ApiError ? e.message : String(e)); }
+    finally { setKey(''); setBusy(false); } // never keep the key after the request
+  };
+  const remove = async () => {
+    setBusy(true); setErr(null);
+    try { await api.deleteKey(p.id); onChanged(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  };
+  return (
+    <li className={`px-5 py-4 ${editing ? 'bg-bg' : ''}`}>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-[15px] font-medium">{p.name}</span>
+        <span className={`rounded-full px-2.5 py-0.5 text-[12px] ${p.hasKey && !p.local ? 'bg-success-tint text-success' : 'bg-sidebar text-muted'}`}>{status}</span>
+        <span className="ml-auto flex items-center gap-4 text-[13px]">
+          {p.maskedKey && <span className="font-mono text-muted">{p.maskedKey}</span>}
+          {p.needsKey && !editing && (p.hasKey
+            ? <>
+                <button type="button" onClick={() => setEditing(true)} className="font-medium hover:underline">Replace</button>
+                {p.saved
+                  ? <button type="button" disabled={busy} onClick={remove} className="font-medium text-danger hover:underline disabled:opacity-40">Remove</button>
+                  : <span className="text-faint" title="This key comes from an environment variable">from environment</span>}
+              </>
+            : <button type="button" onClick={() => setEditing(true)} className="rounded-control border border-border bg-surface px-3 py-1.5 font-medium hover:border-gold">Add key</button>)}
+        </span>
+      </div>
+      {p.id.startsWith('nvidia-') && <p className="mt-1 text-[13px] text-muted">Used automatically if your main NVIDIA key is refused.</p>}
+      {editing && (
+        <form className="mt-3" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          <label htmlFor={`key-${p.id}`} className="sr-only">{p.name} API key</label>
+          <div className="flex items-center rounded-control border border-border bg-surface pr-2 focus-within:border-gold">
+            <input id={`key-${p.id}`} ref={input} type={show ? 'text' : 'password'} autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)}
+              placeholder={`Paste your ${p.name} API key`} disabled={busy}
+              onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setEditing(false); setKey(''); } }}
+              className="min-w-0 flex-1 bg-transparent px-4 py-2.5 font-mono text-[14px] outline-none" />
+            <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide key' : 'Show key'} className="p-1.5 text-muted">{show ? <EyeOff size={17} /> : <Eye size={17} />}</button>
+          </div>
+          {err && <p role="alert" className="mt-2 text-[13px] text-danger">{err}</p>}
+          <div className="mt-3 flex items-center gap-3">
+            {p.site && <a href={p.site} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[13px] text-gold-text hover:underline">Get a key at {new URL(p.site).host}<ExternalLink size={12} /></a>}
+            <span className="ml-auto" />
+            <button type="button" onClick={() => { setEditing(false); setKey(''); setErr(null); }} className="px-3 py-2 text-[14px]">Cancel</button>
+            <button type="submit" disabled={!key.trim() || busy} className="inline-flex items-center gap-2 rounded-control bg-primary px-4 py-2 text-[14px] font-medium text-on-primary disabled:opacity-40">
+              {busy && <Loader2 size={14} className="animate-spin" />}{busy ? 'Checking…' : p.search ? 'Save' : 'Check and save'}
+            </button>
+          </div>
+        </form>
+      )}
+    </li>
+  );
+}
+
+function Toggle({ label, note, on, onChange }: { label: string; note: string; on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="flex items-start justify-between gap-6 px-5 py-4">
+      <div><p className="text-[15px] font-medium">{label}</p><p className="mt-0.5 text-[13px] text-muted">{note}</p></div>
+      <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}
+        className={`relative mt-1 h-6 w-11 shrink-0 rounded-full transition-colors ${on ? 'bg-primary' : 'bg-border'}`}>
+        <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-surface transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
+      </button>
+    </div>
+  );
+}
+
+function PermissionsTab({ settings, save }: { settings: UserSettings; save: (p: Partial<UserSettings>) => Promise<void> }) {
+  return (
+    <div className="space-y-10">
+      <section>
+        <h2 className="mb-1 font-display text-[18px] font-semibold">Default mode</h2>
+        <p className="mb-3 text-[14px] text-muted">New sessions start in this mode. UltraCode is never a default: turn it on per session from the mode menu.</p>
+        <div role="radiogroup" aria-label="Default mode" className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface">
+          {(['auto', 'manual', 'plan'] as Mode[]).map((m) => (
+            <label key={m} className={`flex cursor-pointer items-start gap-3 px-5 py-4 ${settings.mode === m ? 'bg-gold-tint' : 'hover:bg-sidebar'}`}>
+              <input type="radio" name="default-mode" checked={settings.mode === m} onChange={() => save({ mode: m })} className="mt-1.5 accent-[#14213d]" />
+              <span><span className="flex items-center gap-2 text-[15px] font-medium"><span className={`h-2 w-2 rounded-full ${MODE_INFO[m].dot}`} />{MODE_INFO[m].label}</span>
+                <span className="text-[13px] text-muted">{MODE_INFO[m].info}</span></span>
+            </label>
+          ))}
+        </div>
+      </section>
+      <section>
+        <h2 className="mb-3 font-display text-[18px] font-semibold">Thinking and context</h2>
+        <div className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface">
+          <Toggle label="Show thinking" note="Models that can reason step by step do so, and you can read it." on={settings.thinking} onChange={(v) => save({ thinking: v })} />
+          <Toggle label="Skip thinking for quick edits" note="Small, clear changes (a colour, a label) answer straight away." on={settings.autoThinking} onChange={(v) => save({ autoThinking: v })} />
+          <Toggle label="Summarise long conversations" note="Older messages are summarised automatically when the context is 80% full." on={settings.autoCompact} onChange={(v) => save({ autoCompact: v })} />
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function SkillsTab({ sessionId }: { sessionId: string | null }) {
+  const [skills, setSkills] = useState<SkillInfo[] | null>(null);
+  useEffect(() => { api.skills(sessionId ?? undefined).then((r) => setSkills(r.skills)).catch(() => setSkills([])); }, [sessionId]);
+  const scope = (s: string) => (s === 'bundled' ? 'built-in' : s === 'user' ? 'your skills' : s);
+  return (
+    <section>
+      <h2 className="mb-1 font-display text-[18px] font-semibold">Skills</h2>
+      <p className="mb-3 text-[14px] text-muted">Playbooks HeireisCode loads when a task matches, or when you name one with /skill-name. Add more with <span className="font-mono">h-chat skills add</span>.</p>
+      {skills === null ? <p className="text-muted">Loading…</p> : (
+        <ul className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface">
+          {skills.map((s) => (
+            <li key={s.name} className="flex items-start gap-3 px-5 py-3.5">
+              <Sparkles size={16} className="mt-1 shrink-0 text-gold-text" />
+              <div className="min-w-0 flex-1">
+                <p className="font-mono text-[14px] font-medium">{s.name}</p>
+                <p className="line-clamp-2 text-[13px] text-muted">{s.description}</p>
+              </div>
+              <span className="shrink-0 text-[12px] text-faint">{scope(s.scope)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
