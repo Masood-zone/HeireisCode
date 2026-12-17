@@ -2,7 +2,7 @@
 // Permissions & thinking, Skills. Keys are pasted once, checked by the server with the provider and
 // saved in ~/.heireischat/config.json; the page only ever sees the masked form.
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Eye, EyeOff, Loader2, Lock, Sparkles } from 'lucide-react';
+import { ExternalLink, Eye, EyeOff, Keyboard, Loader2, Lock, Sparkles } from 'lucide-react';
 import { api, ApiError, type Mode, type ModelGroup, type ProviderInfo, type SkillInfo, type UserSettings } from '../api';
 import { modelLabel } from './ModelPicker';
 import { MODE_INFO } from './ModePill';
@@ -12,7 +12,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'models', label: 'Models & providers' }, { id: 'permissions', label: 'Permissions & thinking' }, { id: 'skills', label: 'Skills' },
 ];
 
-export function SettingsPage({ sessionId, onKeysChanged }: { sessionId: string | null; onKeysChanged: () => void }) {
+export function SettingsPage({ sessionId, onKeysChanged, onShortcuts }: { sessionId: string | null; onKeysChanged: () => void; onShortcuts?: () => void }) {
   const [tab, setTab] = useState<Tab>('models');
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -36,6 +36,11 @@ export function SettingsPage({ sessionId, onKeysChanged }: { sessionId: string |
                 </li>
               ))}
             </ul>
+            {onShortcuts && (
+              <button type="button" onClick={onShortcuts} className="mt-4 flex w-full items-center gap-2 border-t border-border px-4 pt-4 text-left text-[14px] text-muted hover:text-text">
+                <Keyboard size={15} />Keyboard shortcuts<kbd className="ml-auto rounded border border-border bg-surface px-1.5 font-mono text-[12px]">?</kbd>
+              </button>
+            )}
           </nav>
           <div className="min-w-0 flex-1">
             {err && <p role="alert" className="mb-4 rounded-card bg-danger-tint px-4 py-3 text-[14px] text-danger">{err}</p>}
