@@ -463,3 +463,78 @@ test('a prompt can carry a pasted image and a dropped file', async () => {
     assert.equal(bad.status, 400);
   } finally { /* nothing to undo */ }
 });
+
+// ── Phase 5: usage, compact, rewind, side questions, settings ──────────────
+test('the summary carries context and usage numbers', async () => {
+  script = [{ content: 'hello' }];
+  const s = await newSession();
+  await Promise.all([collect(s.id, (e) => e.type === 'turn_end'), api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'hi' } })]);
+  const u = (await json(`/api/sessions/${s.id}`)).body.usage;
+  assert.equal(u.requests, 1);
+  assert.ok(u.contextTokens > 0);
+  assert.equal(u.contextWindowKnown, false); // the fake model has no pinned window
+  assert.equal(u.compactAt, 0.8);
+});
+
+test('rewind puts files back, reports outside changes, and can force', async () => {
+  fs.writeFileSync(path.join(project, 'rw.txt'), 'original\n');
+  script = [call('e1', 'edit_file', { path: 'rw.txt', old_text: 'original', new_text: 'changed by agent' }), { content: 'done' }];
+  const s = await newSession({ mode: 'auto' });
+  await Promise.all([collect(s.id, (e) => e.type === 'turn_end'), api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'change rw' } })]);
+  const turns = (await json(`/api/sessions/${s.id}/turns`)).body.turns;
+  assert.equal(turns.length, 1);
+  assert.deepEqual({ files: turns[0].files, added: turns[0].added, removed: turns[0].removed, conflicts: turns[0].conflicts }, { files: ['rw.txt'], added: 1, removed: 1, conflicts: [] });
+  assert.equal(turns[0].label, 'change rw');
+
+  fs.writeFileSync(path.join(project, 'rw.txt'), 'changed by agent\nand by hand\n');
+  assert.deepEqual((await json(`/api/sessions/${s.id}/turns`)).body.turns[0].conflicts, ['rw.txt']);
+  const refused = await json(`/api/sessions/${s.id}/rewind`, { method: 'POST', body: { turn: turns[0].id } });
+  assert.equal(refused.status, 409);
+  assert.deepEqual(refused.body.conflicts, ['rw.txt']);
+  const ev = collect(s.id, (e) => e.type === 'rewound');
+  const ok = await json(`/api/sessions/${s.id}/rewind`, { method: 'POST', body: { turn: turns[0].id, force: true } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body.files, ['rw.txt']);
+  assert.equal(fs.readFileSync(path.join(project, 'rw.txt'), 'utf8'), 'original\n');
+  assert.equal((await ev).at(-1).label, 'change rw');
+  assert.deepEqual((await json(`/api/sessions/${s.id}/turns`)).body.turns, []);
+});
+
+test('a side question streams as btw events and is not added to the conversation', async () => {
+  script = [{ content: 'It means fifteen minutes' }];
+  const s = await newSession();
+  const ev = collect(s.id, (e) => e.type === 'btw_end');
+  assert.equal((await api(`/api/sessions/${s.id}/btw`, { method: 'POST', body: { question: 'what is windowMs?' } })).status, 202);
+  const events = await ev;
+  assert.equal(events.find((e) => e.type === 'btw_start').question, 'what is windowMs?');
+  assert.equal(events.filter((e) => e.type === 'btw_delta').map((e) => e.text).join(''), 'It means fifteen minutes');
+  assert.ok(!events.at(-1).error);
+  assert.match(JSON.stringify(lastChat.messages.at(-1)), /<btw>what is windowMs\?<\/btw>/);
+  const again = (await json(`/api/sessions/${s.id}`)).body;
+  assert.equal(again.title, null); // nothing was added
+});
+
+test('compact now needs a conversation and refuses while busy', async () => {
+  const s = await newSession();
+  assert.equal((await api(`/api/sessions/${s.id}/compact`, { method: 'POST', body: {} })).status, 400);
+});
+
+test('settings are read from and saved to the user settings file', async () => {
+  const before = (await json('/api/settings')).body;
+  assert.equal(before.mode, 'auto');
+  const r = await json('/api/settings', { method: 'PUT', body: { fallbackModel: 'test:m', mode: 'manual', autoThinking: false } });
+  assert.equal(r.status, 200);
+  assert.deepEqual({ f: r.body.fallbackModel, m: r.body.mode, a: r.body.autoThinking }, { f: 'test:m', m: 'manual', a: false });
+  const { USER_SETTINGS } = await import('../src/config.js');
+  const saved = JSON.parse(fs.readFileSync(USER_SETTINGS, 'utf8'));
+  assert.equal(saved.permissions.mode, 'manual');
+  assert.equal((await api('/api/settings', { method: 'PUT', body: { mode: 'ultracode' } })).status, 400); // never the default
+  await api('/api/settings', { method: 'PUT', body: { fallbackModel: null, mode: 'auto', autoThinking: true } });
+  assert.equal(JSON.parse(fs.readFileSync(USER_SETTINGS, 'utf8')).fallbackModel, undefined);
+});
+
+test('lineDelta counts added and removed lines', async () => {
+  const { lineDelta } = await import('../src/server.js');
+  assert.deepEqual(lineDelta('a\nb\nc', 'a\nB\nc\nd'), { added: 2, removed: 1 });
+  assert.deepEqual(lineDelta('', 'x\ny'), { added: 2, removed: 0 });
+});

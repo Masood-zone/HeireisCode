@@ -21,10 +21,15 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { loadSettings, saveUserSetting, addUserSettingItem } from './config.js';
 import { createSession, startSession, resumeInto, expandSlash, prepareInput, setModel, setPermissionMode } from './session.js';
-import { runTurn, abandonTurn } from './agent.js';
+import { runTurn, abandonTurn, avgTtftMs, avgTokensPerSec } from './agent.js';
+import { compactHistory, currentTokens, FALLBACK_CONTEXT_WINDOW, DEFAULT_COMPACT_THRESHOLD } from './compact.js';
+import { listTurns, undoFrom, conflictsFrom, checkpoints } from './checkpoint.js';
+import { askAside } from './btw.js';
+import { checkForUpdate, installedState } from './update.js';
+import { HOME, USER_SETTINGS } from './config.js';
 import { listSessions, loadSession, findSession, listProjects } from './sessions.js';
 import { getProviders, pinnedContextWindow } from './providers.js';
-import { verifyKey, modelsFor, effortFields } from './api.js';
+import { verifyKey, modelsFor, effortFields, requestsLastMinute, isAbort } from './api.js';
 import { supportsVision, IMAGES_DIR } from './attachments.js';
 import { loadCredentials, saveKey, removeKeys, maskKey, loginTarget, EXTRA_LOGINS } from './auth.js';
 import { fileSuggestions } from './suggest.js';
@@ -114,6 +119,8 @@ export async function startServer(opts = {}) {
       provider: p ? { id: p.id, name: p.name, available: !!p.available } : null,
       pending: [...entry.pending.values()].map((x) => x.request),
       todos: s.todos ?? [],
+      busy: entry.busy ?? null,
+      usage: usageOf(s),
     };
   }
 
@@ -245,6 +252,55 @@ export async function startServer(opts = {}) {
     return true;
   }
 
+  /** Ask a side question (/btw): streamed as btw_* events, never added to the conversation. */
+  function aside(entry, question) {
+    entry.aside?.abort();
+    const ctl = new AbortController();
+    entry.aside = ctl;
+    const id = `btw_${Date.now().toString(36)}`;
+    emitTo(entry, { type: 'btw_start', id, question });
+    askAside(entry.session, question, { signal: ctl.signal, onText: (text) => emitTo(entry, { type: 'btw_delta', id, text }) })
+      .then(() => emitTo(entry, { type: 'btw_end', id }))
+      .catch((e) => emitTo(entry, { type: 'btw_end', id, error: isAbort(e) ? null : String(e?.message ?? e).slice(0, 400), stopped: isAbort(e) }))
+      .finally(() => { if (entry.aside === ctl) entry.aside = null; });
+    return id;
+  }
+
+  /** Summarise older messages now (the Session panel's "Compact now"). */
+  async function compactNow(entry, instructions) {
+    if (entry.running || entry.busy) throw new HttpError(409, 'Wait for the reply to finish first.');
+    if (entry.session.messages.length < 3) throw new HttpError(400, 'Nothing to compact yet.');
+    entry.busy = 'compacting';
+    emitTo(entry, { type: 'busy', what: 'compacting' });
+    try {
+      const r = await compactHistory(entry.session, { instructions, emit: (e) => emitTo(entry, e) });
+      try { entry.session.persist?.(); } catch { /* ignore */ }
+      return r;
+    } catch (e) {
+      throw new HttpError(502, `Could not compact: ${String(e?.message ?? e).slice(0, 300)}`);
+    } finally {
+      entry.busy = null;
+      emitTo(entry, { type: 'busy', what: null });
+    }
+  }
+
+  /** Turns whose file changes can be undone, newest first, with line counts and outside changes. */
+  function turnsOf(entry) {
+    const s = entry.session;
+    const raw = checkpoints(s).turns;
+    return listTurns(s).map((t) => {
+      const full = raw.find((x) => x.id === t.id);
+      let added = 0, removed = 0;
+      for (const [file, e] of full?.files ?? []) {
+        if (e.tooBig) continue;
+        const d = lineDelta(e.before ? e.before.toString('utf8') : '', readText(file));
+        added += d.added; removed += d.removed;
+      }
+      const conflicts = conflictsFrom(s, t.id).filter((f) => full?.files.has(f)).map((f) => path.relative(s.cwd, f) || f);
+      return { ...t, added, removed, conflicts };
+    });
+  }
+
   /** Rebuild every open session's providers after a key changes, keeping its model. */
   function refreshProviders() {
     for (const entry of open.values()) {
@@ -333,6 +389,7 @@ export async function startServer(opts = {}) {
       const action = parts[2];
       if (!action && m === 'GET') return send(res, 200, summary(entry));
       if (action === 'prompt' && m === 'POST') {
+        if (entry.busy) throw new HttpError(409, 'Compacting the conversation; send again in a moment.');
         if (entry.running) throw new HttpError(409, 'A reply is still running. Stop it first, or wait for it to finish.');
         const text = String(body?.text ?? '');
         if (!text.trim()) throw new HttpError(400, 'The message is empty.');
@@ -370,6 +427,30 @@ export async function startServer(opts = {}) {
         emitTo(entry, { type: 'model', model: entry.session.modelSpec });
         return send(res, 200, summary(entry));
       }
+      if (action === 'btw' && parts[3] === 'stop' && m === 'POST') { entry.aside?.abort(); return send(res, 200, { ok: true }); }
+      if (action === 'btw' && !parts[3] && m === 'POST') {
+        const q = String(body?.question ?? '').trim();
+        if (!q) throw new HttpError(400, 'Ask a question.');
+        if (!entry.session.provider?.available) throw new HttpError(400, `${entry.session.provider?.name ?? 'The provider'} has no API key.`);
+        return send(res, 202, { id: aside(entry, q.slice(0, 4000)) });
+      }
+      if (action === 'compact' && m === 'POST') {
+        const r = await compactNow(entry, String(body?.instructions ?? '').slice(0, 2000));
+        return send(res, 200, { ...(r ?? { before: null, after: null }), summary: summary(entry) });
+      }
+      if (action === 'turns' && m === 'GET') return send(res, 200, { turns: turnsOf(entry) });
+      if (action === 'rewind' && m === 'POST') {
+        if (entry.running || entry.busy) throw new HttpError(409, 'Stop the reply before rewinding files.');
+        const id = Number(body?.turn);
+        const turn = listTurns(entry.session).find((t) => t.id === id);
+        if (!turn) throw new HttpError(404, 'That point is no longer available to rewind to.');
+        const r = undoFrom(entry.session, id, { force: !!body?.force });
+        const rel = (f) => path.relative(entry.session.cwd, f) || f;
+        if (r.conflicts.length) return send(res, 409, { error: 'Some files were changed outside HeireisCode since then.', conflicts: r.conflicts.map(rel) });
+        const files = [...r.restored, ...r.deleted].map(rel);
+        emitTo(entry, { type: 'rewound', label: turn.label, turns: r.turns, files, moved: r.moved.length, skipped: r.skipped });
+        return send(res, 200, { files, deleted: r.deleted.map(rel), skipped: r.skipped, turns: r.turns });
+      }
       if (action === 'close' && m === 'POST') {
         interrupt(entry, true);
         for (const c of entry.clients) c.end();
@@ -383,6 +464,39 @@ export async function startServer(opts = {}) {
       const id = url.searchParams.get('session');
       const dir = id ? entryFor(id).session.cwd : cwd;
       return send(res, 200, { files: fileSuggestions(dir, String(url.searchParams.get('q') ?? '')).slice(0, 50).map((f) => ({ ...f, lines: f.dir ? null : lineCount(path.join(dir, f.name)) })) });
+    }
+
+    if (parts[0] === 'settings' && parts.length === 1) {
+      if (m === 'GET') return send(res, 200, userSettings());
+      if (m === 'PUT') {
+        const b = body ?? {};
+        const pick = (k, ok) => { if (k in b) { if (!ok(b[k])) throw new HttpError(400, `Bad value for ${k}.`); return true; } return false; };
+        if (pick('model', (v) => typeof v === 'string' && v.includes(':'))) saveUserSetting('model', b.model);
+        if (pick('fallbackModel', (v) => v === null || (typeof v === 'string' && v.includes(':')))) saveUserSetting('fallbackModel', b.fallbackModel ?? undefined);
+        if (pick('mode', (v) => ['auto', 'manual', 'plan'].includes(v))) saveUserSetting('permissions', { ...(readJsonFile(USER_SETTINGS)?.permissions ?? {}), mode: b.mode });
+        if (pick('autoThinking', (v) => typeof v === 'boolean')) saveUserSetting('autoThinking', b.autoThinking);
+        if (pick('thinking', (v) => typeof v === 'boolean')) saveUserSetting('thinking', b.thinking);
+        if (pick('autoCompact', (v) => typeof v === 'boolean')) saveUserSetting('autoCompact', b.autoCompact);
+        // Open sessions follow the switches that apply mid-session.
+        for (const e of open.values()) {
+          if ('autoThinking' in b) e.session.autoThinking = b.autoThinking;
+          if ('fallbackModel' in b) e.session.settings = { ...e.session.settings, fallbackModel: b.fallbackModel ?? undefined };
+          if ('autoCompact' in b) e.session.settings = { ...e.session.settings, autoCompact: b.autoCompact };
+        }
+        return send(res, 200, userSettings());
+      }
+    }
+
+    if (m === 'GET' && parts[0] === 'skills') {
+      const id = url.searchParams.get('session');
+      const s = id ? entryFor(id).session : createSession({ cwd, settings: settings() });
+      return send(res, 200, { skills: [...s.skills.values()].map((x) => ({ name: x.name, description: x.description, scope: x.scope, file: shortPath(x.file ?? '') })) });
+    }
+
+    if (m === 'GET' && parts[0] === 'update') {
+      const root = path.join(here, '..');
+      const available = await Promise.race([checkForUpdate(root, path.join(HOME, 'update-check.json')), new Promise((r) => setTimeout(() => r(null), 20_000))]);
+      return send(res, 200, { available, version: installedState(root).version ?? null });
     }
 
     if (m === 'GET' && parts[0] === 'projects') {
@@ -589,6 +703,50 @@ export function gitBranch(cwd) {
 function titleOf(content) {
   const text = typeof content === 'string' ? content : Array.isArray(content) ? content.map((p) => p?.text ?? '').join(' ') : String(content?.text ?? '');
   return text.replace(/<(file|folder)\b[\s\S]*?<\/\1>/g, '').replace(/<system-note>[\s\S]*?<\/system-note>/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || null;
+}
+
+/** Context and usage numbers for the Session panel (18). */
+function usageOf(s) {
+  const t = s.totals ?? {};
+  const window = s.contextWindow ?? (Number(s.settings?.contextWindow) || null) ?? pinnedContextWindow(s.provider, s.model);
+  return {
+    contextTokens: currentTokens(s),
+    contextWindow: window ?? FALLBACK_CONTEXT_WINDOW,
+    contextWindowKnown: !!window,
+    compactAt: Number(s.settings?.compactThreshold) || DEFAULT_COMPACT_THRESHOLD,
+    autoCompact: s.settings?.autoCompact !== false,
+    requests: t.requests ?? 0, inTokens: t.inTokens ?? 0, outTokens: t.outTokens ?? 0, cachedTokens: t.cachedTokens ?? 0,
+    retries: t.retries ?? 0, fallbacks: t.fallbacks ?? 0, turns: t.turns ?? 0,
+    ttftMs: avgTtftMs(t), tokensPerSec: avgTokensPerSec(t),
+    requestsLastMinute: s.provider ? requestsLastMinute(s.provider) : 0, rpm: s.provider?.rpm ?? null,
+  };
+}
+
+/** The settings the Settings page edits, from the user settings file. */
+function userSettings() {
+  const u = readJsonFile(USER_SETTINGS) ?? {};
+  return {
+    model: u.model ?? null, fallbackModel: u.fallbackModel ?? null, mode: u.permissions?.mode ?? 'auto',
+    autoThinking: u.autoThinking !== false, thinking: u.thinking !== false, autoCompact: u.autoCompact !== false,
+    file: shortPath(USER_SETTINGS),
+  };
+}
+
+function readJsonFile(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } }
+function readText(file) { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } }
+
+/** Lines added and removed between two texts (counted as multisets, good enough for a summary). */
+export function lineDelta(before, after) {
+  const count = new Map();
+  for (const l of before ? before.split('\n') : []) count.set(l, (count.get(l) ?? 0) + 1);
+  let added = 0;
+  for (const l of after ? after.split('\n') : []) {
+    const n = count.get(l) ?? 0;
+    if (n > 0) count.set(l, n - 1); else added++;
+  }
+  let removed = 0;
+  for (const n of count.values()) removed += n;
+  return { added, removed };
 }
 
 /** Effort levels the model takes: the provider's list (Anthropic), else low/medium/high when it has an effort setting. */
