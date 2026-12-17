@@ -22,6 +22,7 @@ const { CREDENTIALS_FILE } = await import('../src/auth.js');
 const GOOD_KEY = 'sk-test-good-key-1234567890';
 let script = [];
 let hold = null; // when set, chat requests wait for this promise (to test interrupt)
+let lastChat = null; // the last chat request's body
 const model = http.createServer((req, res) => {
   if (req.method === 'GET' && req.url.endsWith('/models')) {
     const ok = req.headers.authorization === `Bearer ${GOOD_KEY}`;
@@ -31,6 +32,7 @@ const model = http.createServer((req, res) => {
   let body = '';
   req.on('data', (d) => { body += d; });
   req.on('end', async () => {
+    try { lastChat = JSON.parse(body); } catch { /* not JSON */ }
     if (hold) { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.write(': wait\n\n'); await hold; return res.end(); }
     const delta = script.shift() ?? { content: 'done' };
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -383,4 +385,81 @@ test('the session summary has the folder, the git branch and a title', async () 
   const s = await newSession();
   assert.equal(s.folder, 'project');
   assert.equal(s.title, null);
+});
+
+// ── Phase 4: projects, resume, models, settings, attachments ───────────────
+test('a session can open in another folder; bad folders are refused; projects are listed', async () => {
+  const other = path.join(tmp, 'other-project');
+  fs.mkdirSync(other, { recursive: true });
+  const s = await newSession({ cwd: other });
+  assert.equal(s.cwd, other);
+  assert.equal((await api('/api/sessions', { method: 'POST', body: { cwd: path.join(tmp, 'nope') } })).status, 400);
+  fs.writeFileSync(path.join(tmp, 'a-file'), 'x');
+  assert.equal((await api('/api/sessions', { method: 'POST', body: { cwd: path.join(tmp, 'a-file') } })).status, 400);
+  const projects = (await json('/api/projects')).body.projects;
+  assert.equal(projects[0].cwd, project); // the folder h-chat web started in comes first
+  const listed = (await json(`/api/sessions?cwd=${encodeURIComponent(other)}`)).body;
+  assert.equal(listed.cwd, other);
+  assert.ok(listed.open.some((x) => x.id === s.id));
+});
+
+test('resuming a saved session replays it as events', async () => {
+  const todos = [{ content: 'Read', status: 'completed' }];
+  script = [call('t1', 'todo_write', { todos }), { content: 'All done here.' }];
+  const s = await newSession();
+  await Promise.all([collect(s.id, (e) => e.type === 'turn_end'), api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'remember me' } })]);
+  await api(`/api/sessions/${s.id}/close`, { method: 'POST', body: {} });
+  const saved = (await json('/api/sessions')).body.saved;
+  assert.ok(saved.some((x) => x.id === s.id && x.title === 'remember me'));
+  const again = (await json('/api/sessions', { method: 'POST', body: { resume: s.id } })).body;
+  assert.equal(again.id, s.id);
+  assert.equal(again.title, 'remember me');
+  const events = await collect(s.id, (e) => e.type === 'turn_end');
+  assert.deepEqual(events.map((e) => e.type), ['turn_start', 'tool_use', 'tool_result', 'text_delta', 'reply_end', 'turn_end']);
+  assert.equal(events[0].text, 'remember me'); // no system notes
+  assert.deepEqual(events[2].display, { kind: 'todos', todos });
+});
+
+test('effort and thinking settings', async () => {
+  const s = await newSession();
+  let r = await json(`/api/sessions/${s.id}/settings`, { method: 'POST', body: { thinking: false } });
+  assert.equal(r.body.thinking, false);
+  r = await json(`/api/sessions/${s.id}/settings`, { method: 'POST', body: { effort: 'high' } });
+  assert.equal(r.status, 400); // an openai-compatible model without an effort setting
+  r = await json(`/api/sessions/${s.id}/settings`, { method: 'POST', body: { effort: null } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.effortLevels, []);
+});
+
+test('models are grouped by provider', async () => {
+  const s = await newSession();
+  const m = (await json(`/api/models?session=${s.id}`)).body;
+  assert.equal(m.current, 'test:m');
+  assert.deepEqual(m.groups.find((g) => g.id === 'test').models[0], { spec: 'test:m', id: 'm', provider: 'test', context: null, vision: true, tools: true });
+  assert.ok(!m.groups.some((g) => g.id === 'keyed')); // no key, so not offered
+});
+
+test('files list line counts for @', async () => {
+  fs.writeFileSync(path.join(project, 'three.txt'), 'a\nb\nc\n');
+  const f = (await json('/api/files?q=three')).body.files;
+  assert.deepEqual(f.find((x) => x.name === 'three.txt'), { name: 'three.txt', dir: false, lines: 3 });
+});
+
+test('a prompt can carry a pasted image and a dropped file', async () => {
+  script = [{ content: 'seen' }];
+  try {
+    const s = await newSession();
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000001e221bc330000000049454e44ae426082', 'hex').toString('base64');
+    const done = collect(s.id, (e) => e.type === 'turn_end');
+    const r = await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'what is this', images: [{ name: 'shot.png', mime: 'image/png', data: png }], files: [{ name: 'notes.md', text: '# notes' }] } });
+    assert.equal(r.status, 202);
+    const events = await done;
+    assert.deepEqual(events[0].notes, ['Attached image shot.png', 'Attached notes.md']);
+    const user = lastChat.messages.filter((x) => x.role === 'user').at(-1);
+    const parts = Array.isArray(user.content) ? user.content : [];
+    assert.ok(parts.some((p) => p.type === 'image_url' && p.image_url.url.startsWith('data:image/png;base64,')));
+    assert.match(JSON.stringify(user.content), /<file path=\\"notes.md\\" source=\\"dropped by the user\\">/);
+    const bad = await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'x', images: [{ name: 'a.svg', mime: 'image/svg+xml', data: 'PHN2Zy8+' }] } });
+    assert.equal(bad.status, 400);
+  } finally { /* nothing to undo */ }
 });

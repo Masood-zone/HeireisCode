@@ -19,12 +19,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { loadSettings } from './config.js';
+import { loadSettings, saveUserSetting, addUserSettingItem } from './config.js';
 import { createSession, startSession, resumeInto, expandSlash, prepareInput, setModel, setPermissionMode } from './session.js';
 import { runTurn, abandonTurn } from './agent.js';
-import { listSessions, loadSession, findSession } from './sessions.js';
-import { getProviders } from './providers.js';
-import { verifyKey } from './api.js';
+import { listSessions, loadSession, findSession, listProjects } from './sessions.js';
+import { getProviders, pinnedContextWindow } from './providers.js';
+import { verifyKey, modelsFor, effortFields } from './api.js';
+import { supportsVision, IMAGES_DIR } from './attachments.js';
 import { loadCredentials, saveKey, removeKeys, maskKey, loginTarget, EXTRA_LOGINS } from './auth.js';
 import { fileSuggestions } from './suggest.js';
 import { MODES } from './permissions.js';
@@ -32,7 +33,10 @@ import { MODES } from './permissions.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DIST = path.join(here, '..', 'web', 'dist');
 export const TOKEN_HEADER = 'x-heireis-token';
-const MAX_BODY = 1024 * 1024;
+const MAX_BODY = 40 * 1024 * 1024; // a prompt may carry pasted images
+const MAX_IMAGE = 20 * 1024 * 1024;
+const MAX_DROPPED_FILE = 2 * 1024 * 1024;
+const IMAGE_MIME = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' };
 const REPLAY = 2000; // events kept per session so a reconnecting page can catch up
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
 
@@ -77,7 +81,7 @@ export async function startServer(opts = {}) {
   const token = opts.token ?? newToken();
   const distDir = opts.distDir ?? DEFAULT_DIST;
   const log = opts.log ?? (() => {});
-  const settings = () => opts.settings ?? loadSettings(cwd);
+  const settings = (dir = cwd) => opts.settings ?? loadSettings(dir);
   const extraOrigins = new Set(opts.origins ?? []);
 
   /** id → { session, seq, events[], clients:Set, pending:Map, controller, running, queue } */
@@ -105,24 +109,41 @@ export async function startServer(opts = {}) {
       id: entry.id, cwd: s.cwd, cwdShort: shortPath(s.cwd), folder: path.basename(s.cwd), branch: gitBranch(s.cwd),
       title: first ? titleOf(first.content) : null,
       model: s.modelSpec, mode: s.permissions.mode, running: entry.running,
+      effort: s.effort ?? null, thinking: !!s.thinking, autoThinking: s.autoThinking !== false,
+      effortLevels: effortLevelsFor(s.provider, s.model),
       provider: p ? { id: p.id, name: p.name, available: !!p.available } : null,
       pending: [...entry.pending.values()].map((x) => x.request),
       todos: s.todos ?? [],
     };
   }
 
-  async function openSession({ resume, model, mode } = {}) {
-    const session = createSession({ cwd, settings: settings(), model, permissions: { mode } });
+  /** A project folder from the page: it must exist and be a folder. Default: the folder h-chat web started in. */
+  function folder(dir) {
+    if (dir == null || dir === '') return cwd;
+    const raw = String(dir).trim().replace(/^~(?=$|[\\/])/, os.homedir());
+    const full = path.resolve(cwd, raw);
+    let st;
+    try { st = fs.statSync(full); } catch { throw new HttpError(400, `${raw} doesn't exist.`); }
+    if (!st.isDirectory()) throw new HttpError(400, `${raw} isn't a folder.`);
+    return full;
+  }
+
+  async function openSession({ resume, model, mode, dir } = {}) {
+    let where = folder(dir);
+    let saved = null;
     if (resume) {
-      const found = findSession(String(resume), cwd);
+      const found = findSession(String(resume), where);
       if (found.error) throw new HttpError(404, found.error);
-      if (path.resolve(found.cwd) !== cwd) throw new HttpError(400, 'That session belongs to another project folder.');
       const already = open.get(found.id);
       if (already) return already;
-      resumeInto(session, loadSession(found.cwd, found.id));
+      where = path.resolve(found.cwd);
+      saved = loadSession(found.cwd, found.id);
     }
+    const session = createSession({ cwd: where, settings: settings(where), model, permissions: { mode } });
+    if (saved) resumeInto(session, saved);
     const entry = { id: session.id, session, seq: 0, events: [], clients: new Set(), pending: new Map(), controller: null, running: false, turn: null };
     open.set(entry.id, entry);
+    if (saved) for (const e of replayEvents(saved.messages ?? [])) emitTo(entry, e);
     for (const w of await startSession(session)) emitTo(entry, { type: 'notice', level: 'warn', text: w });
     return entry;
   }
@@ -151,20 +172,53 @@ export async function startServer(opts = {}) {
     });
   }
 
-  function startTurn(entry, text) {
+  /** Pasted images are saved under ~/.heireischat/images (the agent reads them from disk); dropped files become <file> blocks. */
+  function attachments(session, body) {
+    const images = [];
+    const blocks = [];
+    const notes = [];
+    for (const img of Array.isArray(body?.images) ? body.images.slice(0, 20) : []) {
+      const ext = IMAGE_MIME[String(img?.mime)];
+      if (!ext) throw new HttpError(400, `Images must be PNG, JPEG, GIF or WebP (${String(img?.name ?? 'image')}).`);
+      const buf = Buffer.from(String(img?.data ?? ''), 'base64');
+      if (!buf.length) throw new HttpError(400, 'An image was empty.');
+      if (buf.length > MAX_IMAGE) throw new HttpError(413, `${String(img?.name ?? 'An image')} is over 20 MB.`);
+      fs.mkdirSync(IMAGES_DIR, { recursive: true });
+      const file = path.join(IMAGES_DIR, `web-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}${ext}`);
+      fs.writeFileSync(file, buf);
+      images.push({ path: file, mime: String(img.mime) });
+      notes.push(`Attached image ${String(img?.name ?? path.basename(file)).slice(0, 80)}`);
+    }
+    for (const f of Array.isArray(body?.files) ? body.files.slice(0, 20) : []) {
+      const name = path.basename(String(f?.name ?? 'file')).slice(0, 120) || 'file';
+      const text = String(f?.text ?? '');
+      if (Buffer.byteLength(text) > MAX_DROPPED_FILE) throw new HttpError(413, `${name} is over 2 MB; attach it with @ from the project instead.`);
+      blocks.push(`<file path="${name.replace(/"/g, "'")}" source="dropped by the user">\n${text}\n</file>`);
+      notes.push(`Attached ${name}`);
+    }
+    if (images.length && !supportsVision(session.provider, session.model)) {
+      notes.push(`${session.model} can't read images: it is only told that ${images.length === 1 ? 'an image was' : `${images.length} images were`} attached.`);
+    }
+    return { images, blocks, notes };
+  }
+
+  function startTurn(entry, text, body = {}) {
     const { session } = entry;
     if (!session.provider?.available) {
       throw new HttpError(400, `${session.provider?.name ?? 'The provider'} has no API key. Add one in Settings, or run "h-chat login".`);
     }
     const raw = String(text ?? '');
+    const att = attachments(session, body);
     const expanded = expandSlash(session, raw);
-    const { content, notes } = prepareInput(session, expanded?.text ?? raw);
+    const prepared = prepareInput(session, expanded?.text ?? raw);
+    const content = att.blocks.length ? `${prepared.content}\n\n${att.blocks.join('\n\n')}` : prepared.content;
+    const notes = [...prepared.notes, ...att.notes];
     const controller = new AbortController();
     entry.controller = controller;
     entry.running = true;
     emitTo(entry, { type: 'turn_start', text: raw, notes, expanded: expanded?.kind ?? null });
     const io = { emit: (e) => { if (entry.controller === controller) emitTo(entry, e); }, request: requester(entry, controller.signal) };
-    const turn = runTurn(session, content, io, controller.signal);
+    const turn = runTurn(session, att.images.length ? { text: content, images: att.images } : content, io, controller.signal);
     entry.turn = turn;
     turn.then(
       (stats) => { if (entry.controller === controller) emitTo(entry, { type: 'turn_end', stats: turnStats(stats) }); },
@@ -260,16 +314,18 @@ export async function startServer(opts = {}) {
 
     if (parts[0] === 'sessions') {
       if (parts.length === 1 && m === 'GET') {
+        const dir = folder(url.searchParams.get('cwd'));
         return send(res, 200, {
-          open: [...open.values()].map(summary),
-          saved: listSessions(cwd).map(({ file, ...s }) => s),
+          cwd: dir,
+          open: [...open.values()].filter((e) => e.session.cwd === dir).map(summary),
+          saved: listSessions(dir).map(({ file, ...s }) => s),
         });
       }
       if (parts.length === 1 && m === 'POST') {
         const mode = body?.mode == null ? undefined : String(body.mode);
         if (mode && !MODES.includes(mode)) throw new HttpError(400, `Unknown mode "${mode}".`);
         let entry;
-        try { entry = await openSession({ resume: body?.resume, model: body?.model ? String(body.model) : undefined, mode }); }
+        try { entry = await openSession({ resume: body?.resume, model: body?.model ? String(body.model) : undefined, mode, dir: body?.cwd }); }
         catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, e.message); }
         return send(res, 201, summary(entry));
       }
@@ -280,7 +336,7 @@ export async function startServer(opts = {}) {
         if (entry.running) throw new HttpError(409, 'A reply is still running. Stop it first, or wait for it to finish.');
         const text = String(body?.text ?? '');
         if (!text.trim()) throw new HttpError(400, 'The message is empty.');
-        startTurn(entry, text);
+        startTurn(entry, text, body);
         return send(res, 202, { ok: true });
       }
       if (action === 'answer' && m === 'POST') {
@@ -297,9 +353,20 @@ export async function startServer(opts = {}) {
         catch (e) { throw new HttpError(400, e.message); }
         return send(res, 200, summary(entry));
       }
+      if (action === 'settings' && m === 'POST') {
+        const s = entry.session;
+        if ('thinking' in (body ?? {})) s.thinking = !!body.thinking;
+        if ('effort' in (body ?? {})) {
+          const want = body.effort == null || body.effort === '' ? undefined : String(body.effort);
+          if (want && !effortLevelsFor(s.provider, s.model).includes(want)) throw new HttpError(400, `${s.model} has no "${want}" effort.`);
+          s.effort = want;
+        }
+        return send(res, 200, summary(entry));
+      }
       if (action === 'model' && m === 'POST') {
         if (entry.running) throw new HttpError(409, 'Wait for the reply to finish before switching models.');
         try { setModel(entry.session, String(body?.model ?? '')); } catch (e) { throw new HttpError(400, e.message); }
+        rememberModel(entry.session);
         emitTo(entry, { type: 'model', model: entry.session.modelSpec });
         return send(res, 200, summary(entry));
       }
@@ -313,7 +380,27 @@ export async function startServer(opts = {}) {
     }
 
     if (m === 'GET' && parts[0] === 'files') {
-      return send(res, 200, { files: fileSuggestions(cwd, String(url.searchParams.get('q') ?? '')).slice(0, 50) });
+      const id = url.searchParams.get('session');
+      const dir = id ? entryFor(id).session.cwd : cwd;
+      return send(res, 200, { files: fileSuggestions(dir, String(url.searchParams.get('q') ?? '')).slice(0, 50).map((f) => ({ ...f, lines: f.dir ? null : lineCount(path.join(dir, f.name)) })) });
+    }
+
+    if (m === 'GET' && parts[0] === 'projects') {
+      const here = { cwd, name: path.basename(cwd), updated: null, sessions: listSessions(cwd).length };
+      const rest = listProjects().filter((p) => path.resolve(p.cwd) !== cwd && fs.existsSync(p.cwd));
+      const recent = listProjects().find((p) => path.resolve(p.cwd) === cwd);
+      return send(res, 200, { projects: [{ ...here, updated: recent?.updated ?? null }, ...rest].slice(0, 12).map((p) => ({ ...p, cwdShort: shortPath(p.cwd) })) });
+    }
+
+    if (m === 'GET' && parts[0] === 'models') {
+      const id = url.searchParams.get('session');
+      const s = id ? entryFor(id).session : null;
+      const providers = s?.providers ?? getProviders(settings());
+      const groups = Object.values(providers).filter((p) => p.available).map((p) => ({
+        id: p.id, name: p.name, local: !!p.local,
+        models: [...new Set([...(p.models ?? []), ...(p.defaultModel ? [p.defaultModel] : [])])].map((mid) => modelRow(p, mid)),
+      })).filter((g) => g.models.length || g.local);
+      return send(res, 200, { current: s?.modelSpec ?? null, groups });
     }
 
     if (m === 'GET' && parts[0] === 'commands') {
@@ -331,6 +418,13 @@ export async function startServer(opts = {}) {
 
     if (parts[0] === 'providers') {
       if (parts.length === 1 && m === 'GET') return send(res, 200, { providers: providerList() });
+      if (parts.length === 3 && parts[2] === 'models' && m === 'GET') {
+        const p = getProviders(settings())[parts[1]];
+        if (!p?.available) throw new HttpError(404, `${parts[1]} isn't set up.`);
+        let list;
+        try { list = await modelsFor(p, { all: true }); } catch (e) { throw new HttpError(502, `Could not list ${p.name}'s models: ${String(e?.message ?? e).slice(0, 200)}`); }
+        return send(res, 200, { models: list.slice(0, 2000).map((x) => modelRow(p, x.id, x)) });
+      }
       if (parts.length === 3 && parts[2] === 'key' && m === 'PUT') return send(res, 200, await putKey(parts[1], body?.key));
       if (parts.length === 3 && parts[2] === 'key' && m === 'DELETE') return send(res, 200, deleteKey(parts[1]));
     }
@@ -495,6 +589,96 @@ export function gitBranch(cwd) {
 function titleOf(content) {
   const text = typeof content === 'string' ? content : Array.isArray(content) ? content.map((p) => p?.text ?? '').join(' ') : String(content?.text ?? '');
   return text.replace(/<(file|folder)\b[\s\S]*?<\/\1>/g, '').replace(/<system-note>[\s\S]*?<\/system-note>/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || null;
+}
+
+/** Effort levels the model takes: the provider's list (Anthropic), else low/medium/high when it has an effort setting. */
+function effortLevelsFor(provider, model) {
+  if (!provider) return [];
+  if (provider.effortLevels) return provider.effortLevels;
+  return effortFields(provider, model, 'medium') === null ? [] : ['low', 'medium', 'high'];
+}
+
+/** One model for the picker: { spec, id, provider, context, vision, tools }. */
+function modelRow(p, id, listed = {}) {
+  const mo = p.modelOptions?.[id] ?? {};
+  return {
+    spec: `${p.id}:${id}`, id, provider: p.id,
+    context: pinnedContextWindow(p, id) ?? (Number(listed.context_length ?? listed.context_window) || null),
+    vision: supportsVision(p, id),
+    tools: mo.tools !== false && listed.supports_tools !== false,
+  };
+}
+
+/** Save the chosen model as the default and add it to the list, as /model does in the CLI. */
+function rememberModel(session) {
+  try {
+    saveUserSetting('model', session.modelSpec);
+    if (!(session.provider.models ?? []).includes(session.model)) {
+      session.provider.models = [...(session.provider.models ?? []), session.model];
+      addUserSettingItem('models', session.modelSpec);
+    }
+  } catch { /* the choice still applies to this session */ }
+}
+
+/** Lines in a text file for the @ list, or null when it is large or unreadable. */
+function lineCount(full) {
+  try {
+    const st = fs.statSync(full);
+    if (!st.isFile() || st.size > 512 * 1024) return null;
+    const buf = fs.readFileSync(full);
+    if (buf.subarray(0, 8000).includes(0)) return null;
+    let n = 1;
+    for (const b of buf) if (b === 10) n++;
+    return buf.length && buf[buf.length - 1] === 10 ? n - 1 : n;
+  } catch { return null; }
+}
+
+/**
+ * Events that redraw a saved conversation when it is resumed: each user message starts a turn,
+ * assistant text and tool calls follow, and each turn ends with an (empty) footer.
+ */
+export function replayEvents(messages) {
+  const out = [];
+  const names = new Map();
+  const inputs = new Map();
+  let open = false;
+  const end = () => { if (open) out.push({ type: 'turn_end', stats: { replayed: true } }); open = false; };
+  for (const m of messages) {
+    if (m.role === 'user') {
+      const raw = typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.filter((x) => x?.type === 'text').map((x) => x.text).join('\n') : String(m.content?.text ?? '');
+      if (/^<verify>/.test(raw.trim())) continue; // the post-edit check talking to the model
+      const notes = [...raw.matchAll(/<file path="([^"]+)"/g)].map((x) => `Attached ${x[1]}`);
+      const text = raw.replace(/<system-note>[\s\S]*?<\/system-note>/g, '').replace(/\n*<(file|folder)\b[\s\S]*?<\/\1>/g, '').trim();
+      if (!text && !notes.length) continue;
+      end();
+      out.push({ type: 'turn_start', text, notes, expanded: null, replayed: true });
+      open = true;
+      continue;
+    }
+    if (!open) { out.push({ type: 'turn_start', text: '', notes: [], expanded: null, replayed: true }); open = true; }
+    if (m.role === 'assistant') {
+      const text = typeof m.content === 'string' ? m.content : '';
+      if (text.trim()) { out.push({ type: 'text_delta', text }); out.push({ type: 'reply_end' }); }
+      for (const tc of m.tool_calls ?? []) {
+        let input = {};
+        try { input = JSON.parse(tc.function?.arguments || '{}'); } catch { /* keep {} */ }
+        names.set(tc.id, tc.function?.name);
+        inputs.set(tc.id, input);
+        out.push({ type: 'tool_use', id: tc.id, name: tc.function?.name, input });
+      }
+    } else if (m.role === 'tool') {
+      const content = String(m.content ?? '');
+      const name = names.get(m.tool_call_id) ?? 'tool';
+      const first = content.split('\n').find((l) => l.trim()) ?? '';
+      out.push({
+        type: 'tool_result', id: m.tool_call_id, name, content, isError: /^(Error|The user denied|Permission to use)/.test(content),
+        summary: first.length > 100 ? first.slice(0, 99) + '…' : first,
+        ...(name === 'todo_write' && Array.isArray(inputs.get(m.tool_call_id)?.todos) ? { display: { kind: 'todos', todos: inputs.get(m.tool_call_id).todos } } : {}),
+      });
+    }
+  }
+  end();
+  return out;
 }
 
 /** Plain numbers from runTurn's stats. */
