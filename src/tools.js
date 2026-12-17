@@ -445,6 +445,8 @@ export function permissionRequest(tool, kind, title, preview, question) {
 const ask = (text, bold) => ({ text, bold });
 /** Lines for a preview: a web front end gets up to this many, the terminal shows fewer. */
 const PREVIEW_LINES = 400;
+/** Text cut to PREVIEW_LINES lines, for the data a front end shows. */
+const capLines = (t) => { const l = String(t).split('\n'); return l.length > PREVIEW_LINES ? l.slice(0, PREVIEW_LINES).join('\n') : String(t); };
 
 // ── Implementations ─────────────────────────────────────────────────────────
 // Each returns { summary, result } — summary is shown to the user, result goes to the model.
@@ -531,7 +533,10 @@ const impl = {
     await fs.mkdir(path.dirname(full), { recursive: true });
     await fs.writeFile(full, content, 'utf8');
     recordAfter(ctx.session, full);
-    return { summary: `Wrote ${lines.length} lines to ${rel(ctx.cwd, full)}`, result: `Wrote ${lines.length} lines to ${rel(ctx.cwd, full)}.` };
+    return {
+      summary: `Wrote ${lines.length} lines to ${rel(ctx.cwd, full)}`, result: `Wrote ${lines.length} lines to ${rel(ctx.cwd, full)}.`,
+      display: { kind: 'write', path: rel(ctx.cwd, full), created: !exists, lines: lines.length, preview: lines.slice(0, PREVIEW_LINES) },
+    };
   },
 
   async append_file({ path: p, content }, ctx) {
@@ -548,7 +553,7 @@ const impl = {
     recordBefore(ctx.session, full);
     await fs.appendFile(full, sep + content, 'utf8');
     recordAfter(ctx.session, full);
-    return { summary: `Added ${lines.length} lines to ${rel(ctx.cwd, full)}`, result: `Appended ${lines.length} lines to ${rel(ctx.cwd, full)} (now about ${startLine + lines.length - 1} lines).` };
+    return { display: { kind: 'append', path: rel(ctx.cwd, full), startLine, lines: lines.length, preview: lines.slice(0, PREVIEW_LINES) }, summary: `Added ${lines.length} lines to ${rel(ctx.cwd, full)}`, result: `Appended ${lines.length} lines to ${rel(ctx.cwd, full)} (now about ${startLine + lines.length - 1} lines).` };
   },
 
   async edit_file({ path: p, old_text, new_text, replace_all, edits }, ctx) {
@@ -579,6 +584,7 @@ const impl = {
     const added = applied.reduce((a, r) => a + r.added, 0), removed = applied.reduce((a, r) => a + r.removed, 0);
     const notes = applied.map((r) => `at line ${r.startLine}${r.count > 1 ? ` (${r.count} places)` : ''}${r.fuzzy ? ' (matched ignoring indentation/trailing spaces)' : ''}`);
     return {
+      display: { kind: 'edit', path: rel(ctx.cwd, full), added, removed, hunks: applied.map((r) => ({ startLine: r.startLine, old: capLines(r.oldShown), new: capLines(r.newShown) })) },
       summary: `Updated ${rel(ctx.cwd, full)}: ${c.green('+' + added)} ${c.red('-' + removed)} lines`,
       result: `Edited ${rel(ctx.cwd, full)} ${notes.join(', ')}.`,
     };
@@ -604,7 +610,7 @@ const impl = {
       ? `\nThese lines may still reference the old path; update them (imports, configs, docs):\n${refs.join('\n')}`
       : '\nNo references to the old path were found.';
     if (inner.length) note += `\nRelative imports inside the moved ${st.isDirectory() ? 'folder' : 'file'}; check they still resolve from the new location:\n${inner.join('\n')}`;
-    return { summary: `Moved ${rel(ctx.cwd, src)} → ${rel(ctx.cwd, dest)}${refs.length ? ` · ${refs.length} reference${refs.length === 1 ? '' : 's'} to update` : ''}`, result: `Moved ${rel(ctx.cwd, src)} to ${rel(ctx.cwd, dest)}.${note}` };
+    return { display: { kind: 'move', from: rel(ctx.cwd, src), to: rel(ctx.cwd, dest), references: refs.length }, summary: `Moved ${rel(ctx.cwd, src)} → ${rel(ctx.cwd, dest)}${refs.length ? ` · ${refs.length} reference${refs.length === 1 ? '' : 's'} to update` : ''}`, result: `Moved ${rel(ctx.cwd, src)} to ${rel(ctx.cwd, dest)}.${note}` };
   },
 
   async run_command({ command }, ctx) {
@@ -617,6 +623,7 @@ const impl = {
     const lines = output.trim().split('\n').filter(Boolean);
     const preview = lines.slice(0, 4).map((l) => truncate(l, cols() - 10)).join('\n') + (lines.length > 4 ? `\n… +${lines.length - 4} lines` : '');
     return {
+      display: { kind: 'command', command: String(command), exitCode: code },
       summary: (preview || '(no output)') + (code ? `\nexit code ${code}` : ''),
       isError: code !== 0,
       result: cap(`exit code: ${code}\n${output || '(no output)'}`),
@@ -676,6 +683,7 @@ const impl = {
     if (ctx.session) ctx.session.todos = clean;
     const done = clean.filter((t) => t.status === 'completed').length;
     return {
+      display: { kind: 'todos', todos: clean },
       summary: renderTodos(clean).join('\n') || '(empty list)',
       result: `Todo list updated: ${done}/${clean.length} completed.` + (clean.some((t) => t.status === 'in_progress') || done === clean.length ? '' : ' Mark the item you are working on as in_progress.'),
     };

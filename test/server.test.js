@@ -357,3 +357,30 @@ test('a prompt without a key says how to add one', async () => {
   assert.equal(r.status, 400);
   assert.match(r.body.error, /no API key/);
 });
+
+test('events carry a time; tool results carry display data with no terminal colours', async () => {
+  fs.writeFileSync(path.join(project, 'edit-me.txt'), 'one\ntwo\n');
+  script = [call('e1', 'edit_file', { path: 'edit-me.txt', old_text: 'two', new_text: 'TWO\nthree' }), { content: 'edited' }];
+  const s = await newSession({ mode: 'auto' });
+  const done = collect(s.id, (e) => e.type === 'turn_end');
+  await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'edit' } });
+  const events = await done;
+  assert.ok(events.every((e) => typeof e.at === 'number' && e.at > 0));
+  const r = events.find((e) => e.type === 'tool_result' && e.name === 'edit_file');
+  assert.deepEqual(r.display, { kind: 'edit', path: 'edit-me.txt', added: 2, removed: 1, hunks: [{ startLine: 2, old: 'two', new: 'TWO\nthree' }] });
+  assert.doesNotMatch(r.summary, /\x1b\[/);
+});
+
+test('the session summary has the folder, the git branch and a title', async () => {
+  const { gitBranch } = await import('../src/server.js');
+  const repo = path.join(tmp, 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'sub'));
+  fs.writeFileSync(path.join(repo, '.git', 'HEAD'), 'ref: refs/heads/feature/rate-limit\n');
+  assert.equal(gitBranch(path.join(repo, 'sub')), 'feature/rate-limit');
+  fs.writeFileSync(path.join(repo, '.git', 'HEAD'), '0123456789abcdef\n');
+  assert.equal(gitBranch(repo), '0123456');
+  const s = await newSession();
+  assert.equal(s.folder, 'project');
+  assert.equal(s.title, null);
+});

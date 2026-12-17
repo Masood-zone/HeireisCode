@@ -17,6 +17,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { loadSettings } from './config.js';
 import { createSession, startSession, resumeInto, expandSlash, prepareInput, setModel, setPermissionMode } from './session.js';
@@ -88,7 +89,7 @@ export async function startServer(opts = {}) {
 
   // ── Sessions ──────────────────────────────────────────────────────────────
   function emitTo(entry, event) {
-    const e = { ...event, seq: ++entry.seq };
+    const e = { ...plain(event), seq: ++entry.seq, at: Date.now() };
     let data;
     try { data = JSON.stringify(e); } catch { data = JSON.stringify({ type: 'notice', level: 'warn', text: `Could not send a ${event?.type} event`, seq: e.seq }); }
     entry.events.push({ seq: e.seq, data });
@@ -99,8 +100,11 @@ export async function startServer(opts = {}) {
   function summary(entry) {
     const s = entry.session;
     const p = s.provider;
+    const first = s.messages.find((m) => m.role === 'user');
     return {
-      id: entry.id, cwd: s.cwd, model: s.modelSpec, mode: s.permissions.mode, running: entry.running,
+      id: entry.id, cwd: s.cwd, cwdShort: shortPath(s.cwd), folder: path.basename(s.cwd), branch: gitBranch(s.cwd),
+      title: first ? titleOf(first.content) : null,
+      model: s.modelSpec, mode: s.permissions.mode, running: entry.running,
       provider: p ? { id: p.id, name: p.name, available: !!p.available } : null,
       pending: [...entry.pending.values()].map((x) => x.request),
       todos: s.todos ?? [],
@@ -452,6 +456,45 @@ async function readJson(req) {
     const v = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   } catch { throw new HttpError(400, 'The body is not valid JSON.'); }
+}
+
+const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
+/** The event with terminal colour codes taken out of its text (summaries are coloured for the CLI). */
+function plain(event) {
+  const out = { ...event };
+  for (const k of ['summary', 'text']) if (typeof out[k] === 'string' && out[k].includes('\x1b')) out[k] = out[k].replace(ANSI, '');
+  return out;
+}
+
+/** The path with the home folder shown as ~. */
+function shortPath(p) {
+  const home = os.homedir();
+  return home && (p === home || p.startsWith(home + path.sep)) ? '~' + p.slice(home.length) : p;
+}
+
+/** The current git branch, read from .git/HEAD (no git process); null outside a repository. */
+export function gitBranch(cwd) {
+  for (let dir = cwd; ; dir = path.dirname(dir)) {
+    const dotGit = path.join(dir, '.git');
+    try {
+      let gitDir = dotGit;
+      if (fs.statSync(dotGit).isFile()) {
+        const m = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, 'utf8'));
+        if (!m) return null;
+        gitDir = path.resolve(dir, m[1].trim());
+      }
+      const head = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim();
+      const ref = /^ref:\s*refs\/heads\/(.+)$/.exec(head);
+      return ref ? ref[1] : head.slice(0, 7);
+    } catch { /* not here */ }
+    if (path.dirname(dir) === dir) return null;
+  }
+}
+
+/** A session title: the first thing the user asked, on one line (as sessions.js saves it). */
+function titleOf(content) {
+  const text = typeof content === 'string' ? content : Array.isArray(content) ? content.map((p) => p?.text ?? '').join(' ') : String(content?.text ?? '');
+  return text.replace(/<(file|folder)\b[\s\S]*?<\/\1>/g, '').replace(/<system-note>[\s\S]*?<\/system-note>/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || null;
 }
 
 /** Plain numbers from runTurn's stats. */
