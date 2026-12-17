@@ -19,6 +19,8 @@ import { useAttention } from './attention';
 import { ModelPicker, modelLabel } from './components/ModelPicker';
 import { FirstRun } from './components/FirstRun';
 import { SidePanel, type PanelTab } from './components/SidePanel';
+import { forcesSummary } from './components/Agents';
+import { allItems } from './transcript';
 import { RewindDialog } from './components/Rewind';
 import { SideQuestion } from './components/SideQuestion';
 import { SettingsPage } from './components/Settings';
@@ -196,7 +198,8 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
                 panelOpen={panel !== null} onPanel={() => setPanel(panel ? null : 'session')} />
               {mode === 'plan' && <PlanBanner />}
               {mode === 'ultracode' && <UltraBanner />}
-              <Conversation items={state.items} running={state.running} sessionId={info?.id ?? null} pendingIds={state.pending.map((r) => r.id)} empty={null} />
+              <Conversation items={state.items} running={state.running} sessionId={info?.id ?? null} pendingIds={state.pending.map((r) => r.id)} empty={null}
+                agents={state.agents} agentOrder={state.agentOrder} />
               <div className="mx-auto w-full max-w-[880px] shrink-0 px-8 pb-6">
                 {(state.error || s.sendError) && (
                   <p role="alert" className="mb-3 rounded-card border border-danger/20 bg-danger-tint px-4 py-3 text-[14px] text-danger">{state.error ?? s.sendError}</p>
@@ -205,7 +208,7 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
                 {state.running && state.activity.phase === 'retrying'
                   ? <RetryBanner until={state.activity.until} reason={state.activity.reason} provider={info?.provider?.name ?? null} skew={s.skew} />
                   : state.running && (
-                    <StatusStrip activity={state.activity} turnStart={state.turnStart} outChars={state.outChars} skew={s.skew}
+                    <StatusStrip activity={state.activity} turnStart={state.turnStart} outChars={state.outChars} skew={s.skew} forces={forcesSummary(state.agents, state.agentOrder)}
                       waiting={permission ? 'Waiting for your approval…' : plan ? 'Waiting for you to approve the plan…' : null} />
                   )}
                 {/* A permission card takes the composer's place until it is answered (screen 04). */}
@@ -216,7 +219,7 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
             </div>
             {panel && info && (
               <SidePanel tab={panel} onTab={setPanel} onClose={() => setPanel(null)} overlay={narrow}
-                info={info} items={state.items} todos={state.todos} mode={mode} running={state.running} busy={state.busy}
+                info={info} items={allItems(state)} agents={state.agents} agentOrder={state.agentOrder} rate={state.rate} todos={state.todos} mode={mode} running={state.running} busy={state.busy}
                 onMode={s.setMode} onOpenModel={() => setPicker(true)} onCompact={compact} onRevertAll={() => setRewind('oldest')} />
             )}
           </div>

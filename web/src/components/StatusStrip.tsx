@@ -6,7 +6,8 @@ import { fmtDuration, fmtTokens } from './blocks';
 const TOOL_VERBS: Record<string, string> = {
   read_file: 'Reading', list_dir: 'Listing', search: 'Searching', write_file: 'Writing', append_file: 'Writing',
   edit_file: 'Editing', move_file: 'Moving', run_command: 'Running', web_fetch: 'Fetching', web_search: 'Searching the web',
-  todo_write: 'Updating tasks', use_skill: 'Loading a skill', task: 'Sub-agent working', exit_plan_mode: 'Presenting the plan',
+  todo_write: 'Updating tasks', use_skill: 'Loading a skill', task: 'Infantry working', exit_plan_mode: 'Presenting the plan',
+  send_cavalry: 'Cavalry working', send_infantry: 'Infantry working',
 };
 
 export function activityLabel(a: Activity, now: number): { label: string; detail?: string } {
@@ -24,15 +25,18 @@ export function activityLabel(a: Activity, now: number): { label: string; detail
 }
 
 /** The line over the composer while a turn runs (screen 03). Time is counted from the turn's start. */
-export function StatusStrip({ activity, turnStart, outChars, skew, waiting = null }: {
+export function StatusStrip({ activity, turnStart, outChars, skew, waiting = null, forces = null }: {
   activity: Activity; turnStart: number | null; outChars: number; skew: number;
+  /** What the Cavalry and Infantry are doing, e.g. "Cavalry: refactor auth · 2 Infantry working". */
+  forces?: string | null;
   /** Set while a card waits for the user: "Waiting for your approval…". */
   waiting?: string | null;
 }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const serverNow = now + skew;
-  const { label, detail } = waiting ? { label: waiting, detail: undefined } : activityLabel(activity, serverNow);
+  const base = waiting ? { label: waiting, detail: undefined } : activityLabel(activity, serverNow);
+  const { label, detail } = forces && !waiting ? { label: 'Agents working…', detail: forces } : base;
   const elapsed = turnStart ? Math.max(0, serverNow - turnStart) : 0;
   return (
     <div className="flex items-center gap-2 px-2 pb-2 text-[13px]">

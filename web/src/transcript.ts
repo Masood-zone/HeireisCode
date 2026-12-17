@@ -1,6 +1,6 @@
 // Turns the session's event stream into what the page shows. Pure (times come from the events'
 // `at` stamps), so it is easy to test and a reload that replays the events rebuilds the same page.
-import type { AgentEvent, ApprovalRequest, Mode, Todo, ToolDisplay, TurnStats } from './api';
+import type { AgentEvent, AgentRank, AgentState, AgentStats, ApprovalRequest, Mode, RateState, Todo, ToolDisplay, TurnStats } from './api';
 
 export type Item =
   | { kind: 'user'; key: string; text: string; notes: string[]; at: number; expanded?: string | null }
@@ -18,6 +18,18 @@ export type Item =
   | { kind: 'footer'; key: string; stats: TurnStats }
   /** Files put back by a rewind or undo (20c). */
   | { kind: 'rewound'; key: string; label: string; files: string[]; turns: number; skipped: string[] };
+
+/** A Cavalry general or Infantry soldier, with its own transcript (items). */
+export interface AgentNode {
+  id: string; rank: AgentRank; agentType: string; description: string; parentId: string | null; callId: string | null;
+  files: string[]; access: 'read' | 'write'; model: string; prompt: string;
+  state: AgentState; step: number; requests: number; startAt: number; endAt: number | null;
+  report: string | null; changedFiles: string[]; stats: AgentStats | null;
+  items: Item[];
+}
+
+export const AGENT_TOOLS = new Set(['send_cavalry', 'send_infantry', 'task']);
+export const isFinished = (st: AgentState) => st === 'done' || st === 'failed' || st === 'stopped';
 
 /** A side question (16): shown in its own card, never part of the conversation. */
 export interface Aside { id: string; question: string; text: string; done: boolean; error: string | null }
@@ -49,12 +61,33 @@ export interface State {
   /** Something other than a reply holds the session ('compacting'). */
   busy: string | null;
   aside: Aside | null;
+  /** Cavalry and Infantry by id, in the order they were sent (agentOrder). */
+  agents: Record<string, AgentNode>;
+  agentOrder: string[];
+  /** The shared request queue, from the latest "rate" event. */
+  rate: RateState | null;
 }
 
 export const initialState: State = {
   items: [], running: false, turnStart: null, outChars: 0, activity: { phase: 'idle' },
   pending: [], todos: [], mode: null, model: null, error: null, stopped: false, busy: null, aside: null,
+  agents: {}, agentOrder: [], rate: null,
 };
+
+/** Every item, the agents' own included: what the Changes and Files tabs look through. */
+export const allItems = (s: State): Item[] => [...s.items, ...s.agentOrder.flatMap((id) => s.agents[id]?.items ?? [])];
+
+// Events that belong to the user's own conversation even when they mention an agent.
+const ROOT_EVENTS = new Set(['permission_request', 'plan_request', 'request_closed', 'agent_start', 'agent_status', 'agent_end', 'rate']);
+
+/** An event from inside an agent: update that agent's own transcript. */
+function reduceAgent(s: State, e: AgentEvent & { agent: NonNullable<AgentEvent['agent']> }): State {
+  const node = s.agents[e.agent.id];
+  if (!node) return s;
+  const { agent: _a, ...plain } = e;
+  const sub = reduce({ ...initialState, items: node.items, running: true }, plain as AgentEvent);
+  return { ...s, agents: { ...s.agents, [node.id]: { ...node, items: sub.items } } };
+}
 
 /** Close a streaming thinking or assistant block at the end of the list. */
 function closeOpen(items: Item[], at: number): Item[] {
@@ -75,7 +108,42 @@ export const DISMISS_ASIDE = { type: 'btw_dismiss', seq: 0, at: 0 } as const;
 export function reduce(s: State, e: AgentEvent | typeof DISMISS_ASIDE): State {
   if (e.type === 'btw_dismiss') return { ...s, aside: null };
   const at = e.at ?? 0;
+  if (e.agent && !ROOT_EVENTS.has(e.type)) return reduceAgent(s, e as AgentEvent & { agent: NonNullable<AgentEvent['agent']> });
   switch (e.type) {
+    case 'agent_start': {
+      if (s.agents[e.id]) return s;
+      const node: AgentNode = {
+        id: e.id, rank: e.rank, agentType: e.agentType, description: e.description, parentId: e.parentId ?? null, callId: e.callId ?? null,
+        files: e.files ?? [], access: e.access, model: e.model, prompt: e.prompt ?? '', state: 'queued', step: 0, requests: 0,
+        startAt: at, endAt: null, report: null, changedFiles: [], stats: null, items: [],
+      };
+      let next: State = { ...s, agents: { ...s.agents, [e.id]: node }, agentOrder: [...s.agentOrder, e.id] };
+      // Agents sent together start together, but their send_… calls are announced one at a time:
+      // put the card where it belongs now (the call's own tool_use then fills it in).
+      if (e.callId) {
+        const placeholder = { type: 'tool_use', seq: e.seq, at, id: e.callId, name: e.rank === 'cavalry' ? 'send_cavalry' : 'send_infantry', input: { description: e.description } } as AgentEvent;
+        const parent = e.parentId ? next.agents[e.parentId] : null;
+        if (parent && !parent.items.some((it) => it.kind === 'tool' && it.id === e.callId)) {
+          const sub = reduce({ ...initialState, items: parent.items, running: true }, placeholder);
+          next = { ...next, agents: { ...next.agents, [parent.id]: { ...parent, items: sub.items } } };
+        } else if (!e.parentId && !next.items.some((it) => it.kind === 'tool' && it.id === e.callId)) {
+          next = { ...next, items: append(next, { kind: 'tool', key: `t${e.callId}`, id: e.callId, name: (placeholder as { name: string }).name, input: { description: e.description }, summary: null, isError: false, content: null, display: null, startAt: at, endAt: null }, at) };
+        }
+      }
+      return next;
+    }
+    case 'agent_status': {
+      const node = s.agents[e.id];
+      return node ? { ...s, agents: { ...s.agents, [e.id]: { ...node, state: e.state, step: e.step, requests: e.requests } } } : s;
+    }
+    case 'agent_end': {
+      const node = s.agents[e.id];
+      if (!node) return s;
+      const items = closeOpen(node.items, at).map((it) => (it.kind === 'tool' && it.endAt === null ? { ...it, endAt: at, summary: it.summary ?? 'Stopped' } : it));
+      return { ...s, agents: { ...s.agents, [e.id]: { ...node, items, state: e.state, report: e.report, changedFiles: e.changedFiles ?? [], stats: e.stats, endAt: at } } };
+    }
+    case 'rate':
+      return { ...s, rate: { used: e.used, rpm: e.rpm, waiting: e.waiting, byWho: e.byWho } };
     case 'turn_start':
       return {
         ...s, running: true, error: null, stopped: false, turnStart: at, outChars: 0, activity: { phase: 'waiting' },
@@ -102,6 +170,10 @@ export function reduce(s: State, e: AgentEvent | typeof DISMISS_ASIDE): State {
     case 'reply_end':
       return { ...s, items: closeOpen(s.items, at), activity: { phase: 'waiting' } };
     case 'tool_use':
+      // Already there (an agent card placed early, see agent_start): just fill in the input.
+      if (s.items.some((it) => it.kind === 'tool' && it.id === e.id)) {
+        return { ...s, activity: { phase: 'tool', tool: e.name, input: e.input ?? {} }, items: s.items.map((it) => (it.kind === 'tool' && it.id === e.id ? { ...it, input: e.input ?? it.input } : it)) };
+      }
       return {
         ...s, activity: { phase: 'tool', tool: e.name, input: e.input ?? {} },
         items: append(s, {
@@ -146,8 +218,9 @@ export function reduce(s: State, e: AgentEvent | typeof DISMISS_ASIDE): State {
       const items = closeOpen(s.items, at).map((it) => (it.kind === 'tool' && it.endAt === null ? { ...it, endAt: at, summary: it.summary ?? 'Stopped' }
         : it.kind === 'plan' && it.choice === null ? { ...it, choice: 'keep' } : it));
       const stopped = !!e.stats?.interrupted;
+      const agents = Object.fromEntries(Object.entries(s.agents).map(([id, a]) => [id, isFinished(a.state) ? a : { ...a, state: 'stopped' as const, endAt: a.endAt ?? at }]));
       return {
-        ...s, running: false, pending: [], activity: { phase: 'idle' }, stopped,
+        ...s, running: false, pending: [], activity: { phase: 'idle' }, stopped, agents,
         items: [...items, { kind: 'footer', key: `f${e.seq}`, stats: e.stats ?? {} }],
       };
     }

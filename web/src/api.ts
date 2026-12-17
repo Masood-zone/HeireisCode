@@ -30,12 +30,30 @@ export interface SessionInfo {
   effortLevels: string[];
   thinking: boolean;
   autoThinking: boolean;
+  /** Cavalry and Infantry sent in this conversation (without their messages). */
+  agents?: AgentInfo[];
 }
+
+// ── Cavalry (agents) and Infantry (sub-agents) ──────────────────────────────
+export type AgentRank = 'cavalry' | 'infantry';
+export type AgentState = 'queued' | 'working' | 'waiting_for_rate' | 'waiting_for_approval' | 'done' | 'failed' | 'stopped';
+/** On every event that happened inside an agent. */
+export interface AgentTag { id: string; rank: AgentRank; parentId: string | null }
+export interface AgentStats { requests: number; inTokens: number; outTokens: number; cachedTokens?: number; ms?: number }
+export interface AgentInfo {
+  id: string; rank: AgentRank; type: string; description: string; parentId: string | null; callId: string | null;
+  access: 'read' | 'write'; files: string[]; model: string; state: AgentState; step: number; requests: number;
+  startedAt: number; endedAt: number | null; report: string | null; changedFiles: string[]; stats: AgentStats | null;
+}
+export interface AgentTypeInfo { name: string; rank: AgentRank; access: 'read' | 'write' | null; description: string; scope: string; model: string | null; tools: string[] | null; file: string | null }
+export interface RateState { used: number; rpm: number | null; waiting: number; byWho: { main: number; cavalry: number; infantry: number } | null }
 
 export interface Usage {
   contextTokens: number; contextWindow: number; contextWindowKnown: boolean; compactAt: number; autoCompact: boolean;
   requests: number; inTokens: number; outTokens: number; cachedTokens: number; retries: number; fallbacks: number; turns: number;
   ttftMs: number | null; tokensPerSec: number | null; requestsLastMinute: number; rpm: number | null;
+  /** Requests waiting in the shared queue, and this minute's requests split by who made them. */
+  rateWaiting?: number; rateByWho?: { main: number; cavalry: number; infantry: number } | null;
 }
 export interface RewindTurn { id: number; label: string; at: number; files: string[]; moves: string[]; added: number; removed: number; conflicts: string[] }
 export interface UserSettings { model: string | null; fallbackModel: string | null; mode: Mode; autoThinking: boolean; thinking: boolean; autoCompact: boolean; file: string }
@@ -65,6 +83,8 @@ export interface Option { id: string; label: string; feedback?: boolean }
 export interface PermissionRequest {
   type: 'permission_request'; id: string; tool: string; kind: string; title: string;
   preview: Preview | null; question: string; subject: string | null; options: Option[];
+  /** Set when a Cavalry general or Infantry soldier is asking. */
+  agent?: { id: string; rank: AgentRank; description: string };
 }
 export interface PlanRequest { type: 'plan_request'; id: string; planMarkdown: string; file: string | null; options: Option[] }
 export type ApprovalRequest = PermissionRequest | PlanRequest;
@@ -83,8 +103,8 @@ export type ToolDisplay =
 
 export interface TurnStats { requests?: number; inTokens?: number; outTokens?: number; cachedTokens?: number; ms?: number; interrupted?: boolean; abandoned?: boolean; retries?: number }
 
-/** Every event carries seq (order) and at (server time, ms). */
-export type AgentEvent = { seq: number; at: number } & (
+/** Every event carries seq (order) and at (server time, ms); events from inside an agent carry agent. */
+export type AgentEvent = { seq: number; at: number; agent?: AgentTag } & (
   | { type: 'turn_start'; text: string; notes: string[]; expanded: string | null }
   | { type: 'turn_end'; stats: TurnStats }
   | { type: 'turn_error'; message: string }
@@ -108,6 +128,10 @@ export type AgentEvent = { seq: number; at: number } & (
   | { type: 'btw_start'; id: string; question: string }
   | { type: 'btw_delta'; id: string; text: string }
   | { type: 'btw_end'; id: string; error?: string | null; stopped?: boolean }
+  | { type: 'agent_start'; id: string; rank: AgentRank; agentType: string; description: string; parentId: string | null; callId: string | null; files: string[]; access: 'read' | 'write'; model: string; prompt?: string }
+  | { type: 'agent_status'; id: string; state: AgentState; step: number; requests: number }
+  | { type: 'agent_end'; id: string; state: AgentState; report: string | null; changedFiles: string[]; stats: AgentStats | null }
+  | ({ type: 'rate' } & RateState)
   | PermissionRequest
   | PlanRequest
 );
@@ -182,6 +206,8 @@ export const api = {
   settings: () => call<UserSettings>('GET', '/api/settings'),
   saveSettings: (patch: Partial<Omit<UserSettings, 'file'>>) => call<UserSettings>('PUT', '/api/settings', patch),
   skills: (sessionId?: string) => call<{ skills: SkillInfo[] }>('GET', `/api/skills${sessionId ? `?session=${enc(sessionId)}` : ''}`),
+  agentTypes: (sessionId?: string) => call<{ types: AgentTypeInfo[]; folders: { scope: string; dir: string }[]; limits: { maxCavalry: number; maxInfantry: number; maxAgentsPerTurn: number } }>('GET', `/api/agent-types${sessionId ? `?session=${enc(sessionId)}` : ''}`),
+  stopAgent: (id: string, agentId: string) => call<{ ok: true }>('POST', `/api/sessions/${enc(id)}/agents/${enc(agentId)}/stop`, {}),
   update: () => call<{ available: boolean | null; version: string | null }>('GET', '/api/update'),
   setSettings: (id: string, settings: { effort?: string | null; thinking?: boolean }) => call<SessionInfo>('POST', `/api/sessions/${enc(id)}/settings`, settings),
   getSession: (id: string) => call<SessionInfo>('GET', `/api/sessions/${enc(id)}`),

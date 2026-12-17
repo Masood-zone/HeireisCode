@@ -2,8 +2,9 @@
 // on narrow ones (11). Edits are already on disk, so the only action on changes is revert (rewind).
 import { useMemo, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Copy, FileText, Folder, Loader2, RotateCcw, X } from 'lucide-react';
-import type { Mode, SessionInfo, Todo } from '../api';
-import type { Item } from '../transcript';
+import type { Mode, RateState, SessionInfo, Todo } from '../api';
+import { isFinished, type AgentNode, type Item } from '../transcript';
+import { ForcesTree } from './Agents';
 import { changedFiles, filesRead, latestPlan, type ChangedFile } from '../changes';
 import { Diff } from './Diff';
 import { Markdown } from './Markdown';
@@ -24,6 +25,10 @@ export interface SidePanelProps {
   overlay: boolean;
   info: SessionInfo;
   items: Item[];
+  /** Cavalry and Infantry, and the shared request queue (from "rate" events while a reply runs). */
+  agents?: Record<string, AgentNode>;
+  agentOrder?: string[];
+  rate?: RateState | null;
   todos: Todo[];
   mode: Mode | null;
   running: boolean;
@@ -72,8 +77,13 @@ function Meter({ value, tone = 'bg-text' }: { value: number; tone?: string }) {
   return <div className="h-1.5 overflow-hidden rounded-full bg-border"><div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.min(100, Math.max(1, value * 100))}%` }} /></div>;
 }
 
-function SessionTab({ info, todos, mode, running, busy, onMode, onOpenModel, onCompact, changes }: SidePanelProps & { changes: ChangedFile[] }) {
+function SessionTab({ info, todos, mode, running, busy, onMode, onOpenModel, onCompact, changes, agents = {}, agentOrder = [], rate = null }: SidePanelProps & { changes: ChangedFile[] }) {
   const u = info.usage;
+  // The live "rate" event wins while a reply runs; the summary's numbers otherwise.
+  const used = running && rate ? rate.used : u.requestsLastMinute;
+  const waiting = running && rate ? rate.waiting : u.rateWaiting ?? 0;
+  const byWho = (running && rate ? rate.byWho : u.rateByWho) ?? null;
+  const liveAgents = agentOrder.filter((id) => agents[id] && !isFinished(agents[id].state)).length;
   const [err, setErr] = useState<string | null>(null);
   const share = u.contextTokens / u.contextWindow;
   const model = info.model.slice(info.model.indexOf(':') + 1);
@@ -97,6 +107,11 @@ function SessionTab({ info, todos, mode, running, busy, onMode, onOpenModel, onC
         </div>
         <p className="mt-2 text-[13px] text-muted">Effort: {info.effort ?? 'model default'} · Thinking {info.thinking ? (info.autoThinking ? 'on (skipped for quick edits)' : 'on') : 'off'}</p>
       </Section>
+      {agentOrder.length > 0 && (
+        <Section title="Forces" right={<span className="text-[12px] text-muted">{liveAgents ? `${liveAgents} working` : `${agentOrder.length} sent`}</span>}>
+          <ForcesTree agents={agents} order={agentOrder} />
+        </Section>
+      )}
       {todos.length > 0 && (
         <Section title="Tasks">
           <ul className="space-y-1.5 text-[14px]">
@@ -137,8 +152,14 @@ function SessionTab({ info, todos, mode, running, busy, onMode, onOpenModel, onC
         </dl>
         {u.rpm && (
           <div className="mt-4">
-            <p className="mb-1.5 text-[12px] text-muted">Requests this minute: {u.requestsLastMinute} of {u.rpm}</p>
-            <Meter value={u.requestsLastMinute / u.rpm} tone="bg-gold-text" />
+            <p className="mb-1.5 flex justify-between text-[12px] text-muted">
+              <span>Requests this minute: {used} of {u.rpm}</span>
+              {waiting > 0 && <span className="text-gold-text">{waiting} waiting</span>}
+            </p>
+            <Meter value={used / u.rpm} tone="bg-gold-text" />
+            {byWho && (byWho.cavalry > 0 || byWho.infantry > 0) && (
+              <p className="mt-1.5 text-[12px] text-muted">You {byWho.main} · Cavalry {byWho.cavalry} · Infantry {byWho.infantry}</p>
+            )}
           </div>
         )}
       </Section>
