@@ -1,15 +1,13 @@
-<!DOCTYPE html>
-
-<html lang="en"><head>
-<meta charset="utf-8"/>
-<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
 <title>HeireisChat Code — 05 Plan</title>
 <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-<link href="https://fonts.googleapis.com" rel="preconnect"/>
-<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com" rel="preconnect">
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
 <script id="tailwind-config">
     tailwind.config = {
       darkMode: "class",
@@ -121,7 +119,7 @@
     }
   </style>
 </head>
-<body class="bg-surface text-on-surface font-body-md text-body-md antialiased selection:bg-secondary-fixed selection:text-on-secondary-fixed overflow-hidden">
+<body class="bg-surface text-on-surface font-body-md text-body-md antialiased selection:bg-secondary-fixed selection:text-on-secondary-fixed overflow-hidden" data-new-gr-c-s-check-loaded="14.1175.0" data-gr-ext-installed="">
 <!-- Left Sidebar (SideNavBar) -->
 <aside class="fixed inset-y-0 left-0 w-64 flex flex-col justify-between p-space-md z-40 bg-surface-container-low dark:bg-surface-container border-r border-outline-variant dark:border-outline">
 <div class="flex flex-col gap-space-md">
@@ -130,16 +128,13 @@
 <div class="flex items-center gap-2.5">
 <!-- Halo H Mark -->
 <div aria-label="HeireisChat Halo H Logo" class="w-8 h-8 rounded-lg bg-primary-container flex items-center justify-center shrink-0">
-<svg fill="none" height="20" viewbox="0 0 24 24" width="20" xmlns="http://www.w3.org/2000/svg">
+<svg fill="none" height="20" viewBox="0 0 24 24" width="20" xmlns="http://www.w3.org/2000/svg">
 <rect fill="#F5F3EE" height="16" rx="1.5" width="3" x="6" y="4"></rect>
 <rect fill="#F5F3EE" height="16" rx="1.5" width="3" x="15" y="4"></rect>
 <ellipse cx="12" cy="11.5" rx="7.5" ry="2.5" stroke="#E8C265" stroke-width="2"></ellipse>
 </svg>
 </div>
-<div class="flex items-baseline gap-1.5">
-<span class="font-headline-md text-headline-md font-bold text-primary dark:text-inverse-primary">HeireisChat</span>
-<span class="font-label-md text-label-md text-on-surface-variant">Code</span>
-</div>
+<div class="flex items-baseline"><span class="font-headline-md text-headline-md font-bold" style="color: rgb(20, 33, 61);">Heireis</span><span class="font-headline-md text-headline-md font-bold" style="color: rgb(184, 150, 62);">Code</span></div>
 </div>
 </div>
 <!-- Primary CTA -->
@@ -328,28 +323,28 @@
 </div>
 <div class="flex flex-col gap-2.5">
 <label class="flex items-start gap-3 p-3 rounded-lg border border-outline-variant/80 bg-surface hover:bg-surface-container-low/60 cursor-pointer transition-colors">
-<input class="mt-0.5 rounded border-outline text-primary-container focus:ring-secondary-fixed-dim" type="checkbox"/>
+<input class="mt-0.5 rounded border-outline text-primary-container focus:ring-secondary-fixed-dim" type="checkbox">
 <div class="flex flex-col gap-1">
 <span class="font-body-sm text-body-sm font-medium text-on-surface">1. Create sliding-window rate limiter</span>
 <span class="font-code-md text-code-md text-on-surface-variant">src/middleware/rateLimit.ts</span>
 </div>
 </label>
 <label class="flex items-start gap-3 p-3 rounded-lg border border-outline-variant/80 bg-surface hover:bg-surface-container-low/60 cursor-pointer transition-colors">
-<input class="mt-0.5 rounded border-outline text-primary-container focus:ring-secondary-fixed-dim" type="checkbox"/>
+<input class="mt-0.5 rounded border-outline text-primary-container focus:ring-secondary-fixed-dim" type="checkbox">
 <div class="flex flex-col gap-1">
 <span class="font-body-sm text-body-sm font-medium text-on-surface">2. Configure IP &amp; email dual keys</span>
 <span class="font-code-md text-code-md text-on-surface-variant">429 + Retry-After header</span>
 </div>
 </label>
 <label class="flex items-start gap-3 p-3 rounded-lg border border-outline-variant/80 bg-surface hover:bg-surface-container-low/60 cursor-pointer transition-colors">
-<input class="mt-0.5 rounded border-outline text-primary-container focus:ring-secondary-fixed-dim" type="checkbox"/>
+<input class="mt-0.5 rounded border-outline text-primary-container focus:ring-secondary-fixed-dim" type="checkbox">
 <div class="flex flex-col gap-1">
 <span class="font-body-sm text-body-sm font-medium text-on-surface">3. Wire middleware to POST /login</span>
 <span class="font-code-md text-code-md text-on-surface-variant">src/routes/auth.ts</span>
 </div>
 </label>
 <label class="flex items-start gap-3 p-3 rounded-lg border border-outline-variant/80 bg-surface hover:bg-surface-container-low/60 cursor-pointer transition-colors">
-<input class="mt-0.5 rounded border-outline text-primary-container focus:ring-secondary-fixed-dim" type="checkbox"/>
+<input class="mt-0.5 rounded border-outline text-primary-container focus:ring-secondary-fixed-dim" type="checkbox">
 <div class="flex flex-col gap-1">
 <span class="font-body-sm text-body-sm font-medium text-on-surface">4. Add integration tests</span>
 <span class="font-code-md text-code-md text-on-surface-variant">tests/routes/auth.rateLimit.test.ts</span>
@@ -369,4 +364,6 @@
       });
     }
   </script>
-</body></html>
+
+
+</body><grammarly-desktop-integration data-grammarly-shadow-root="true" style="visibility: visible !important;"></grammarly-desktop-integration></html>

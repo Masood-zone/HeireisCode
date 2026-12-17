@@ -78,13 +78,20 @@ browser (web/)  ──HTTP + Server-Sent Events──▶  src/server.js  ──�
   - `POST /api/sessions`, `GET /api/sessions`, `POST /api/sessions/:id/prompt`,
     `POST /api/sessions/:id/answer` (permission/plan answers), `POST /api/sessions/:id/interrupt`,
     `POST /api/sessions/:id/mode`, `POST /api/sessions/:id/model`, `GET /api/files?q=` (for `@`),
-    `GET /api/commands`, `GET /api/providers` (key set or not; never the key itself).
+    `GET /api/commands`, `GET /api/providers` (key set or not, plus the masked form from
+    `maskKey()` such as `nvapi-…7f3a`; never the key itself),
+    `PUT /api/providers/:id/key` (check with `verifyKey()` in `src/api.js`, then save with
+    `saveKey()` in `src/auth.js`, exactly as `h-chat login` does) and
+    `DELETE /api/providers/:id/key` (`removeKeys()`).
 - **Security (this server can run commands on the user's machine, so this is not optional):**
   - Bind to `127.0.0.1` only.
   - Generate a random token at start; the opened URL carries it once, the front end keeps it in
     memory and sends it as a header. Reject any request without it.
   - Check `Host` and `Origin` on every request to block DNS rebinding and cross-site requests.
-  - Never send API keys or `.env` contents to the browser. Keep the existing path guards.
+  - API keys travel one way only: the user pastes a key, the browser sends it once to
+    `PUT /api/providers/:id/key`, and the server checks and saves it. No response ever contains
+    a key (only `maskKey()` output) or `.env` contents. Do not log request bodies for that route,
+    and do not keep the key in front-end state after the request. Keep the existing path guards.
 - **Front end:** `web/`, its own `package.json`, React + TypeScript + Vite + Tailwind (dev
   dependencies of `web/` only). `pnpm --dir web build` outputs `web/dist`, which is added to the
   CLI package's `files`. Use pnpm, as the repo does.
@@ -140,9 +147,10 @@ Build this after the web app works end to end. It wraps the same front end and s
   terminal's PATH (especially on macOS), so `run_command` would not find `git`, `npm` or `node`.
   At start, read the user's login-shell environment once (`$SHELL -ilc env` on macOS/Linux;
   the user's PATH from the registry-backed environment on Windows) and pass it to the engine.
-- **API keys:** a packaged app has no meaningful install folder, so the keys come from the
-  project's `.env` and `~/.heireischat/.env` (already searched by `loadEnv` in `src/config.js`).
-  Settings (screen 9) says where to put them. Keys are still never typed into or shown by the UI.
+- **API keys:** the same as the web app and the CLI: pasted on the first-run screen (13) or in
+  Settings (9), checked with the provider, saved by `saveKey()` in `~/.heireischat/config.json`
+  (readable only by the user) and loaded by `applyCredentials()`. Real environment variables
+  still win. A key saved by `h-chat login` works in the app, and the other way round.
 - Settings and sessions stay in `~/.heireischat`, shared with the CLI, so a session started in
   the terminal can be resumed in the desktop app and back.
 
@@ -192,10 +200,43 @@ component (the existing `assets/logo.svg` / `assets/icon.svg` may be reused if t
 | 06 | `/` command popover | `/api/commands` (built-in, custom and skills); keyboard first |
 | 07 | `@` file popover and attachment chips | `/api/files`, then `prepareInput` on the server |
 | 08 | Changes panel | collect `edit_file`/`write_file`/`move_file` results per turn; revert can wait (show disabled) |
-| 09 | Settings: models and providers, permissions, thinking | `/api/providers`, `setModel`, `setPermissionMode`; read-only key status |
+| 09 | Settings: models and providers, permissions, thinking | `/api/providers`, `setModel`, `setPermissionMode`; paste, replace and remove keys via `PUT`/`DELETE /api/providers/:id/key`; fallback model |
 | 10 | States: tool failure, retry countdown, interrupted, disconnected, UltraCode, update | `tool_result.isError`, `retry`, `notice`, SSE reconnect |
 | 11 | Narrow window (1024 px): icon rail, overlay panel | responsive layout |
 | 12 | HeireisCode desktop window and title bar | Electron shell (phase 6) |
+| 13 | First run: connect NVIDIA (checking, refused), "use a different provider" | shown when no provider has a key; `PUT /api/providers/:id/key` |
+| 14 | Drag and drop, pasted images, pasted text, file chips | `src/attachments.js`; images go to the model only if it has vision |
+| 15 | Rewind to an earlier message | `listTurns`/`undoFrom` in `src/checkpoint.js`, incl. the "changed outside h-chat" conflict |
+| 16 | Side question (`/btw`) while a turn runs | `src/btw.js`; not added to the conversation |
+| 17 | Model picker: grouped by provider, context/vision/tools badges, effort, show thinking, fallback notice | `src/providers.js`, `setModel`; the fallback line comes from a `notice` event |
+| 18 | Session panel: context meter, compact now, mode and model, tasks, changed files, usage | session state, `src/compact.js`, `todo_write` results |
+| 19 | Skills in the `/` popover and skill chips; "Loaded skill" row | `src/skills.js`, `expandSlash` |
+| 20 | More states: queued messages, context compacted, changes undone, check after edits, no key for this model, empty project | client queue, `compacted` event, `undoLast`, `notice`, missing key in `/api/providers` |
+
+### Where the screens disagree with each other
+
+The screens were made one at a time and drift in places. Build to these rules, not to the
+screen that differs:
+
+- **Names:** the app is **HeireisCode** everywhere (sidebar, top bar, title bar, first run).
+  Never "HeireisChat Code" (screens 14, 19, 20). The assistant is also called **HeireisCode**
+  in the app: message headers, "Allow HeireisCode to run this command?", "Ask HeireisCode…"
+  placeholders. "h-chat" and "HeireisChat" are the CLI's names (screens 01, 03, 04, 06–08, 10, 13).
+- **Logo:** the halo H with wings (screens 01, 02, 12, 13), not a plain "H" in a navy square.
+- **Modes:** Auto, Manual, Plan, UltraCode only. Not "Agent" (08) or "Code" (11). Every
+  composer shows the mode pill and the model (17 lacks the mode pill).
+- **Colours:** added diff rows are green `#E8F3E1`, never cyan (11, 17). Teal is for plan mode
+  only, so branch chips are neutral (14, 17). Selected rows use `goldTint` `#FBF3DC`, not the
+  saturated yellow `#FDD676` (sidebar "Today" rows, the 14 drop zone).
+- **Sidebar:** as in 01, 02 and 12: New session, project picker, sessions under small
+  Today / Yesterday / Earlier headings, Settings at the bottom. No account avatar ("AK").
+- **Top bar:** session title, folder and branch chips on the left; Changes / Plan / Files (and
+  Session, from 18) tabs belong to the side panel only, not repeated in the top bar (05, 08).
+  Settings has no panel tabs (09). Never the wordmark in place of the session title (04, 06–09).
+- **Tasks:** a card at the top of the turn while it runs (03) and in the Session panel (18), not
+  a floating card over the conversation (16).
+- **Changes:** no checkboxes, "Accept all" (11) or "Ready to apply" (06): edits are already on
+  disk. The panel offers Revert (undo) only.
 
 Keyboard: Enter sends, Shift+Enter new line, Shift+Tab cycles Auto → Manual → Plan (as in the
 CLI; UltraCode only from the mode menu, with a confirm), Esc stops the turn or closes a popover,
@@ -207,11 +248,12 @@ Ship each phase working end to end before starting the next.
 
 1. **Engine bridge:** the approval refactor (terminal unchanged), `src/server.js`, `h-chat web`,
    token and origin checks, a bare page that sends a prompt and shows streamed text.
-2. **Conversation:** screens 02 and 03: message blocks, Markdown, tool rows, diffs, status strip,
-   stop, queue.
+2. **Conversation:** screens 02, 03 and 20a–b: message blocks, Markdown, tool rows, diffs,
+   status strip, stop, queue, compaction.
 3. **Decisions:** screens 04 and 05: permission and plan cards, mode pill, plan banner.
-4. **Composer and navigation:** screens 01, 06, 07: home, sidebar sessions, resume, `/` and `@`.
-5. **Panels and settings:** screens 08, 09, 10, 11.
+4. **Composer and navigation:** screens 01, 06, 07, 13, 14, 17, 19: first run, home, sidebar
+   sessions, resume, `/` and `@`, skills, attachments, model picker.
+5. **Panels and settings:** screens 08, 09, 10, 11, 15, 16, 18, 20c–f.
 6. **HeireisCode desktop:** Electron shell, engine in a utility process, preload, title bar
    (screen 12), native folder picker, PATH fix, installers for all three platforms.
 7. **Release plumbing (when certificates exist):** signing, notarization, auto-update.
@@ -220,7 +262,8 @@ Ship each phase working end to end before starting the next.
 
 - Server (`node --test`, in `test/`): token required, wrong `Origin`/`Host` rejected, bound to
   127.0.0.1, SSE delivers events in order, a permission request waits for `/answer` and resumes,
-  interrupt aborts the turn, API keys never appear in any response.
+  interrupt aborts the turn, API keys never appear in any response, a key the provider refuses
+  is not saved, and a saved key is written to `config.json` and shown only masked afterwards.
 - The approval refactor: existing `test/tty.test.js` and `test/core.test.js` still pass, plus a
   test that the terminal renderer turns a `permission_request` into the same box as before.
 - Front end (Vitest + Testing Library in `web/`): tool-row grouping, diff rendering, composer
@@ -235,7 +278,10 @@ Ship each phase working end to end before starting the next.
 ## Out of scope for now
 
 - Dark mode, accounts, cloud hosting, multi-user, mobile layouts below 1024 px.
-- Typing or storing API keys in the UI (keys stay in `.env` / HeireisVault).
+- Showing a saved key in full, or storing keys anywhere other than `~/.heireischat/config.json`.
+- Project templates (the "empty project" state in 20f only offers to start a session), redo after
+  an undo, and accepting or staging changes: the agent writes files directly, so the only
+  actions on changes are revert (undo) and rewind.
 - Changing permission rules, provider code, CLI commands, flags or settings names.
 - A Rust/Tauri shell, app-store builds (Microsoft Store, Mac App Store), tray or menu-bar modes.
 
