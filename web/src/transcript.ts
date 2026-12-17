@@ -15,7 +15,12 @@ export type Item =
   | { kind: 'compacted'; key: string; before: number; after: number }
   /** A proposed plan (screen 05). choice is set once it is answered: auto, manual or keep. */
   | { kind: 'plan'; key: string; id: string; markdown: string; file: string | null; choice: string | null }
-  | { kind: 'footer'; key: string; stats: TurnStats };
+  | { kind: 'footer'; key: string; stats: TurnStats }
+  /** Files put back by a rewind or undo (20c). */
+  | { kind: 'rewound'; key: string; label: string; files: string[]; turns: number; skipped: string[] };
+
+/** A side question (16): shown in its own card, never part of the conversation. */
+export interface Aside { id: string; question: string; text: string; done: boolean; error: string | null }
 
 /** What the agent is doing right now, for the status strip. */
 export type Activity =
@@ -41,11 +46,14 @@ export interface State {
   error: string | null;
   /** The last turn was stopped by the user (the queue is not sent on its own then). */
   stopped: boolean;
+  /** Something other than a reply holds the session ('compacting'). */
+  busy: string | null;
+  aside: Aside | null;
 }
 
 export const initialState: State = {
   items: [], running: false, turnStart: null, outChars: 0, activity: { phase: 'idle' },
-  pending: [], todos: [], mode: null, model: null, error: null, stopped: false,
+  pending: [], todos: [], mode: null, model: null, error: null, stopped: false, busy: null, aside: null,
 };
 
 /** Close a streaming thinking or assistant block at the end of the list. */
@@ -61,7 +69,11 @@ function closeOpen(items: Item[], at: number): Item[] {
 
 const append = (s: State, item: Item, at: number): Item[] => [...closeOpen(s.items, at), item];
 
-export function reduce(s: State, e: AgentEvent): State {
+/** A page-side action (not from the server): hide the side question card. */
+export const DISMISS_ASIDE = { type: 'btw_dismiss', seq: 0, at: 0 } as const;
+
+export function reduce(s: State, e: AgentEvent | typeof DISMISS_ASIDE): State {
+  if (e.type === 'btw_dismiss') return { ...s, aside: null };
   const at = e.at ?? 0;
   switch (e.type) {
     case 'turn_start':
@@ -139,6 +151,16 @@ export function reduce(s: State, e: AgentEvent): State {
         items: [...items, { kind: 'footer', key: `f${e.seq}`, stats: e.stats ?? {} }],
       };
     }
+    case 'rewound':
+      return { ...s, items: append(s, { kind: 'rewound', key: `r${e.seq}`, label: e.label, files: e.files, turns: e.turns, skipped: e.skipped ?? [] }, at) };
+    case 'busy':
+      return { ...s, busy: e.what };
+    case 'btw_start':
+      return { ...s, aside: { id: e.id, question: e.question, text: '', done: false, error: null } };
+    case 'btw_delta':
+      return s.aside?.id === e.id ? { ...s, aside: { ...s.aside, text: s.aside.text + e.text } } : s;
+    case 'btw_end':
+      return s.aside?.id === e.id ? { ...s, aside: { ...s.aside, done: true, error: e.error ?? (e.stopped && !s.aside.text ? 'Stopped.' : null) } } : s;
     case 'turn_error':
       return { ...s, running: false, pending: [], activity: { phase: 'idle' }, error: e.message, items: closeOpen(s.items, at) };
     default:

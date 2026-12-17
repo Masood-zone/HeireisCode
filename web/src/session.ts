@@ -1,7 +1,7 @@
 // One open session: its event stream, the transcript, the client-side queue and stop.
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { api, subscribe, type Attachments, type Mode, type SessionInfo, type StreamStatus } from './api';
-import { initialState, reduce } from './transcript';
+import { api, subscribe, type AgentEvent, type Attachments, type Mode, type SessionInfo, type StreamStatus } from './api';
+import { DISMISS_ASIDE, initialState, reduce } from './transcript';
 
 /** What to send next from the queue: one /command alone, or every message up to the next command, joined (as the CLI does). */
 export function nextQueued(queue: string[]): [string, string[]] {
@@ -25,16 +25,30 @@ export function useSession(target: SessionTarget = {}, onTurnEnd?: () => void) {
   const lastStop = useRef(0);
   const turnEnded = useRef(onTurnEnd);
   turnEnded.current = onTurnEnd;
+  const idRef = useRef<string | null>(null);
+  const stopStream = useRef<() => void>(() => {});
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const dispatch = useCallback((e: Parameters<typeof reduce>[1]) => {
+  /** Re-read the session soon (usage, title, mode and model change after these events). */
+  const refreshSoon = useCallback(() => {
+    if (refreshTimer.current) clearTimeout(refreshTimer.current);
+    refreshTimer.current = setTimeout(() => {
+      const id = idRef.current;
+      if (id) api.getSession(id).then(setInfo).catch(() => {});
+    }, 150);
+  }, []);
+
+  const dispatch = useCallback((e: AgentEvent) => {
     if (e.at) setSkew(e.at - Date.now());
     if (e.type === 'turn_start' || e.type === 'turn_error') setSending(false);
     if (e.type === 'turn_end' || e.type === 'turn_error') turnEnded.current?.();
+    if (['turn_end', 'turn_error', 'compacted', 'rewound', 'mode', 'model', 'busy'].includes(e.type)) refreshSoon();
     dispatchRaw(e);
-  }, []);
+  }, [refreshSoon]);
 
   const open = useCallback(async () => {
     const s = await api.createSession({ cwd: target.cwd ?? undefined, resume: target.resume ?? undefined });
+    idRef.current = s.id;
     setInfo(s);
     return s;
   }, [target.cwd, target.resume]);
@@ -48,7 +62,7 @@ export function useSession(target: SessionTarget = {}, onTurnEnd?: () => void) {
   useEffect(() => {
     let stop = () => {};
     let cancelled = false;
-    open().then((s) => { if (!cancelled) stop = subscribe(s.id, dispatch, setStatus); })
+    open().then((s) => { if (!cancelled) { stop = subscribe(s.id, dispatch, setStatus); stopStream.current = stop; } })
       .catch((e: unknown) => setFatal(e instanceof Error ? e.message : String(e)));
     return () => { cancelled = true; stop(); };
   }, [open, dispatch]);
@@ -77,6 +91,15 @@ export function useSession(target: SessionTarget = {}, onTurnEnd?: () => void) {
     void send(text);
   }, [state.running, state.stopped, state.pending.length, sending, queue, info, send]);
 
+  /** Reconnect the event stream now (the Retry button on the disconnected banner). */
+  const reconnect = useCallback(() => {
+    const id = idRef.current;
+    if (!id) return;
+    stopStream.current();
+    stopStream.current = subscribe(id, dispatch, setStatus);
+    refreshSoon();
+  }, [dispatch, refreshSoon]);
+
   const setMode = useCallback((mode: Mode) => {
     if (!info) return;
     api.setMode(info.id, mode).catch((e: unknown) => setSendError(e instanceof Error ? e.message : String(e)));
@@ -89,6 +112,9 @@ export function useSession(target: SessionTarget = {}, onTurnEnd?: () => void) {
     catch (e) { setSendError(e instanceof Error ? e.message : String(e)); return false; }
   }, [info]);
 
+  /** Hide the side question card (the server keeps nothing of it). */
+  const dismissAside = useCallback(() => dispatchRaw(DISMISS_ASIDE), []);
+
   const enqueue = useCallback((text: string) => setQueue((q) => [...q, text]), []);
   const unqueue = useCallback((i: number) => {
     const taken = queue[i];
@@ -96,5 +122,5 @@ export function useSession(target: SessionTarget = {}, onTurnEnd?: () => void) {
     return taken;
   }, [queue]);
 
-  return { info, setInfo, refresh, fatal, status, state, queue, sending, sendError, setSendError, skew, send, stop, enqueue, unqueue, setMode, refinePlan };
+  return { dismissAside, info, setInfo, refresh, reconnect, fatal, status, state, queue, sending, sendError, setSendError, skew, send, stop, enqueue, unqueue, setMode, refinePlan };
 }

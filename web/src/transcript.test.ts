@@ -91,3 +91,16 @@ describe('plans', () => {
     expect(s.items.find((i) => i.kind === 'plan')).toMatchObject({ choice: 'keep' });
   });
 });
+
+describe('phase 5 events', () => {
+  it('records rewinds, busy states and side questions', async () => {
+    const { DISMISS_ASIDE } = await import('./transcript');
+    let s = run([{ type: 'rewound', label: 'Add limiter', turns: 1, files: ['a.ts'], moved: 0, skipped: [] }, { type: 'busy', what: 'compacting' }]);
+    expect(s.items.at(-1)).toMatchObject({ kind: 'rewound', label: 'Add limiter', files: ['a.ts'] });
+    expect(s.busy).toBe('compacting');
+    s = run([{ type: 'btw_start', id: 'b1', question: 'why?' }, { type: 'btw_delta', id: 'b1', text: 'Because ' }, { type: 'btw_delta', id: 'b1', text: 'so.' }, { type: 'btw_end', id: 'b1' }], s);
+    expect(s.aside).toEqual({ id: 'b1', question: 'why?', text: 'Because so.', done: true, error: null });
+    expect(s.items.filter((i) => i.kind === 'user')).toHaveLength(0); // not part of the conversation
+    expect(reduce(s, DISMISS_ASIDE).aside).toBeNull();
+  });
+});

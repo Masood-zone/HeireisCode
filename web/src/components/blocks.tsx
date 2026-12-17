@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import {
   Brain, Check, ChevronDown, ChevronRight, CircleAlert, Copy, FileSearch, FilePen, FilePlus, FolderInput,
-  Globe, Hourglass, Layers, Sparkles, ListChecks, Loader2, Puzzle, Search, SquareTerminal, Bot, Wrench, X, FlaskConical, Info, TriangleAlert, OctagonX,
+  Globe, Hourglass, Layers, RotateCcw, Sparkles, ListChecks, Loader2, Puzzle, Search, SquareTerminal, Bot, Wrench, X, FlaskConical, Info, TriangleAlert, OctagonX,
 } from 'lucide-react';
 import type { Todo } from '../api';
 import type { Item } from '../transcript';
@@ -200,16 +200,16 @@ const lineCount = (n: number, preview: string[]) => (preview.length && preview[p
 
 const firstLine = (s: string) => { const l = s.split('\n')[0]; return l.length > 60 ? l.slice(0, 59) + '…' : l; };
 
-function FoldWithPanel({ tool, busy, icon, title, right, panel, defaultOpen = false }: {
-  tool: ToolItem; busy: boolean; icon: ReactNode; title: ReactNode; right?: ReactNode; panel?: ReactNode; defaultOpen?: boolean;
+function FoldWithPanel({ tool, busy, icon, title, right, panel, defaultOpen = false, tinted = false }: {
+  tool: ToolItem; busy: boolean; icon: ReactNode; title: ReactNode; right?: ReactNode; panel?: ReactNode; defaultOpen?: boolean; tinted?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const failed = !busy && tool.isError;
   return (
-    <div>
+    <div className={tinted ? 'overflow-hidden rounded-card border border-danger/25 bg-danger-tint/60 [&_pre]:rounded-none [&_pre]:border-0 [&_pre]:border-t [&_pre]:border-danger/20' : ''}>
       <Row icon={failed ? <CircleAlert size={16} /> : icon} busy={busy} error={failed} right={right} open={open} onToggle={panel || failed ? () => setOpen(!open) : undefined}>{title}</Row>
       {failed && open && !panel && <p className="mt-1 ml-11 text-[13px] text-danger">{tool.summary}</p>}
-      {open && panel && <div className="mt-2">{failed && <p className="mb-2 ml-11 text-[13px] text-danger">{tool.summary}</p>}{panel}</div>}
+      {open && panel && <div className={tinted ? '' : 'mt-2'}>{failed && !tinted && <p className="mb-2 ml-11 text-[13px] text-danger">{tool.summary}</p>}{panel}</div>}
     </div>
   );
 }
@@ -246,8 +246,9 @@ function CommandRow({ tool }: { tool: ToolItem }) {
     : tool.isError
       ? <span className="inline-flex items-center gap-1 text-danger"><X size={14} />{exit !== null && exit !== undefined ? `exit code ${exit}` : 'failed'}{d?.kind === 'check' ? ` · sent back to fix (attempt ${d.attempt} of ${d.maxAttempts})` : ''}</span>
       : <span className="inline-flex items-center gap-1 text-success"><Check size={14} />{isCheck ? 'passed' : 'done'}</span>;
+  const failedRun = !busy && tool.isError && !denied && !!output.trim();
   return (
-    <FoldWithPanel tool={tool} busy={busy} icon={isCheck ? <FlaskConical size={16} /> : <SquareTerminal size={16} />}
+    <FoldWithPanel tool={tool} busy={busy} icon={isCheck ? <FlaskConical size={16} /> : <SquareTerminal size={16} />} defaultOpen={failedRun} tinted={failedRun}
       title={<><Verb>{isCheck ? (busy ? 'Checking' : 'Checked') : busy ? 'Running' : denied ? "Didn't run" : 'Ran'}</Verb><Mono>{command.split('\n')[0]}</Mono></>}
       right={right}
       panel={!busy && output.trim() && !denied ? <OutputPanel text={output} /> : undefined} />
@@ -300,7 +301,7 @@ export function TurnFooter({ item }: { item: Extract<Item, { kind: 'footer' }> }
   if (!parts.length && !s.interrupted) return null; // e.g. a turn redrawn from a saved session
   return (
     <p className="font-mono text-[12px] text-faint">
-      {s.interrupted && <span className="mr-2 inline-flex items-center gap-1 font-sans text-[13px] text-muted"><OctagonX size={13} />Stopped{parts.length ? ' ·' : ''}</span>}
+      {s.interrupted && <span className="mr-2 inline-flex items-center gap-1 font-sans text-[13px] text-muted"><OctagonX size={13} />Stopped by you{parts.length ? ' ·' : ''}</span>}
       {parts.join(' · ')}
     </p>
   );
@@ -315,6 +316,18 @@ export function CompactedDivider({ item }: { item: Extract<Item, { kind: 'compac
         Earlier messages were summarised to free up context · {fmtTokens(item.before)} → {fmtTokens(item.after)} tokens
       </span>
       <span className="h-px flex-1 bg-border" />
+    </div>
+  );
+}
+
+/** Files put back by a rewind (20c). Redo is out of scope. */
+export function RewoundRow({ item }: { item: Extract<Item, { kind: 'rewound' }> }) {
+  const n = item.files.length;
+  return (
+    <div className="flex items-center gap-3 rounded-card border border-border bg-sidebar px-4 py-2.5 text-[14px] text-muted">
+      <RotateCcw size={15} />
+      <span>{item.turns > 1 ? `Rewound ${n} file${n === 1 ? '' : 's'} to before “${item.label}”` : `Undid ${n} file${n === 1 ? '' : 's'} from “${item.label}”`}</span>
+      {item.skipped.length > 0 && <span className="text-gold-text">· {item.skipped.length} skipped</span>}
     </div>
   );
 }

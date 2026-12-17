@@ -16,6 +16,10 @@ export const BUILTIN_COMMANDS: CommandInfo[] = [
   { name: 'model', description: 'Pick or set the model', kind: 'builtin', scope: null },
   { name: 'mode', description: 'Permission mode: auto, manual, plan or UltraCode', kind: 'builtin', scope: null },
   { name: 'new', description: 'Start a new session', kind: 'builtin', scope: null },
+  { name: 'btw', description: 'Ask a side question without stopping HeireisCode', kind: 'builtin', scope: null },
+  { name: 'rewind', description: 'Put files back to before an earlier message', kind: 'builtin', scope: null },
+  { name: 'undo', description: "Undo the last reply's file changes", kind: 'builtin', scope: null },
+  { name: 'compact', description: 'Summarise older messages to free up context', kind: 'builtin', scope: null },
 ];
 
 export interface ComposerHandle { addFiles: (files: FileList | File[]) => void; setText: (t: string) => void; focus: () => void }
@@ -33,6 +37,11 @@ export interface ComposerProps {
   onModeChange?: (mode: Mode) => void;
   onOpenModel?: () => void;
   onNewSession?: () => void;
+  /** /btw question */
+  onBtw?: (question: string) => void;
+  /** /rewind, /undo, or Esc twice in an empty box. */
+  onRewind?: (pick: 'newest' | 'oldest' | 'undo') => void;
+  onCompact?: () => void;
   onSend: (text: string, attachments: Attachments) => Promise<boolean> | boolean;
   onQueue: (text: string) => void;
   onUnqueue: (index: number) => string | undefined;
@@ -41,7 +50,7 @@ export interface ComposerProps {
 }
 
 export function Composer(props: ComposerProps) {
-  const { running, busy, queue, mode, model, sessionId, disabled, placeholder, big, onModeChange, onOpenModel, onNewSession, onSend, onQueue, onUnqueue, onStop, ref } = props;
+  const { running, busy, queue, mode, model, sessionId, disabled, placeholder, big, onModeChange, onOpenModel, onNewSession, onBtw, onRewind, onCompact, onSend, onQueue, onUnqueue, onStop, ref } = props;
   const [text, setText] = useState('');
   const [chips, setChips] = useState<Chip[]>([]);
   const [cursor, setCursor] = useState(0);
@@ -53,6 +62,7 @@ export function Composer(props: ComposerProps) {
   const box = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const nextId = useRef(1);
+  const lastEsc = useRef(0);
 
   const addChip = useCallback((c: Chip) => setChips((cs) => [...cs, c]), []);
   const addFiles = useCallback(async (list: FileList | File[]) => {
@@ -119,6 +129,12 @@ export function Composer(props: ComposerProps) {
     if (it.name === 'model') { setText(''); onOpenModel?.(); return; }
     if (it.name === 'new') { setText(''); onNewSession?.(); return; }
     if (it.name === 'mode') { replaceRange(0, cursor, '/mode '); return; }
+    if (it.name === 'btw') { replaceRange(0, cursor, '/btw '); return; }
+    if (it.name === 'rewind' || it.name === 'undo' || it.name === 'compact') {
+      setText('');
+      if (it.name === 'compact') onCompact?.(); else onRewind?.(it.name === 'undo' ? 'undo' : 'newest');
+      return;
+    }
     if (enter && it.name === 'init') { replaceRange(0, cursor, '/init'); return; }
     replaceRange(0, cursor, `/${it.name} `);
   };
@@ -135,6 +151,10 @@ export function Composer(props: ComposerProps) {
       setNotice('Choose /mode auto, manual or plan. UltraCode is in the mode menu.'); return;
     }
     if (/^\/model$/.test(raw) && !chips.length) { setText(''); onOpenModel?.(); return; }
+    const btw = /^\/btw\s+([\s\S]+)$/.exec(raw);
+    if (btw && !chips.length) { setText(''); onBtw?.(btw[1].trim()); return; }
+    if (/^\/(rewind|undo)$/.test(raw) && !chips.length) { setText(''); onRewind?.(raw === '/undo' ? 'undo' : 'newest'); return; }
+    if (/^\/compact$/.test(raw) && !chips.length) { setText(''); onCompact?.(); return; }
     if (/^\/(new|clear)$/.test(raw) && !chips.length) { setText(''); onNewSession?.(); return; }
     if (!raw && !chips.length) return;
     const msg = buildMessage(text, chips);
@@ -205,6 +225,12 @@ export function Composer(props: ComposerProps) {
                 if (e.key === 'Escape') { e.preventDefault(); setDismissed(trigKey); return; }
               }
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); return; }
+              // Esc twice in an empty box (no reply running) opens Rewind, as in the CLI.
+              if (e.key === 'Escape' && !running && !text && !chips.length && onRewind) {
+                const now = Date.now();
+                if (now - lastEsc.current < 600) { e.preventDefault(); lastEsc.current = 0; onRewind('newest'); return; }
+                lastEsc.current = now;
+              }
               if (e.key === 'Backspace' && !text && box.current?.selectionStart === 0) {
                 if (queue.length && running) { e.preventDefault(); takeBack(queue.length - 1); return; }
                 if (chips.length) { e.preventDefault(); setChips((cs) => cs.slice(0, -1)); return; }

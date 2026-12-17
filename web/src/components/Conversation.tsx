@@ -3,7 +3,7 @@ import type { Todo } from '../api';
 import type { Item } from '../transcript';
 import { groupTurns, type Turn } from '../group';
 import { PlanCard } from './PlanCard';
-import { AnswerBlock, SkillLoadedRow, CompactedDivider, ExploreRow, NoticeRow, TasksCard, ThinkingRow, ToolRow, TurnFooter, UserBlock } from './blocks';
+import { AnswerBlock, RewoundRow, SkillLoadedRow, CompactedDivider, ExploreRow, NoticeRow, TasksCard, ThinkingRow, ToolRow, TurnFooter, UserBlock } from './blocks';
 
 /** The latest task list written during a turn, if any. */
 function turnTodos(turn: Turn): Todo[] | null {
@@ -52,6 +52,7 @@ export function Conversation({ items, running, empty, sessionId = null, pendingI
                   case 'assistant': return <AnswerBlock key={b.key} item={it} />;
                   case 'notice': return <NoticeRow key={b.key} item={it} />;
                   case 'compacted': return <CompactedDivider key={b.key} item={it} />;
+                  case 'rewound': return <RewoundRow key={b.key} item={it} />;
                   case 'plan': return <PlanCard key={b.key} item={it} sessionId={sessionId} waiting={pendingIds.includes(it.id)} />;
                   case 'footer': return <div key={b.key}>{todos && <div className="mb-3"><TasksCard todos={todos} live={false} /></div>}<TurnFooter item={it} /></div>;
                   default: return null;

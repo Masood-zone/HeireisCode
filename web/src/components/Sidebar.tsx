@@ -1,9 +1,9 @@
 // The sidebar (01, 02, 12): New session, the project picker, the project's sessions under
 // Today / Yesterday / Earlier. No account avatar.
 import { useEffect, useRef, useState } from 'react';
-import { Archive, Check, ChevronsUpDown, FolderOpen, FolderPlus, History, MessageSquare, Plus } from 'lucide-react';
+import { Archive, Check, ChevronsUpDown, FolderOpen, FolderPlus, History, MessageSquare, Plus, Settings as SettingsIcon } from 'lucide-react';
 import { api, type Project, type SavedSession } from '../api';
-import { Wordmark } from './Logo';
+import { LogoMark, Wordmark } from './Logo';
 
 /** "now", "5m", "2h", "1d", "4d", "3w". */
 export function shortAgo(iso: string | null, now = Date.now()): string {
@@ -29,9 +29,11 @@ export function groupByDay<T extends { updated: string }>(list: T[], now = new D
 
 const GROUP_ICON = { Today: MessageSquare, Yesterday: History, Earlier: Archive };
 
-export function Sidebar({ cwd, folderName, currentId, refreshKey, onNew, onOpen, onProject }: {
-  cwd: string | null; folderName: string | null; currentId: string | null; refreshKey: number;
-  onNew: () => void; onOpen: (id: string) => void; onProject: (cwd: string) => void;
+export function Sidebar({ cwd, folderName, currentId, refreshKey, settingsOpen, overlay = false, onNew, onOpen, onProject, onSettings, onClose }: {
+  cwd: string | null; folderName: string | null; currentId: string | null; refreshKey: number; settingsOpen: boolean;
+  /** Shown over the page from the narrow window's rail (11). */
+  overlay?: boolean;
+  onNew: () => void; onOpen: (id: string) => void; onProject: (cwd: string) => void; onSettings: () => void; onClose?: () => void;
 }) {
   const [sessions, setSessions] = useState<SavedSession[]>([]);
   useEffect(() => {
@@ -42,7 +44,8 @@ export function Sidebar({ cwd, folderName, currentId, refreshKey, onNew, onOpen,
   }, [cwd, refreshKey]);
 
   return (
-    <aside className="flex w-[264px] shrink-0 flex-col border-r border-border bg-sidebar px-4 py-5" aria-label="Sessions">
+    <aside className={`flex w-[264px] shrink-0 flex-col border-r border-border bg-sidebar px-4 py-5 ${overlay ? 'absolute inset-y-0 left-0 z-50 shadow-composer' : ''}`} aria-label="Sessions"
+      onKeyDown={(e) => { if (overlay && e.key === 'Escape') { e.preventDefault(); onClose?.(); } }}>
       <div className="px-2"><Wordmark size={32} /></div>
       <button type="button" onClick={onNew}
         className="mt-6 flex items-center justify-center gap-2 rounded-card bg-primary px-4 py-2.5 text-[15px] font-medium text-on-primary hover:opacity-95">
@@ -71,6 +74,10 @@ export function Sidebar({ cwd, folderName, currentId, refreshKey, onNew, onOpen,
         })}
         {!sessions.length && <p className="px-2 text-[13px] text-faint">No saved sessions in this folder yet.</p>}
       </nav>
+      <button type="button" onClick={onSettings} aria-current={settingsOpen ? 'page' : undefined}
+        className={`mt-2 flex items-center gap-2.5 rounded-control border-t border-border px-2.5 pt-3 pb-2 text-left text-[14px] ${settingsOpen ? 'font-medium text-text' : 'text-muted hover:text-text'}`}>
+        <SettingsIcon size={16} />Settings
+      </button>
     </aside>
   );
 }
@@ -149,5 +156,19 @@ export function OpenFolder({ onOpen, compact = true }: { onOpen: (cwd: string) =
       </div>
       {err && <p role="alert" className="mt-1.5 text-[12px] text-danger">{err}</p>}
     </form>
+  );
+}
+
+/** The narrow window's icon rail (11): logo, New session, sessions, Settings. */
+export function Rail({ onNew, onSessions, onSettings, settingsOpen }: { onNew: () => void; onSessions: () => void; onSettings: () => void; settingsOpen: boolean }) {
+  const btn = 'flex h-10 w-10 items-center justify-center rounded-control text-muted hover:bg-surface hover:text-text';
+  return (
+    <nav aria-label="App" className="flex w-14 shrink-0 flex-col items-center gap-2 border-r border-border bg-sidebar py-4">
+      <LogoMark size={28} title="HeireisCode" />
+      <button type="button" onClick={onNew} aria-label="New session" title="New session" className={`${btn} mt-3 bg-gold-tint text-text`}><Plus size={18} /></button>
+      <button type="button" onClick={onSessions} aria-label="Sessions" title="Sessions" className={btn}><MessageSquare size={18} /></button>
+      <span className="flex-1" />
+      <button type="button" onClick={onSettings} aria-label="Settings" title="Settings" aria-current={settingsOpen ? 'page' : undefined} className={`${btn} ${settingsOpen ? 'text-text' : ''}`}><SettingsIcon size={18} /></button>
+    </nav>
   );
 }

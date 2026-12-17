@@ -112,6 +112,7 @@ export async function startServer(opts = {}) {
     const first = s.messages.find((m) => m.role === 'user');
     return {
       id: entry.id, cwd: s.cwd, cwdShort: shortPath(s.cwd), folder: path.basename(s.cwd), branch: gitBranch(s.cwd),
+      empty: isEmptyFolder(s.cwd),
       title: first ? titleOf(first.content) : null,
       model: s.modelSpec, mode: s.permissions.mode, running: entry.running,
       effort: s.effort ?? null, thinking: !!s.thinking, autoThinking: s.autoThinking !== false,
@@ -703,6 +704,11 @@ export function gitBranch(cwd) {
 function titleOf(content) {
   const text = typeof content === 'string' ? content : Array.isArray(content) ? content.map((p) => p?.text ?? '').join(' ') : String(content?.text ?? '');
   return text.replace(/<(file|folder)\b[\s\S]*?<\/\1>/g, '').replace(/<system-note>[\s\S]*?<\/system-note>/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || null;
+}
+
+/** True when a folder has nothing in it but hidden files (screen 20f). */
+function isEmptyFolder(dir) {
+  try { return !fs.readdirSync(dir).some((n) => !n.startsWith('.')); } catch { return false; }
 }
 
 /** Context and usage numbers for the Session panel (18). */

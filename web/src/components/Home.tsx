@@ -16,8 +16,10 @@ function ago(iso: string | null) {
   return `${Math.floor(s / 86_400)} days ago`;
 }
 
-export function Home({ folder, cwd, composer, onSuggest, onProject }: {
+export function Home({ folder, cwd, composer, onSuggest, onProject, empty = null }: {
   folder: string; cwd: string | null; composer: ReactNode; onSuggest: (text: string) => void; onProject: (cwd: string) => void;
+  /** Shown instead of the suggestions when the folder is empty (20f). */
+  empty?: ReactNode;
 }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [opening, setOpening] = useState(false);
@@ -28,14 +30,15 @@ export function Home({ folder, cwd, composer, onSuggest, onProject }: {
         <LogoMark size={52} />
         <h1 className="mt-5 text-center font-display text-[30px] font-semibold tracking-tight">What should we build in {folder}?</h1>
         <div className="mt-7 w-full">{composer}</div>
-        <div className="mt-4 flex flex-wrap justify-center gap-2">
+        {empty}
+        {!empty && <div className="mt-4 flex flex-wrap justify-center gap-2">
           {SUGGESTIONS.map((s) => (
             <button key={s} type="button" onClick={() => onSuggest(s)}
               className="rounded-full border border-border bg-sidebar px-3.5 py-1.5 text-[13px] text-muted hover:border-gold hover:text-text">
               {s.trim()}{s.endsWith(' ') ? '…' : ''}
             </button>
           ))}
-        </div>
+        </div>}
         {projects.length > 0 && (
           <section className="mt-12 w-full" aria-label="Recent projects">
             <div className="mb-2 flex items-center justify-between px-1">

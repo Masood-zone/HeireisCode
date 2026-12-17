@@ -134,3 +134,21 @@ describe('composer popovers and chips', () => {
     expect(screen.queryByText('Pasted text #1 · 40 lines')).toBeNull();
   });
 });
+
+describe('phase 5 commands', () => {
+  it('/btw asks a side question (even while a reply runs); /undo and Esc twice rewind', async () => {
+    const { api } = await import('../api');
+    vi.spyOn(api, 'commands').mockResolvedValue({ commands: [] });
+    const onBtw = vi.fn(), onRewind = vi.fn();
+    const { props, box, user } = setup({ running: true, onBtw, onRewind });
+    await user.type(box, '/btw what does windowMs mean?{Escape}{Enter}');
+    expect(onBtw).toHaveBeenCalledWith('what does windowMs mean?');
+    expect(props.onQueue).not.toHaveBeenCalled();
+    cleanup();
+    const idle = setup({ onBtw, onRewind });
+    await idle.user.type(idle.box, '/undo{Escape}{Enter}');
+    expect(onRewind).toHaveBeenLastCalledWith('undo');
+    await idle.user.keyboard('{Escape}{Escape}');
+    expect(onRewind).toHaveBeenLastCalledWith('newest');
+  });
+});

@@ -23,11 +23,23 @@ export interface SessionInfo {
   provider: { id: string; name: string; available: boolean } | null;
   pending: ApprovalRequest[];
   todos: Todo[];
+  empty: boolean;
+  busy: string | null;
+  usage: Usage;
   effort: string | null;
   effortLevels: string[];
   thinking: boolean;
   autoThinking: boolean;
 }
+
+export interface Usage {
+  contextTokens: number; contextWindow: number; contextWindowKnown: boolean; compactAt: number; autoCompact: boolean;
+  requests: number; inTokens: number; outTokens: number; cachedTokens: number; retries: number; fallbacks: number; turns: number;
+  ttftMs: number | null; tokensPerSec: number | null; requestsLastMinute: number; rpm: number | null;
+}
+export interface RewindTurn { id: number; label: string; at: number; files: string[]; moves: string[]; added: number; removed: number; conflicts: string[] }
+export interface UserSettings { model: string | null; fallbackModel: string | null; mode: Mode; autoThinking: boolean; thinking: boolean; autoCompact: boolean; file: string }
+export interface SkillInfo { name: string; description: string; scope: string; file: string }
 
 export interface Project { cwd: string; cwdShort: string; name: string; updated: string | null; sessions: number }
 export interface ModelInfo { spec: string; id: string; provider: string; context: number | null; vision: boolean; tools: boolean }
@@ -90,6 +102,11 @@ export type AgentEvent = { seq: number; at: number } & (
   | { type: 'mode'; mode: Mode }
   | { type: 'model'; model: string }
   | { type: 'request_closed'; id: string; choice: string }
+  | { type: 'rewound'; label: string; turns: number; files: string[]; moved: number; skipped: string[] }
+  | { type: 'busy'; what: string | null }
+  | { type: 'btw_start'; id: string; question: string }
+  | { type: 'btw_delta'; id: string; text: string }
+  | { type: 'btw_end'; id: string; error?: string | null; stopped?: boolean }
   | PermissionRequest
   | PlanRequest
 );
@@ -147,6 +164,15 @@ export const api = {
   projects: () => call<{ projects: Project[] }>('GET', '/api/projects'),
   models: (sessionId: string) => call<{ current: string | null; groups: ModelGroup[] }>('GET', `/api/models?session=${enc(sessionId)}`),
   providerModels: (providerId: string) => call<{ models: ModelInfo[] }>('GET', `/api/providers/${enc(providerId)}/models`),
+  compact: (id: string, instructions = '') => call<{ before: number | null; after: number | null; summary: SessionInfo }>('POST', `/api/sessions/${enc(id)}/compact`, { instructions }),
+  turns: (id: string) => call<{ turns: RewindTurn[] }>('GET', `/api/sessions/${enc(id)}/turns`),
+  rewind: (id: string, turn: number, force = false) => call<{ files: string[]; deleted: string[]; skipped: string[]; turns: number }>('POST', `/api/sessions/${enc(id)}/rewind`, { turn, force }),
+  btw: (id: string, question: string) => call<{ id: string }>('POST', `/api/sessions/${enc(id)}/btw`, { question }),
+  btwStop: (id: string) => call<{ ok: true }>('POST', `/api/sessions/${enc(id)}/btw/stop`, {}),
+  settings: () => call<UserSettings>('GET', '/api/settings'),
+  saveSettings: (patch: Partial<Omit<UserSettings, 'file'>>) => call<UserSettings>('PUT', '/api/settings', patch),
+  skills: (sessionId?: string) => call<{ skills: SkillInfo[] }>('GET', `/api/skills${sessionId ? `?session=${enc(sessionId)}` : ''}`),
+  update: () => call<{ available: boolean | null; version: string | null }>('GET', '/api/update'),
   setSettings: (id: string, settings: { effort?: string | null; thinking?: boolean }) => call<SessionInfo>('POST', `/api/sessions/${enc(id)}/settings`, settings),
   getSession: (id: string) => call<SessionInfo>('GET', `/api/sessions/${enc(id)}`),
   prompt: (id: string, text: string, attachments: Attachments = {}) => call<{ ok: true }>('POST', `/api/sessions/${enc(id)}/prompt`, { text, ...attachments }),
