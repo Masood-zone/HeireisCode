@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import {
   Brain, Check, ChevronDown, ChevronRight, CircleAlert, Copy, FileSearch, FilePen, FilePlus, FolderInput,
-  Globe, Layers, ListChecks, Loader2, Puzzle, Search, SquareTerminal, Bot, Wrench, X, FlaskConical, Info, TriangleAlert, OctagonX,
+  Globe, Hourglass, Layers, ListChecks, Loader2, Puzzle, Search, SquareTerminal, Bot, Wrench, X, FlaskConical, Info, TriangleAlert, OctagonX,
 } from 'lucide-react';
 import type { Todo } from '../api';
 import type { Item } from '../transcript';
@@ -95,13 +95,15 @@ export function ExploreRow({ tools }: { tools: ToolItem[] }) {
 }
 
 // ── Tool rows ───────────────────────────────────────────────────────────────
-export function ToolRow({ tool }: { tool: ToolItem }) {
+export function ToolRow({ tool, awaiting = false }: { tool: ToolItem; awaiting?: boolean }) {
   const d = tool.display;
   const busy = tool.endAt === null;
+  if (awaiting && busy) return <AwaitingRow tool={tool} />;
   const input = tool.input;
   const path = String(input.path ?? '');
 
   if (tool.name === 'todo_write') return null; // shown as the tasks card instead
+  if (tool.name === 'exit_plan_mode' && !tool.isError) return null; // shown as the plan card
 
   if (tool.name === 'edit_file') {
     return (
@@ -119,7 +121,7 @@ export function ToolRow({ tool }: { tool: ToolItem }) {
     return (
       <FoldWithPanel tool={tool} busy={busy} icon={<FilePlus size={16} />}
         title={<><Verb>{verb}</Verb><Mono>{d && 'path' in d ? d.path : path}</Mono></>}
-        right={d && 'lines' in d ? <span className="font-mono text-success">+{d.lines}</span> : undefined}
+        right={d && 'lines' in d ? <span className="font-mono text-success">+{lineCount(d.lines, d.preview)}</span> : undefined}
         panel={lines ? <FilePanel path={d && 'path' in d ? d.path : path}><Diff hunks={[{ startLine: start, old: '', new: lines.join('\n') }]} maxRows={60} /></FilePanel> : undefined} />
     );
   }
@@ -148,6 +150,18 @@ export function ToolRow({ tool }: { tool: ToolItem }) {
       panel={tool.content ? <OutputPanel text={tool.content} /> : undefined} />
   );
 }
+
+/** The row of a tool whose permission card is open: it hasn't started. */
+function AwaitingRow({ tool }: { tool: ToolItem }) {
+  const verbs: Record<string, string> = {
+    run_command: 'run a command', edit_file: 'edit a file', write_file: 'write a file', append_file: 'add to a file', move_file: 'move a file',
+    read_file: 'read a file', list_dir: 'list a folder', search: 'search files', web_fetch: 'fetch a page', web_search: 'search the web',
+  };
+  return <Row icon={<Hourglass size={16} className="text-gold-text" />}><span className="text-muted">Waiting for your approval to {verbs[tool.name] ?? `use ${tool.name}`}…</span></Row>;
+}
+
+/** Lines in a written file: a final newline doesn't start another line. */
+const lineCount = (n: number, preview: string[]) => (preview.length && preview[preview.length - 1] === '' && preview.length === n ? n - 1 : n);
 
 const firstLine = (s: string) => { const l = s.split('\n')[0]; return l.length > 60 ? l.slice(0, 59) + '…' : l; };
 
@@ -199,7 +213,7 @@ function CommandRow({ tool }: { tool: ToolItem }) {
       : <span className="inline-flex items-center gap-1 text-success"><Check size={14} />{isCheck ? 'passed' : 'done'}</span>;
   return (
     <FoldWithPanel tool={tool} busy={busy} icon={isCheck ? <FlaskConical size={16} /> : <SquareTerminal size={16} />}
-      title={<><Verb>{isCheck ? (busy ? 'Checking' : 'Checked') : busy ? 'Running' : 'Ran'}</Verb><Mono>{command.split('\n')[0]}</Mono></>}
+      title={<><Verb>{isCheck ? (busy ? 'Checking' : 'Checked') : busy ? 'Running' : denied ? "Didn't run" : 'Ran'}</Verb><Mono>{command.split('\n')[0]}</Mono></>}
       right={right}
       panel={!busy && output.trim() && !denied ? <OutputPanel text={output} /> : undefined} />
   );

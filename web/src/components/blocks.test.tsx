@@ -45,3 +45,16 @@ describe('conversation rendering', () => {
     expect(screen.queryByText('todo_write')).toBeNull();
   });
 });
+
+describe('waiting and denied rows', () => {
+  it('a tool waiting on its permission card says so; a denied command says it did not run', () => {
+    const items: Item[] = [
+      { kind: 'user', key: 'u', text: 'clean', notes: [], at: 0 },
+      tool('1', 'run_command', { command: 'rm -rf dist' }, { summary: 'Denied by user', isError: true }),
+      tool('2', 'run_command', { command: 'rm -f dist/old.js' }, { summary: null, endAt: null }),
+    ];
+    render(<Conversation items={items} running empty={null} pendingIds={['perm_abc']} />);
+    expect(screen.getByText("Didn't run")).toBeTruthy();
+    expect(screen.getByText('Waiting for your approval to run a command…')).toBeTruthy();
+  });
+});

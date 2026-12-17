@@ -13,6 +13,8 @@ export type Item =
     }
   | { kind: 'notice'; key: string; level: 'info' | 'warn' | 'error'; text: string }
   | { kind: 'compacted'; key: string; before: number; after: number }
+  /** A proposed plan (screen 05). choice is set once it is answered: auto, manual or keep. */
+  | { kind: 'plan'; key: string; id: string; markdown: string; file: string | null; choice: string | null }
   | { kind: 'footer'; key: string; stats: TurnStats };
 
 /** What the agent is doing right now, for the status strip. */
@@ -111,16 +113,26 @@ export function reduce(s: State, e: AgentEvent): State {
     case 'compacted':
       return { ...s, items: append(s, { kind: 'compacted', key: `c${e.seq}`, before: e.before, after: e.after }, at) };
     case 'permission_request':
-    case 'plan_request':
       return { ...s, pending: [...s.pending.filter((p) => p.id !== e.id), e] };
+    case 'plan_request': {
+      const known = s.items.some((it) => it.kind === 'plan' && it.id === e.id);
+      return {
+        ...s, pending: [...s.pending.filter((p) => p.id !== e.id), e],
+        items: known ? s.items : append(s, { kind: 'plan', key: `p${e.id}`, id: e.id, markdown: e.planMarkdown, file: e.file, choice: null }, at),
+      };
+    }
     case 'request_closed':
-      return { ...s, pending: s.pending.filter((p) => p.id !== e.id) };
+      return {
+        ...s, pending: s.pending.filter((p) => p.id !== e.id),
+        items: s.items.map((it) => (it.kind === 'plan' && it.id === e.id ? { ...it, choice: e.choice } : it)),
+      };
     case 'mode':
       return { ...s, mode: e.mode };
     case 'model':
       return { ...s, model: e.model };
     case 'turn_end': {
-      const items = closeOpen(s.items, at).map((it) => (it.kind === 'tool' && it.endAt === null ? { ...it, endAt: at, summary: it.summary ?? 'Stopped' } : it));
+      const items = closeOpen(s.items, at).map((it) => (it.kind === 'tool' && it.endAt === null ? { ...it, endAt: at, summary: it.summary ?? 'Stopped' }
+        : it.kind === 'plan' && it.choice === null ? { ...it, choice: 'keep' } : it));
       const stopped = !!e.stats?.interrupted;
       return {
         ...s, running: false, pending: [], activity: { phase: 'idle' }, stopped,

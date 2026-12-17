@@ -73,3 +73,21 @@ describe('transcript', () => {
     expect(s).toMatchObject({ mode: 'plan', model: 'nvidia:x', error: 'boom', running: false });
   });
 });
+
+describe('plans', () => {
+  const planReq = { type: 'plan_request', id: 'plan_1', planMarkdown: '# P', file: null, options: [] };
+  it('adds a plan card that records the answer and stays in the conversation', () => {
+    let s = run([start, planReq]);
+    expect(s.items.at(-1)).toMatchObject({ kind: 'plan', id: 'plan_1', choice: null });
+    expect(s.pending.map((p) => p.id)).toEqual(['plan_1']);
+    s = run([planReq], s); // replayed after a reconnect: still one card
+    expect(s.items.filter((i) => i.kind === 'plan')).toHaveLength(1);
+    s = run([{ type: 'request_closed', id: 'plan_1', choice: 'auto' }, { type: 'mode', mode: 'auto' }], s);
+    expect(s.items.find((i) => i.kind === 'plan')).toMatchObject({ choice: 'auto' });
+    expect(s.mode).toBe('auto');
+  });
+  it('an unanswered plan reads as "still planning" when the turn ends', () => {
+    const s = run([start, { ...planReq, id: 'plan_2' }, { type: 'turn_end', stats: {} }]);
+    expect(s.items.find((i) => i.kind === 'plan')).toMatchObject({ choice: 'keep' });
+  });
+});

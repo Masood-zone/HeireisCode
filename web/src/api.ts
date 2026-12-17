@@ -34,7 +34,7 @@ export type Preview =
   | { kind: 'append'; path: string; startLine: number; lines: string[]; total: number }
   | { kind: 'edit'; path: string; hunks: { startLine: number; old: string; new: string }[] }
   | { kind: 'move'; from: string; to: string }
-  | { kind: 'command'; command: string; note: string | null }
+  | { kind: 'command'; command: string; note: string | null; reason?: string | null }
   | { kind: 'url'; url: string }
   | { kind: 'query'; query: string };
 

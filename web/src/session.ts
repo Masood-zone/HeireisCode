@@ -1,6 +1,6 @@
 // One open session: its event stream, the transcript, the client-side queue and stop.
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { api, subscribe, type SessionInfo, type StreamStatus } from './api';
+import { api, subscribe, type Mode, type SessionInfo, type StreamStatus } from './api';
 import { initialState, reduce } from './transcript';
 
 /** What to send next from the queue: one /command alone, or every message up to the next command, joined (as the CLI does). */
@@ -66,6 +66,18 @@ export function useSession() {
     void send(text);
   }, [state.running, state.stopped, state.pending.length, sending, queue, info, send]);
 
+  const setMode = useCallback((mode: Mode) => {
+    if (!info) return;
+    api.setMode(info.id, mode).catch((e: unknown) => setSendError(e instanceof Error ? e.message : String(e)));
+  }, [info]);
+
+  /** Sending while a plan waits keeps planning, with the text as the change to make. */
+  const refinePlan = useCallback(async (requestId: string, text: string): Promise<boolean> => {
+    if (!info) return false;
+    try { await api.answer(info.id, requestId, 'keep', text); return true; }
+    catch (e) { setSendError(e instanceof Error ? e.message : String(e)); return false; }
+  }, [info]);
+
   const enqueue = useCallback((text: string) => setQueue((q) => [...q, text]), []);
   const unqueue = useCallback((i: number) => {
     const taken = queue[i];
@@ -73,5 +85,5 @@ export function useSession() {
     return taken;
   }, [queue]);
 
-  return { info, fatal, status, state, queue, sending, sendError, skew, send, stop, enqueue, unqueue };
+  return { info, fatal, status, state, queue, sending, sendError, skew, send, stop, enqueue, unqueue, setMode, refinePlan };
 }

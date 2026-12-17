@@ -4,13 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Clock, Pencil, Square, X } from 'lucide-react';
 import type { Mode } from '../api';
-
-export const MODE_STYLE: Record<Mode, { label: string; dot: string }> = {
-  auto: { label: 'Auto', dot: 'bg-success' },
-  manual: { label: 'Manual', dot: 'bg-gold' },
-  plan: { label: 'Plan', dot: 'bg-plan' },
-  ultracode: { label: 'UltraCode', dot: 'bg-danger' },
-};
+import { ModePill, nextMode } from './ModePill';
 
 export interface ComposerProps {
   running: boolean;
@@ -19,13 +13,16 @@ export interface ComposerProps {
   mode: Mode | null;
   model: string | null;
   disabled?: string | null;
+  /** Placeholder when nothing else applies (e.g. while a plan waits). */
+  placeholder?: string;
+  onModeChange?: (mode: Mode) => void;
   onSend: (text: string) => Promise<boolean> | boolean;
   onQueue: (text: string) => void;
   onUnqueue: (index: number) => string | undefined;
   onStop: () => void;
 }
 
-export function Composer({ running, busy, queue, mode, model, disabled, onSend, onQueue, onUnqueue, onStop }: ComposerProps) {
+export function Composer({ running, busy, queue, mode, model, disabled, placeholder, onModeChange, onSend, onQueue, onUnqueue, onStop }: ComposerProps) {
   const [text, setText] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -76,16 +73,13 @@ export function Composer({ running, busy, queue, mode, model, disabled, onSend, 
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); return; }
             if (e.key === 'Backspace' && !text && queue.length) { e.preventDefault(); takeBack(queue.length - 1); }
+            if (e.key === 'Tab' && e.shiftKey && mode && onModeChange && mode !== 'ultracode') { e.preventDefault(); onModeChange(nextMode(mode)); }
           }}
-          placeholder={disabled ?? (running ? 'Ask a follow-up while HeireisCode works…' : 'Ask HeireisCode anything…')}
+          placeholder={disabled ?? placeholder ?? (running ? 'Ask a follow-up while HeireisCode works…' : 'Ask HeireisCode anything…')}
           className="block max-h-60 w-full resize-none bg-transparent text-[15px] leading-[1.55] outline-none placeholder:text-faint disabled:cursor-not-allowed"
         />
         <div className="mt-3 flex items-center gap-2">
-          {mode && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-sidebar px-3 py-1 text-[13px] font-medium" title="Permission mode">
-              <span className={`h-2 w-2 rounded-full ${MODE_STYLE[mode].dot}`} />{MODE_STYLE[mode].label}
-            </span>
-          )}
+          {mode && onModeChange && <ModePill mode={mode} onChange={onModeChange} />}
           {model && <span className="max-w-[260px] truncate rounded-full border border-border bg-sidebar px-3 py-1 font-mono text-[12px] text-muted" title="Model">{model}</span>}
           <span className="ml-auto" />
           {running && (

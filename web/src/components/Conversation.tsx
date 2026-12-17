@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { Todo } from '../api';
 import type { Item } from '../transcript';
 import { groupTurns, type Turn } from '../group';
+import { PlanCard } from './PlanCard';
 import { AnswerBlock, CompactedDivider, ExploreRow, NoticeRow, TasksCard, ThinkingRow, ToolRow, TurnFooter, UserBlock } from './blocks';
 
 /** The latest task list written during a turn, if any. */
@@ -13,8 +14,13 @@ function turnTodos(turn: Turn): Todo[] | null {
   return todos && todos.length ? todos : null;
 }
 
-export function Conversation({ items, running, empty }: { items: Item[]; running: boolean; empty: React.ReactNode }) {
+export function Conversation({ items, running, empty, sessionId = null, pendingIds = [] }: {
+  items: Item[]; running: boolean; empty: React.ReactNode; sessionId?: string | null; pendingIds?: string[];
+}) {
   const turns = groupTurns(items);
+  // The tool a permission card is waiting on: the last one still running.
+  const waitingOn = pendingIds.some((id) => id.startsWith('perm_'))
+    ? [...items].reverse().find((it) => it.kind === 'tool' && it.endAt === null)?.key : undefined;
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
@@ -41,10 +47,11 @@ export function Conversation({ items, running, empty }: { items: Item[]; running
                 const it = b.item;
                 switch (it.kind) {
                   case 'thinking': return <ThinkingRow key={b.key} item={it} />;
-                  case 'tool': return <ToolRow key={b.key} tool={it} />;
+                  case 'tool': return <ToolRow key={b.key} tool={it} awaiting={it.key === waitingOn} />;
                   case 'assistant': return <AnswerBlock key={b.key} item={it} />;
                   case 'notice': return <NoticeRow key={b.key} item={it} />;
                   case 'compacted': return <CompactedDivider key={b.key} item={it} />;
+                  case 'plan': return <PlanCard key={b.key} item={it} sessionId={sessionId} waiting={pendingIds.includes(it.id)} />;
                   case 'footer': return <div key={b.key}>{todos && <div className="mb-3"><TasksCard todos={todos} live={false} /></div>}<TurnFooter item={it} /></div>;
                   default: return null;
                 }

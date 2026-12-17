@@ -3,11 +3,11 @@ import { useEffect, useState } from 'react';
 import { hasToken } from './api';
 import { useSession } from './session';
 import { Wordmark } from './components/Logo';
-import { Sidebar, TopBar } from './components/Shell';
+import { PlanBanner, Sidebar, TopBar, UltraBanner } from './components/Shell';
 import { Conversation } from './components/Conversation';
 import { StatusStrip } from './components/StatusStrip';
 import { Composer } from './components/Composer';
-import { Approval } from './components/Approval';
+import { PermissionCard } from './components/Approval';
 
 export default function App() {
   const [generation, setGeneration] = useState(0);
@@ -32,6 +32,9 @@ function SessionView({ onNew }: { onNew: () => void }) {
 
   const firstUser = state.items.find((i) => i.kind === 'user');
   const title = info?.title ?? (firstUser?.kind === 'user' ? firstUser.text.replace(/\s+/g, ' ').slice(0, 80) : 'New session');
+  const mode = state.mode ?? info?.mode ?? null;
+  const permission = state.pending.find((r) => r.type === 'permission_request');
+  const plan = state.pending.find((r) => r.type === 'plan_request');
   const noKey = info?.provider && !info.provider.available
     ? `${info.provider.name} has no API key yet. Run "h-chat login" in a terminal, then reload.` : null;
 
@@ -40,7 +43,9 @@ function SessionView({ onNew }: { onNew: () => void }) {
       <Sidebar folder={info?.folder ?? null} onNew={onNew} />
       <main className="flex min-w-0 flex-1 flex-col">
         <TopBar title={title} cwd={info?.cwdShort ?? null} branch={info?.branch ?? null} status={s.status} />
-        <Conversation items={state.items} running={state.running}
+        {mode === 'plan' && <PlanBanner />}
+        {mode === 'ultracode' && <UltraBanner />}
+        <Conversation items={state.items} running={state.running} sessionId={info?.id ?? null} pendingIds={state.pending.map((r) => r.id)}
           empty={(
             <div className="py-20 text-center">
               <h2 className="font-display text-[28px] font-semibold">What should we build?</h2>
@@ -51,13 +56,23 @@ function SessionView({ onNew }: { onNew: () => void }) {
           {(state.error || s.sendError) && (
             <p role="alert" className="mb-3 rounded-card border border-danger/20 bg-danger-tint px-4 py-3 text-[14px] text-danger">{state.error ?? s.sendError}</p>
           )}
-          {info && state.pending.map((r) => <Approval key={r.id} sessionId={info.id} request={r} />)}
-          {state.running && <StatusStrip activity={state.activity} turnStart={state.turnStart} outChars={state.outChars} skew={s.skew} />}
-          <Composer
-            running={state.running} busy={s.sending} queue={s.queue}
-            mode={state.mode ?? info?.mode ?? null} model={state.model ?? info?.model ?? null}
-            disabled={noKey}
-            onSend={s.send} onQueue={s.enqueue} onUnqueue={s.unqueue} onStop={s.stop} />
+          {state.running && (
+            <StatusStrip activity={state.activity} turnStart={state.turnStart} outChars={state.outChars} skew={s.skew}
+              waiting={permission ? 'Waiting for your approval…' : plan ? 'Waiting for you to approve the plan…' : null} />
+          )}
+          {/* A permission card takes the composer's place until it is answered (screen 04). */}
+          {info && permission?.type === 'permission_request'
+            ? <PermissionCard key={permission.id} sessionId={info.id} request={permission} mode={mode} />
+            : (
+              <Composer
+                running={state.running && !plan} busy={s.sending} queue={s.queue}
+                mode={mode} model={state.model ?? info?.model ?? null}
+                disabled={noKey}
+                placeholder={plan ? 'Ask to refine the plan, or type a follow-up…' : undefined}
+                onModeChange={s.setMode}
+                onSend={(text) => (plan ? s.refinePlan(plan.id, text) : s.send(text))}
+                onQueue={s.enqueue} onUnqueue={s.unqueue} onStop={s.stop} />
+            )}
         </div>
       </main>
     </div>

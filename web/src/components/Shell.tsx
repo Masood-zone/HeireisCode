@@ -21,6 +21,26 @@ export function Sidebar({ folder, onNew }: { folder: string | null; onNew: () =>
   );
 }
 
+/** Shown under the top bar in Plan mode (screen 05). */
+export function PlanBanner() {
+  return (
+    <div role="status" className="flex shrink-0 items-center justify-center gap-2 border-b border-plan/20 bg-plan-tint px-6 py-2 text-[13px] text-plan">
+      <span className="h-2 w-2 rounded-full bg-plan" />
+      Plan mode: HeireisCode is exploring read-only. Nothing will change until you approve a plan.
+    </div>
+  );
+}
+
+/** Shown under the top bar in UltraCode mode. */
+export function UltraBanner() {
+  return (
+    <div role="status" className="flex shrink-0 items-center justify-center gap-2 border-b border-danger/20 bg-danger-tint px-6 py-2 text-[13px] text-danger">
+      <span className="h-2 w-2 rounded-full bg-danger" />
+      UltraCode: nothing asks for approval. HeireisCode can run any command and change files outside this project.
+    </div>
+  );
+}
+
 export function TopBar({ title, cwd, branch, status }: { title: string; cwd: string | null; branch: string | null; status: StreamStatus }) {
   return (
     <header className="flex h-16 shrink-0 items-center gap-3 border-b border-border px-6">
