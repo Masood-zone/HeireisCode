@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readEvents, takeTokenFromUrl, hasToken, setToken, api, TOKEN_HEADER, type AgentEvent } from './api';
+import { readEvents, takeTokenFromUrl, hasToken, setToken, startFolder, api, TOKEN_HEADER, type AgentEvent } from './api';
 
 const stream = (chunks: string[]) => new ReadableStream<Uint8Array>({
   start(c) { for (const ch of chunks) c.enqueue(new TextEncoder().encode(ch)); c.close(); },
@@ -19,6 +19,13 @@ describe('api', () => {
     expect(takeTokenFromUrl(loc, { replaceState } as unknown as History)).toBe(true);
     expect(hasToken()).toBe(true);
     expect(replaceState).toHaveBeenCalledWith(null, '', '/');
+  });
+
+  it('takes the folder a second h-chat web asked for', () => {
+    setToken(null);
+    const loc = { hash: '#token=abc&cwd=%2Fhome%2Fme%2Fapp', pathname: '/', search: '' } as Location;
+    takeTokenFromUrl(loc, { replaceState: vi.fn() } as unknown as History);
+    expect(startFolder()).toBe('/home/me/app');
   });
 
   it('sends the token as a header, never in the URL', async () => {

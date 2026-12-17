@@ -125,17 +125,24 @@ export class ApiError extends Error {
 
 // ── Token ───────────────────────────────────────────────────────────────────
 let token: string | null = null;
+let firstFolder: string | null = null;
 
-/** Read the token from the URL fragment once, then clear it from the address bar. */
+/**
+ * Read the token from the URL fragment once, then clear it from the address bar. A second
+ * `h-chat web` in another folder opens the running server with `&cwd=<that folder>` too.
+ */
 export function takeTokenFromUrl(loc: Location = window.location, hist: History = window.history): boolean {
   const params = new URLSearchParams(loc.hash.replace(/^#/, ''));
   const t = params.get('token');
   if (t) {
     token = t;
+    firstFolder = params.get('cwd') || null;
     hist.replaceState(null, '', loc.pathname + loc.search);
   }
   return !!token;
 }
+/** The folder the opening link asked for, if any (else the server's own folder). */
+export const startFolder = () => firstFolder;
 export const hasToken = () => !!token;
 /** For tests and the desktop shell, which hands the token over directly. */
 export function setToken(t: string | null) { token = t; }

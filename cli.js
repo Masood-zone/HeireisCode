@@ -140,9 +140,20 @@ const loginHint = (id) => `Run "h-chat login${id && id !== 'nvidia' ? ' ' + id :
 // `h-chat web`: serve HeireisCode on 127.0.0.1 and open it in the browser.
 if (cmd === 'web') {
   const { startServer } = await import('./src/server.js');
+  const { findRunning, recordRunning, forgetRunning, linkFor } = await import('./src/webrun.js');
   const wanted = opts.port != null ? Number(opts.port) : 4517;
   if (!Number.isInteger(wanted) || wanted < 0 || wanted > 65535) die('--port must be a number from 0 to 65535.');
   const dev = has('--dev');
+  // Already running? Open that server on this folder instead of starting a second one.
+  // (--port asks for a server of its own, and --dev for one the dev page can reach.)
+  const running = opts.port == null && !dev ? await findRunning() : null;
+  if (running) {
+    const link = linkFor(running, process.cwd());
+    console.log(c.bold('HeireisCode') + c.grey(` is already running; opening it for ${process.cwd()}`));
+    console.log(`  ${link}`);
+    if (!has('--no-open')) await openBrowser(link);
+    process.exit(0);
+  }
   const origins = dev ? ['http://localhost:5173', 'http://127.0.0.1:5173'] : [];
   const log = (m) => console.error(c.grey(m));
   let srv;
@@ -156,7 +167,9 @@ if (cmd === 'web') {
   if (dev) console.log(c.grey(`  dev: run "pnpm --dir web dev" and open http://localhost:5173/#token=${srv.token}&port=${srv.port}`));
   console.log(c.grey('  Only this computer can reach it. Keep the link private: it can run commands here. Ctrl+C stops it.'));
   if (!has('--no-open') && !dev) openBrowser(srv.url);
-  const stop = async () => { await srv.close(); process.exit(0); };
+  if (!dev) recordRunning(srv);
+  process.on('exit', () => forgetRunning(srv.token));
+  const stop = async () => { forgetRunning(srv.token); await srv.close(); process.exit(0); };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   await new Promise(() => {}); // run until stopped
@@ -167,7 +180,7 @@ function openBrowser(url) {
   const [bin, args] = process.platform === 'darwin' ? ['open', [url]]
     : process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url.replace(/&/g, '^&')]]
     : ['xdg-open', [url]];
-  import('node:child_process').then(({ spawn }) => {
+  return import('node:child_process').then(({ spawn }) => {
     try { spawn(bin, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch { /* no browser */ }
   });
 }

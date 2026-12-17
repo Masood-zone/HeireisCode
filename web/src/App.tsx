@@ -4,7 +4,7 @@
 // Below 1180 px wide the sidebar becomes an icon rail and the panel an overlay (11).
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ImagePlus } from 'lucide-react';
-import { api, hasToken, type ProviderInfo } from './api';
+import { api, hasToken, startFolder, type ProviderInfo } from './api';
 import { useSession, type SessionTarget } from './session';
 import { Wordmark } from './components/Logo';
 import { PlanBanner, TopBar, UltraBanner } from './components/Shell';
@@ -34,7 +34,7 @@ export function useNarrow(): boolean {
 }
 
 export default function App() {
-  const [target, setTarget] = useState<Target>({ key: 0, cwd: null, resume: null });
+  const [target, setTarget] = useState<Target>(() => ({ key: 0, cwd: startFolder(), resume: null }));
   const go = useCallback((t: SessionTarget) => setTarget((cur) => ({ key: cur.key + 1, cwd: t.cwd ?? null, resume: t.resume ?? null })), []);
   if (!hasToken()) return <NoToken />;
   return <><SessionView key={target.key} target={target} go={go} /><UpdateToast /></>;
