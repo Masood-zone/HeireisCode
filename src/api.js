@@ -1,6 +1,7 @@
 // Streaming chat-completions client for any OpenAI-compatible provider (see providers.js).
 import axios from 'axios';
 import { contentWithImages, supportsVision } from './attachments.js';
+import { acquire, usedLastMinute } from './ratelimit.js';
 
 const sleep = (ms, signal) =>
   new Promise((resolve, reject) => {
@@ -21,27 +22,11 @@ const headersFor = (provider, key) => ({
   ...(provider.headers ?? {}),
 });
 
-// ── Requests-per-minute tracking (per API key) ──────────────────────────────
-const sentByKey = new Map();
-const stamps = (key) => { let a = sentByKey.get(key); if (!a) sentByKey.set(key, (a = [])); return a; };
-const prune = (a) => { const cutoff = Date.now() - 60_000; while (a.length && a[0] < cutoff) a.shift(); };
+// ── Requests-per-minute limit: the shared queue in ratelimit.js ──────────────
 
-/** Requests sent in the last minute with this provider's (first) key. */
+/** Requests sent in the last minute with this provider's (first) key, across h-chat processes. */
 export function requestsLastMinute(provider) {
-  const a = stamps(provider?.apiKey ?? provider?.id ?? '');
-  prune(a);
-  return a.length;
-}
-
-/** Wait (client side) if another request now would exceed the provider's per-minute limit. */
-async function throttle(provider, key, onWait, signal) {
-  if (!provider.rpm) return;
-  const a = stamps(key ?? provider.id);
-  prune(a);
-  if (a.length < provider.rpm) return;
-  const waitMs = a[0] + 60_000 - Date.now() + 250;
-  onWait?.(Math.ceil(waitMs / 1000));
-  await sleep(waitMs, signal);
+  return usedLastMinute(provider, provider?.apiKey ?? null);
 }
 
 async function readErrorBody(err) {
@@ -185,7 +170,7 @@ export async function streamChat(opts) {
   return streamOpenAI(opts);
 }
 
-async function streamOpenAI({ provider, keys, model, messages, tools, thinking, effort, maxTokens = DEFAULT_MAX_TOKENS, signal, on = {}, idleMs = DEFAULT_IDLE_MS, busyRetries, settings = {} }) {
+async function streamOpenAI({ provider, keys, model, messages, tools, thinking, effort, maxTokens = DEFAULT_MAX_TOKENS, signal, on = {}, idleMs = DEFAULT_IDLE_MS, busyRetries, settings = {}, rate = {} }) {
   const isNvidia = provider.type === 'nvidia';
   const mo = provider.modelOptions?.[model] ?? {};
   const payload = {
@@ -221,7 +206,7 @@ async function streamOpenAI({ provider, keys, model, messages, tools, thinking, 
     const t0 = Date.now();
     let progress = { gotFirst: false };
     try {
-      const response = await connect({ provider, keyList, state, payload, signal: idle.signal, idle, on, busyRetries, userSignal: signal });
+      const response = await connect({ provider, keyList, state, payload, signal: idle.signal, idle, on, busyRetries, userSignal: signal, rate });
       const out = await consume({ response, provider, idle, on, progress, userSignal: signal });
       const ms = Date.now() - t0;
       const genMs = out.firstAt ? Date.now() - out.firstAt : 0;
@@ -287,17 +272,22 @@ function idleController(ms, userSignal) {
     clearTimeout(self.timer);
     if (ms > 0 && Number.isFinite(ms)) self.timer = setTimeout(() => { self.fired = true; ac.abort(); }, ms);
   };
+  self.pause = () => clearTimeout(self.timer); // e.g. while waiting in the rate queue
   self.clear = () => { clearTimeout(self.timer); userSignal?.removeEventListener('abort', onUser); };
   self.touch();
   return self;
 }
 
 /** POST the request, retrying rate limits, server errors and refused keys. Resolves to the stream response. */
-async function connect({ provider, keyList, state, payload, signal, idle, on, busyRetries, userSignal }) {
+async function connect({ provider, keyList, state, payload, signal, idle, on, busyRetries, userSignal, rate = {} }) {
   for (let attempt = 0; ; attempt++) {
     const key = keyList[state.keyIdx];
-    await throttle(provider, key, (s) => on.onRetry?.(s, `local rate limit (${provider.rpm} req/min)`), userSignal);
-    if (provider.rpm || key) stamps(key ?? provider.id).push(Date.now());
+    // Wait for a slot in the shared queue. The stall timer only starts once the request is sent.
+    idle.pause?.();
+    await acquire(provider, key, {
+      priority: rate.priority, agentId: rate.agentId, signal: userSignal,
+      onWait: (s) => { on.onRateWait?.(s); on.onRetry?.(s, `waiting for the rate limit (${provider.rpm} req/min)`); },
+    });
     idle.touch();
     try {
       return await axios.post(base(provider) + '/chat/completions', payload, {

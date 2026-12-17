@@ -11,6 +11,7 @@
 // It returns the same shape as api.js streamChat, so the agent loop doesn't know the difference.
 // The rest of the app keeps OpenAI-style messages; they are converted here.
 import { dataUrl } from './attachments.js';
+import { acquire } from './ratelimit.js';
 
 let sdk;
 async function loadSdk() {
@@ -169,11 +170,14 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
 });
 
 /** Same contract as api.js streamChat. */
-export async function streamAnthropic({ provider, keys, model, messages, tools, thinking, effort, maxTokens, signal, on = {}, idleMs, busyRetries, settings }) {
+export async function streamAnthropic({ provider, keys, model, messages, tools, thinking, effort, maxTokens, signal, on = {}, idleMs, busyRetries, settings, rate = {} }) {
   const { body, betas } = buildRequest({ model, messages, tools, thinking, effort, maxTokens, settings });
   const keyList = keys?.length ? keys : [provider.apiKey ?? null];
-  // The SDK retries 429/5xx/connection errors itself (with Retry-After).
+  // The SDK retries 429/5xx/connection errors itself (with Retry-After). With a requests-per-minute
+  // limit, every attempt must take a slot in the shared queue, so the retries are done here instead.
   const maxRetries = busyRetries ?? 4;
+  const limited = !!provider.rpm;
+  let serverRetries = 0;
 
   for (let attempt = 0; ; attempt++) {
     const inner = new AbortController();
@@ -185,8 +189,14 @@ export async function streamAnthropic({ provider, keys, model, messages, tools, 
     const progress = { gotFirst: false, content: '' };
     const t0 = Date.now();
     try {
+      if (limited) {
+        await acquire(provider, keyList[0], {
+          priority: rate.priority, agentId: rate.agentId, signal,
+          onWait: (s) => { on.onRateWait?.(s); on.onRetry?.(s, `waiting for the rate limit (${provider.rpm} req/min)`); },
+        });
+      }
       touch();
-      const client = await clientFor(provider, keyList[0], { maxRetries, timeout: 60 * 60_000 });
+      const client = await clientFor(provider, keyList[0], { maxRetries: limited ? 0 : maxRetries, timeout: 60 * 60_000 });
       const stream = client.beta.messages.stream({ ...body, ...(betas.length ? { betas } : {}) }, { signal: inner.signal });
       const r = await consume(stream, { on, touch, progress });
       const ms = Date.now() - t0;
@@ -207,6 +217,15 @@ export async function streamAnthropic({ provider, keys, model, messages, tools, 
       if (err.fatal) throw err;
       const stalled = idleFired;
       const broken = stalled || (err.status == null && !progress.gotFirst && /connection|socket|terminated|premature|ECONNRESET/i.test(String(err.message)));
+      const retryable = err.status === 429 || err.status === 529 || (err.status >= 500 && err.status < 600) || (err.status == null && !stalled);
+      if (limited && !stalled && retryable && !progress.gotFirst && serverRetries < maxRetries) {
+        const after = Number(err.headers?.['retry-after'] ?? err.headers?.get?.('retry-after'));
+        const waitS = Number.isFinite(after) && after > 0 ? after : Math.min(2 ** (serverRetries + 1), 30);
+        serverRetries++;
+        on.onRetry?.(waitS, err.status === 429 ? 'rate limited by server' : err.status ? `server error ${err.status}` : 'network error');
+        await sleep(waitS * 1000, signal);
+        continue;
+      }
       if (broken && !progress.gotFirst && attempt < 3) {
         const waitS = Math.min(2 ** (attempt + 1), 10);
         on.onRetry?.(waitS, stalled ? 'stream stalled' : 'stream interrupted');
