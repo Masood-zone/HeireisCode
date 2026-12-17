@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>HeireisCode — First Run</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-tint": "#525e7d",
+            "on-tertiary": "#ffffff",
+            "on-tertiary-fixed": "#002020",
+            "inverse-surface": "#30312e",
+            "surface-variant": "#e4e2dd",
+            "secondary": "#765a00",
+            "on-primary": "#ffffff",
+            "surface-container-highest": "#e4e2dd",
+            "secondary-fixed-dim": "#e8c265",
+            "inverse-primary": "#b9c6ea",
+            "error-container": "#ffdad6",
+            "primary": "#000a24",
+            "tertiary-fixed-dim": "#8ad3d2",
+            "on-error-container": "#93000a",
+            "primary-fixed": "#d9e2ff",
+            "on-secondary": "#ffffff",
+            "surface": "#fbf9f4",
+            "on-background": "#1b1c19",
+            "surface-container-low": "#f5f3ee",
+            "on-secondary-fixed-variant": "#594400",
+            "outline-variant": "#c5c6ce",
+            "outline": "#75777e",
+            "on-secondary-container": "#775b00",
+            "on-error": "#ffffff",
+            "surface-bright": "#fbf9f4",
+            "primary-container": "#14213d",
+            "tertiary-fixed": "#a6efef",
+            "on-tertiary-fixed-variant": "#004f50",
+            "on-primary-container": "#7c89aa",
+            "background": "#fbf9f4",
+            "surface-container-lowest": "#ffffff",
+            "on-primary-fixed": "#0d1b36",
+            "surface-container-high": "#eae8e3",
+            "surface-container": "#f0eee9",
+            "on-primary-fixed-variant": "#3a4664",
+            "primary-fixed-dim": "#b9c6ea",
+            "secondary-container": "#fdd676",
+            "inverse-on-surface": "#f2f1ec",
+            "tertiary": "#000e0e",
+            "on-surface-variant": "#45464d",
+            "secondary-fixed": "#ffdf96",
+            "on-surface": "#1b1c19",
+            "tertiary-container": "#002727",
+            "surface-dim": "#dbdad5",
+            "error": "#ba1a1a",
+            "on-secondary-fixed": "#251a00",
+            "on-tertiary-container": "#4b9595"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-md": "1rem",
+            "space-lg": "1.5rem",
+            "gutter": "1rem",
+            "space-sm": "0.5rem",
+            "space-xl": "2rem",
+            "margin": "1.5rem",
+            "space-xs": "0.25rem"
+          },
+          "fontFamily": {
+            "label-md": [
+              "Inter"
+            ],
+            "label-sm": [
+              "Inter"
+            ],
+            "headline-md": [
+              "Space Grotesk"
+            ],
+            "body-lg": [
+              "Inter"
+            ],
+            "headline-sm": [
+              "Space Grotesk"
+            ],
+            "body-sm": [
+              "Inter"
+            ],
+            "headline-lg-mobile": [
+              "Space Grotesk"
+            ],
+            "body-md": [
+              "Inter"
+            ],
+            "label-lg": [
+              "Inter"
+            ],
+            "headline-lg": [
+              "Space Grotesk"
+            ],
+            "code-md": [
+              "JetBrains Mono"
+            ]
+          },
+          "fontSize": {
+            "label-md": [
+              "12px",
+              {
+                "lineHeight": "16px",
+                "fontWeight": "500"
+              }
+            ],
+            "label-sm": [
+              "11px",
+              {
+                "lineHeight": "14px",
+                "letterSpacing": "0.02em",
+                "fontWeight": "500"
+              }
+            ],
+            "headline-md": [
+              "20px",
+              {
+                "lineHeight": "28px",
+                "letterSpacing": "-0.015em",
+                "fontWeight": "700"
+              }
+            ],
+            "body-lg": [
+              "15px",
+              {
+                "lineHeight": "24px",
+                "fontWeight": "400"
+              }
+            ],
+            "headline-sm": [
+              "16px",
+              {
+                "lineHeight": "24px",
+                "letterSpacing": "-0.01em",
+                "fontWeight": "600"
+              }
+            ],
+            "body-sm": [
+              "13px",
+              {
+                "lineHeight": "20px",
+                "fontWeight": "400"
+              }
+            ],
+            "headline-lg-mobile": [
+              "24px",
+              {
+                "lineHeight": "32px",
+                "letterSpacing": "-0.02em",
+                "fontWeight": "700"
+              }
+            ],
+            "body-md": [
+              "14px",
+              {
+                "lineHeight": "22px",
+                "fontWeight": "400"
+              }
+            ],
+            "label-lg": [
+              "13px",
+              {
+                "lineHeight": "18px",
+                "fontWeight": "500"
+              }
+            ],
+            "headline-lg": [
+              "28px",
+              {
+                "lineHeight": "36px",
+                "letterSpacing": "-0.02em",
+                "fontWeight": "700"
+              }
+            ],
+            "code-md": [
+              "13px",
+              {
+                "lineHeight": "20px",
+                "fontWeight": "400"
+              }
+            ]
+          }
+        },
+      },
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface min-h-screen flex items-center justify-center p-space-lg antialiased">
+<main class="w-full max-w-[1060px] flex flex-col lg:flex-row items-center lg:items-start justify-center gap-space-xl -mt-6">
+<!-- Main 560px Onboarding Card -->
+<section class="w-full max-w-[560px] bg-surface-container-lowest border border-outline-variant rounded-[16px] p-space-xl flex flex-col">
+<!-- 1. Halo H Logo (48px) -->
+<div class="mb-space-md">
+<svg aria-label="HeireisCode Halo H Logo" fill="none" height="48" viewbox="0 0 48 48" width="48" xmlns="http://www.w3.org/2000/svg">
+<!-- Left wing strokes -->
+<path d="M9 17.5C6.5 17.5 4.5 18.8 3.5 20.5" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<path d="M8.5 24C5.5 24 3 24.8 2 26" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<path d="M9.5 30.5C7 30.8 5 32 4 33.5" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<!-- Right wing strokes -->
+<path d="M39 17.5C41.5 17.5 43.5 18.8 44.5 20.5" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<path d="M39.5 24C42.5 24 45 24.8 46 26" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<path d="M38.5 30.5C41 30.8 43 32 44 33.5" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<!-- Left vertical bar -->
+<rect fill="#14213D" height="28" rx="2.75" width="5.5" x="14" y="10"></rect>
+<!-- Right vertical bar -->
+<rect fill="#14213D" height="28" rx="2.75" width="5.5" x="28.5" y="10"></rect>
+<!-- Gold halo threaded through -->
+<ellipse cx="24" cy="24" rx="13.5" ry="5.5" stroke="#B8963E" stroke-width="2.2" transform="rotate(-12 24 24)"></ellipse>
+</svg>
+</div>
+<!-- 2. Heading -->
+<h1 class="font-headline-lg-mobile text-headline-lg-mobile text-primary-container mb-space-xs">
+        Welcome to HeireisCode
+      </h1>
+<!-- 3. Muted subtitle -->
+<p class="font-body-md text-body-md text-on-surface-variant mb-space-lg">
+        h-chat needs a model provider to work. NVIDIA NIM is free to start.
+      </p>
+<!-- 4. Numbered list of 3 short steps -->
+<ol class="space-y-space-sm font-body-md text-body-md text-primary-container mb-space-lg list-decimal list-inside">
+<li>
+          Sign in at <a class="text-secondary hover:underline font-medium" href="https://build.nvidia.com" rel="noopener noreferrer" target="_blank">build.nvidia.com ↗</a>
+</li>
+<li>
+          Open any model and click Get API Key
+        </li>
+<li>
+          Paste the key below. It starts with <code class="font-code-md text-code-md bg-surface-container-low px-1.5 py-0.5 rounded border border-outline-variant/60">nvapi-</code>
+</li>
+</ol>
+<!-- 5. Password input field -->
+<div class="relative mb-space-md">
+<input aria-label="NVIDIA NIM API Key" class="w-full bg-surface-container-lowest border border-outline-variant rounded-lg px-3.5 py-2.5 pr-10 font-code-md text-code-md text-primary-container placeholder:text-outline focus:outline-none focus:ring-2 focus:ring-secondary focus:border-secondary transition-colors" id="api-key-input" placeholder="nvapi-…" type="password" value="nvapi-1234567890abcdef12345678"/>
+<button aria-label="Toggle API key visibility" class="absolute inset-y-0 right-0 px-3 flex items-center text-on-surface-variant hover:text-primary-container transition-colors" id="toggle-visibility" type="button">
+<span class="material-symbols-outlined text-[18px]" id="eye-icon">visibility</span>
+</button>
+</div>
+<!-- 6. Primary Deep Navy button -->
+<button class="w-full bg-primary-container text-surface-container-low font-label-lg text-label-lg py-2.5 px-4 rounded-lg hover:bg-primary transition-colors cursor-pointer" type="button">
+        Connect NVIDIA
+      </button>
+<!-- 7. Quiet text link -->
+<div class="mt-space-md flex justify-center">
+<button class="inline-flex items-center gap-1 font-body-sm text-body-sm text-on-surface-variant hover:text-primary-container transition-colors" type="button">
+<span>Use a different provider</span>
+<span class="material-symbols-outlined text-[16px]">expand_more</span>
+</button>
+</div>
+<!-- 8. Bottom faint line -->
+<div class="mt-space-lg pt-space-md border-t border-outline-variant/60 flex items-center justify-center gap-1.5 text-outline font-label-md text-label-md">
+<span class="material-symbols-outlined text-[14px]">lock</span>
+<span>Saved only on this computer, in <code class="font-code-md text-code-md">~/.heireischat/config.json</code>.</span>
+</div>
+</section>
+<!-- Right Column: Two 70% Scale State Previews -->
+<aside class="flex flex-col gap-space-lg w-full max-w-[392px] lg:w-[392px] shrink-0">
+<!-- State (a) Checking -->
+<div class="flex flex-col">
+<span class="font-label-md text-label-md text-outline mb-space-xs">(a) Checking</span>
+<div class="w-[560px] origin-top-left scale-[0.7] -mb-[142px] pointer-events-none select-none">
+<div class="bg-surface-container-lowest border border-outline-variant rounded-[16px] p-space-xl flex flex-col">
+<div class="mb-space-md">
+<svg fill="none" height="48" viewbox="0 0 48 48" width="48" xmlns="http://www.w3.org/2000/svg">
+<path d="M9 17.5C6.5 17.5 4.5 18.8 3.5 20.5" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<path d="M8.5 24C5.5 24 3 24.8 2 26" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<path d="M9.5 30.5C7 30.8 5 32 4 33.5" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<path d="M39 17.5C41.5 17.5 43.5 18.8 44.5 20.5" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<path d="M39.5 24C42.5 24 45 24.8 46 26" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<path d="M38.5 30.5C41 30.8 43 32 44 33.5" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<rect fill="#14213D" height="28" rx="2.75" width="5.5" x="14" y="10"></rect>
+<rect fill="#14213D" height="28" rx="2.75" width="5.5" x="28.5" y="10"></rect>
+<ellipse cx="24" cy="24" rx="13.5" ry="5.5" stroke="#B8963E" stroke-width="2.2" transform="rotate(-12 24 24)"></ellipse>
+</svg>
+</div>
+<h2 class="font-headline-lg-mobile text-headline-lg-mobile text-primary-container mb-space-xs">
+              Welcome to HeireisCode
+            </h2>
+<p class="font-body-md text-body-md text-on-surface-variant mb-space-lg">
+              h-chat needs a model provider to work. NVIDIA NIM is free to start.
+            </p>
+<ol class="space-y-space-sm font-body-md text-body-md text-primary-container mb-space-lg list-decimal list-inside">
+<li>Sign in at <span class="text-secondary font-medium">build.nvidia.com ↗</span></li>
+<li>Open any model and click Get API Key</li>
+<li>Paste the key below. It starts with <code class="font-code-md text-code-md bg-surface-container-low px-1.5 py-0.5 rounded border border-outline-variant/60">nvapi-</code></li>
+</ol>
+<div class="relative mb-space-md">
+<input class="w-full bg-surface-container border border-outline-variant rounded-lg px-3.5 py-2.5 pr-10 font-code-md text-code-md text-outline cursor-not-allowed" disabled="" type="password" value="nvapi-1234567890abcdef12345678"/>
+<span class="absolute inset-y-0 right-0 px-3 flex items-center text-outline">
+<span class="material-symbols-outlined text-[18px]">visibility</span>
+</span>
+</div>
+<button class="w-full bg-primary-container text-surface-container-low font-label-lg text-label-lg py-2.5 px-4 rounded-lg inline-flex items-center justify-center gap-2 opacity-90" disabled="" type="button">
+<svg class="animate-spin h-4 w-4 text-surface-container-low" fill="none" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+<path class="opacity-75" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z" fill="currentColor"></path>
+</svg>
+<span>Checking with NVIDIA…</span>
+</button>
+<div class="mt-space-md flex justify-center">
+<span class="inline-flex items-center gap-1 font-body-sm text-body-sm text-on-surface-variant">
+<span>Use a different provider</span>
+<span class="material-symbols-outlined text-[16px]">expand_more</span>
+</span>
+</div>
+<div class="mt-space-lg pt-space-md border-t border-outline-variant/60 flex items-center justify-center gap-1.5 text-outline font-label-md text-label-md">
+<span class="material-symbols-outlined text-[14px]">lock</span>
+<span>Saved only on this computer, in <code class="font-code-md text-code-md">~/.heireischat/config.json</code>.</span>
+</div>
+</div>
+</div>
+</div>
+<!-- State (b) Refused -->
+<div class="flex flex-col">
+<span class="font-label-md text-label-md text-outline mb-space-xs">(b) Refused</span>
+<div class="w-[560px] origin-top-left scale-[0.7] -mb-[150px] pointer-events-none select-none">
+<div class="bg-surface-container-lowest border border-outline-variant rounded-[16px] p-space-xl flex flex-col">
+<div class="mb-space-md">
+<svg fill="none" height="48" viewbox="0 0 48 48" width="48" xmlns="http://www.w3.org/2000/svg">
+<path d="M9 17.5C6.5 17.5 4.5 18.8 3.5 20.5" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<path d="M8.5 24C5.5 24 3 24.8 2 26" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<path d="M9.5 30.5C7 30.8 5 32 4 33.5" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<path d="M39 17.5C41.5 17.5 43.5 18.8 44.5 20.5" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<path d="M39.5 24C42.5 24 45 24.8 46 26" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<path d="M38.5 30.5C41 30.8 43 32 44 33.5" stroke="#B8963E" stroke-linecap="round" stroke-width="1.6"></path>
+<rect fill="#14213D" height="28" rx="2.75" width="5.5" x="14" y="10"></rect>
+<rect fill="#14213D" height="28" rx="2.75" width="5.5" x="28.5" y="10"></rect>
+<ellipse cx="24" cy="24" rx="13.5" ry="5.5" stroke="#B8963E" stroke-width="2.2" transform="rotate(-12 24 24)"></ellipse>
+</svg>
+</div>
+<h2 class="font-headline-lg-mobile text-headline-lg-mobile text-primary-container mb-space-xs">
+              Welcome to HeireisCode
+            </h2>
+<p class="font-body-md text-body-md text-on-surface-variant mb-space-lg">
+              h-chat needs a model provider to work. NVIDIA NIM is free to start.
+            </p>
+<ol class="space-y-space-sm font-body-md text-body-md text-primary-container mb-space-lg list-decimal list-inside">
+<li>Sign in at <span class="text-secondary font-medium">build.nvidia.com ↗</span></li>
+<li>Open any model and click Get API Key</li>
+<li>Paste the key below. It starts with <code class="font-code-md text-code-md bg-surface-container-low px-1.5 py-0.5 rounded border border-outline-variant/60">nvapi-</code></li>
+</ol>
+<div class="mb-space-md">
+<div class="relative">
+<input class="w-full bg-surface-container-lowest border border-error rounded-lg px-3.5 py-2.5 pr-10 font-code-md text-code-md text-primary-container" readonly="" type="password" value="nvapi-1234567890abcdef12345678"/>
+<span class="absolute inset-y-0 right-0 px-3 flex items-center text-on-surface-variant">
+<span class="material-symbols-outlined text-[18px]">visibility</span>
+</span>
+</div>
+<p class="mt-1.5 font-body-sm text-body-sm text-error">
+                NVIDIA refused this key. Check that you copied all of it.
+              </p>
+</div>
+<button class="w-full bg-primary-container text-surface-container-low font-label-lg text-label-lg py-2.5 px-4 rounded-lg" type="button">
+              Connect NVIDIA
+            </button>
+<div class="mt-space-md flex justify-center">
+<span class="inline-flex items-center gap-1 font-body-sm text-body-sm text-on-surface-variant">
+<span>Use a different provider</span>
+<span class="material-symbols-outlined text-[16px]">expand_more</span>
+</span>
+</div>
+<div class="mt-space-lg pt-space-md border-t border-outline-variant/60 flex items-center justify-center gap-1.5 text-outline font-label-md text-label-md">
+<span class="material-symbols-outlined text-[14px]">lock</span>
+<span>Saved only on this computer, in <code class="font-code-md text-code-md">~/.heireischat/config.json</code>.</span>
+</div>
+</div>
+</div>
+</div>
+</aside>
+</main>
+<script>
+    const input = document.getElementById('api-key-input');
+    const toggleBtn = document.getElementById('toggle-visibility');
+    const eyeIcon = document.getElementById('eye-icon');
+
+    toggleBtn.addEventListener('click', () => {
+      const isPassword = input.type === 'password';
+      input.type = isPassword ? 'text' : 'password';
+      eyeIcon.textContent = isPassword ? 'visibility_off' : 'visibility';
+    });
+  </script>
+</body></html>

@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>HeireisChat Code — Rate limiting for login</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "error": "#ba1a1a",
+            "tertiary-fixed-dim": "#8ad3d2",
+            "surface-variant": "#e4e2dd",
+            "on-secondary-fixed-variant": "#594400",
+            "on-primary-container": "#7c89aa",
+            "on-primary-fixed-variant": "#3a4664",
+            "inverse-surface": "#30312e",
+            "on-tertiary": "#ffffff",
+            "primary-fixed": "#d9e2ff",
+            "background": "#fbf9f4",
+            "inverse-on-surface": "#f2f1ec",
+            "on-primary": "#ffffff",
+            "surface-container": "#f0eee9",
+            "inverse-primary": "#b9c6ea",
+            "surface-container-lowest": "#ffffff",
+            "on-surface": "#1b1c19",
+            "tertiary": "#000e0e",
+            "surface-dim": "#dbdad5",
+            "surface-container-low": "#f5f3ee",
+            "on-tertiary-fixed": "#002020",
+            "primary": "#000a24",
+            "on-secondary": "#ffffff",
+            "on-error": "#ffffff",
+            "surface-tint": "#525e7d",
+            "surface-bright": "#fbf9f4",
+            "primary-container": "#14213d",
+            "surface-container-high": "#eae8e3",
+            "surface": "#fbf9f4",
+            "on-error-container": "#93000a",
+            "on-secondary-fixed": "#251a00",
+            "on-background": "#1b1c19",
+            "outline-variant": "#c5c6ce",
+            "on-tertiary-fixed-variant": "#004f50",
+            "secondary-fixed": "#ffdf96",
+            "tertiary-container": "#002727",
+            "on-surface-variant": "#45464d",
+            "secondary-fixed-dim": "#e8c265",
+            "on-tertiary-container": "#4b9595",
+            "secondary": "#765a00",
+            "on-secondary-container": "#775b00",
+            "primary-fixed-dim": "#b9c6ea",
+            "outline": "#75777e",
+            "error-container": "#ffdad6",
+            "tertiary-fixed": "#a6efef",
+            "on-primary-fixed": "#0d1b36",
+            "surface-container-highest": "#e4e2dd",
+            "secondary-container": "#fdd676"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "margin": "1.5rem",
+            "space-md": "1rem",
+            "gutter": "1rem",
+            "space-xl": "2rem",
+            "space-sm": "0.5rem",
+            "space-lg": "1.5rem",
+            "space-xs": "0.25rem"
+          },
+          "fontFamily": {
+            "body-lg": ["Inter"],
+            "headline-lg": ["Space Grotesk"],
+            "headline-md": ["Space Grotesk"],
+            "code-md": ["JetBrains Mono"],
+            "body-sm": ["Inter"],
+            "headline-lg-mobile": ["Space Grotesk"],
+            "label-md": ["Inter"],
+            "headline-sm": ["Space Grotesk"],
+            "label-lg": ["Inter"],
+            "body-md": ["Inter"],
+            "label-sm": ["Inter"]
+          },
+          "fontSize": {
+            "body-lg": ["15px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "code-md": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-sm": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-sm": ["16px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "label-lg": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "body-md": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+    .composer-shadow {
+      box-shadow: 0 4px 24px rgba(20, 33, 61, 0.06);
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md text-body-md antialiased selection:bg-secondary-fixed selection:text-on-secondary-fixed">
+<!-- Left Persistent Sidebar (SideNavBar) -->
+<aside class="fixed inset-y-0 left-0 w-64 flex flex-col justify-between p-space-md z-40 bg-surface-container-low dark:bg-surface-container border-r border-outline-variant dark:border-outline">
+<div class="flex flex-col gap-space-md overflow-y-auto">
+<!-- Brand Header -->
+<div class="flex items-center justify-between px-space-xs pt-space-xs">
+<div class="flex items-center gap-space-sm">
+<div class="w-8 h-8 rounded-lg bg-primary-container flex items-center justify-center border border-outline-variant">
+<span class="font-headline-sm text-headline-sm text-secondary-fixed font-bold">H</span>
+</div>
+<div class="flex items-baseline gap-1">
+<span class="font-headline-md text-headline-md font-bold text-primary dark:text-inverse-primary">HeireisChat</span>
+<span class="font-headline-sm text-headline-sm font-semibold text-secondary">Code</span>
+</div>
+</div>
+</div>
+<!-- New session CTA -->
+<button class="w-full flex items-center justify-center gap-space-sm py-2 px-3 rounded-lg bg-primary-container text-on-primary font-label-lg text-label-lg hover:opacity-95 active:scale-95 transition-all duration-150" type="button">
+<span class="material-symbols-outlined text-lg" data-icon="add">add</span>
+<span>New session</span>
+</button>
+<!-- Project Switcher -->
+<div class="flex items-center justify-between px-3 py-2 rounded-lg bg-surface-container-lowest border border-outline-variant cursor-pointer hover:bg-surface-container transition-colors">
+<div class="flex items-center gap-space-sm min-w-0">
+<span class="material-symbols-outlined text-base text-secondary" data-icon="folder_open">folder_open</span>
+<span class="font-code-md text-code-md text-on-surface truncate">acme-api</span>
+</div>
+<span class="material-symbols-outlined text-base text-on-surface-variant" data-icon="unfold_more">unfold_more</span>
+</div>
+<!-- Session List Grouped: Today / Yesterday / Earlier -->
+<nav aria-label="Session History" class="flex flex-col gap-space-md mt-1">
+<!-- Today (Active Group) -->
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-2 px-2 py-1 text-on-surface-variant">
+<span class="material-symbols-outlined text-sm" data-icon="chat_bubble_outline">chat_bubble_outline</span>
+<span class="font-label-sm text-label-sm">Today</span>
+</div>
+<a class="flex items-center gap-2 px-3 py-2 bg-secondary-fixed dark:bg-secondary-container text-primary dark:text-on-secondary-container font-medium rounded-lg transition-all duration-150" href="#">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary shrink-0"></span>
+<span class="font-body-sm text-body-sm truncate">Rate limiting for login</span>
+</a>
+<a class="flex items-center gap-2 px-3 py-2 text-on-surface-variant dark:text-on-surface-variant rounded-lg hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150" href="#">
+<span class="font-body-sm text-body-sm truncate">JWT refresh token rotation</span>
+</a>
+</div>
+<!-- Yesterday -->
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-2 px-2 py-1 text-on-surface-variant">
+<span class="material-symbols-outlined text-sm" data-icon="history">history</span>
+<span class="font-label-sm text-label-sm">Yesterday</span>
+</div>
+<a class="flex items-center gap-2 px-3 py-2 text-on-surface-variant dark:text-on-surface-variant rounded-lg hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150" href="#">
+<span class="font-body-sm text-body-sm truncate">Postgres connection pool</span>
+</a>
+<a class="flex items-center gap-2 px-3 py-2 text-on-surface-variant dark:text-on-surface-variant rounded-lg hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150" href="#">
+<span class="font-body-sm text-body-sm truncate">Webhook signature verify</span>
+</a>
+</div>
+<!-- Earlier -->
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-2 px-2 py-1 text-on-surface-variant">
+<span class="material-symbols-outlined text-sm" data-icon="inventory_2">inventory_2</span>
+<span class="font-label-sm text-label-sm">Earlier</span>
+</div>
+<a class="flex items-center gap-2 px-3 py-2 text-on-surface-variant dark:text-on-surface-variant rounded-lg hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150" href="#">
+<span class="font-body-sm text-body-sm truncate">OpenAPI schema export</span>
+</a>
+</div>
+</nav>
+</div>
+<!-- Sidebar Footer: Settings & AK Avatar -->
+<div class="pt-space-sm border-t border-outline-variant flex items-center justify-between gap-2">
+<a class="flex items-center gap-2 px-2 py-1.5 flex-1 text-on-surface-variant dark:text-on-surface-variant rounded-lg hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface transition-all duration-150" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="settings">settings</span>
+<span class="font-label-md text-label-md">Settings</span>
+</a>
+<div class="w-8 h-8 rounded-full bg-primary-container text-on-primary flex items-center justify-center font-label-md text-label-md shrink-0" title="Alex Kim">
+        AK
+      </div>
+</div>
+</aside>
+<!-- Main Workspace Area -->
+<div class="pl-64 min-h-screen flex flex-col">
+<!-- Slim Top Bar (TopNavBar) -->
+<header class="sticky top-0 z-30 flex justify-between items-center w-full px-space-lg py-space-sm bg-surface dark:bg-surface border-b border-outline-variant dark:border-outline">
+<div class="flex items-center gap-space-md min-w-0">
+<h1 class="font-headline-sm text-headline-sm font-semibold text-on-surface dark:text-on-surface truncate">Rate limiting for login</h1>
+<span class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full bg-surface-container-low border border-outline-variant font-code-md text-code-md text-on-surface-variant">
+          ~/projects/acme-api
+        </span>
+<span class="hidden md:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-tertiary-fixed/40 text-on-tertiary-fixed-variant font-code-md text-code-md">
+<span class="material-symbols-outlined text-sm" data-icon="account_tree">account_tree</span>
+          feature/rate-limit
+        </span>
+</div>
+<div class="flex items-center gap-space-lg">
+<nav class="hidden md:flex items-center gap-space-md">
+<a class="font-label-md text-label-md text-primary dark:text-inverse-primary font-semibold border-b-2 border-primary dark:border-inverse-primary pb-1" href="#">Changes</a>
+<a class="font-label-md text-label-md text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface pb-1 transition-colors" href="#">Plan</a>
+<a class="font-label-md text-label-md text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface pb-1 transition-colors" href="#">Files</a>
+</nav>
+<button aria-label="Toggle right panel" class="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" type="button">
+<span class="material-symbols-outlined text-lg" data-icon="dock_to_right">dock_to_right</span>
+</button>
+</div>
+</header>
+<!-- Centered Conversation Column (max-w-[760px]) -->
+<main class="flex-1 flex flex-col justify-between w-full max-w-[760px] mx-auto px-space-lg pt-space-lg pb-space-lg relative">
+<!-- Conversation Stream + Drag-and-Drop Overlay -->
+<div class="relative flex-1 flex flex-col gap-space-lg pb-6">
+<!-- Existing Conversation Turn 1 (User) -->
+<div class="flex justify-end">
+<div class="max-w-[85%] bg-surface-container-low border border-outline-variant rounded-xl px-4 py-3">
+<p class="font-body-md text-body-md text-on-surface">
+              Add sliding-window rate limiting to <code class="font-code-md text-code-md bg-surface-container px-1.5 py-0.5 rounded">POST /auth/login</code> using Redis, max 5 attempts per 15 minutes per IP.
+            </p>
+</div>
+</div>
+<!-- Existing Conversation Turn 2 (Agent) -->
+<div class="flex flex-col gap-space-sm">
+<div class="flex items-center gap-2">
+<div class="w-6 h-6 rounded-lg bg-primary-container flex items-center justify-center">
+<span class="font-label-sm text-label-sm text-secondary-fixed font-bold">H</span>
+</div>
+<span class="font-label-md text-label-md text-on-surface">HeireisChat Code</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">· 2m ago</span>
+</div>
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 flex flex-col gap-3">
+<p class="font-body-md text-body-md text-on-surface">
+              I've added the Redis-backed sliding window limiter middleware and wired it into the login route. Here's the updated route handler:
+            </p>
+<div class="bg-surface-container-low border border-outline-variant rounded-lg p-3 font-code-md text-code-md text-on-surface overflow-x-auto">
+<div class="text-on-surface-variant">// src/routes/auth.ts</div>
+<div>router.post('/login', rateLimit({ windowMs: 900_000, max: 5 }), loginHandler);</div>
+</div>
+</div>
+</div>
+<!-- Drag-and-Drop Overlay -->
+<div class="absolute inset-0 z-20 rounded-xl border-2 border-dashed border-secondary bg-secondary-fixed/85 backdrop-blur-[2px] flex flex-col items-center justify-center text-center p-space-xl pointer-events-none">
+<div class="w-12 h-12 rounded-full bg-surface-container-lowest/90 border border-secondary/30 flex items-center justify-center mb-3">
+<span class="material-symbols-outlined text-2xl text-secondary" data-icon="add_photo_alternate">add_photo_alternate</span>
+</div>
+<p class="font-headline-sm text-headline-sm text-primary">Drop files to attach</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1">Images go to the model as pictures</p>
+</div>
+</div>
+<!-- Docked White Composer Card -->
+<div class="sticky bottom-4 z-30 bg-surface-container-lowest border border-outline-variant rounded-xl composer-shadow p-3 flex flex-col gap-3">
+<!-- Row of 4 Attachment Chips -->
+<div class="flex flex-wrap items-center gap-2">
+<!-- Chip 1: Image chip with 32px rounded thumbnail -->
+<div class="inline-flex items-center gap-2 pl-1 pr-2 py-1 rounded-lg bg-surface-container-low border border-outline-variant">
+<img class="w-8 h-8 rounded object-cover border border-outline-variant" data-alt="A clean, high-resolution UI screenshot of a minimalist web login form on a warm off-white paper-like background with subtle hairline borders, deep navy primary button, and muted gold focus ring, matching the HeireisChat Code editorial stationery aesthetic." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDLgP_XM9J99SUqIw8wY8jakhBvHQB2mh1ZS2uVqhQWo7OMGgFBGTdzo-T6tPCfin89JamBtfHCMHdcdVB62XKHxMmHoXzyrrdbBCEngv9ZoWAgodgyly2kCscmQJd044sVBMm7K9NkKEYTTA1J9bD-PQe0yPLz0JoMXETfZtA631ccJkBawVk_nbP7evRL0Znj26sqpwFbvrEIHNDnYaPRVugtHu0UEtcdqFoJvEc"/>
+<span class="font-label-md text-label-md text-on-surface">Image #1 · 1.2 MB</span>
+<button aria-label="Remove Image #1" class="text-on-surface-variant hover:text-on-surface transition-colors" type="button">
+<span class="material-symbols-outlined text-sm" data-icon="close">close</span>
+</button>
+</div>
+<!-- Chip 2: File chip with file icon and @src/routes/auth.ts -->
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant">
+<span class="material-symbols-outlined text-base text-on-surface-variant" data-icon="description">description</span>
+<span class="font-code-md text-code-md text-on-surface">@src/routes/auth.ts</span>
+<button aria-label="Remove @src/routes/auth.ts" class="text-on-surface-variant hover:text-on-surface transition-colors" type="button">
+<span class="material-symbols-outlined text-sm" data-icon="close">close</span>
+</button>
+</div>
+<!-- Chip 3: External file chip -->
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant">
+<span class="material-symbols-outlined text-base text-on-surface-variant" data-icon="attach_file">attach_file</span>
+<span class="font-label-md text-label-md text-on-surface">File #2 · error-report.pdf</span>
+<button aria-label="Remove error-report.pdf" class="text-on-surface-variant hover:text-on-surface transition-colors" type="button">
+<span class="material-symbols-outlined text-sm" data-icon="close">close</span>
+</button>
+</div>
+<!-- Chip 4: Pasted-text chip -->
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant">
+<span class="material-symbols-outlined text-base text-on-surface-variant" data-icon="content_paste">content_paste</span>
+<span class="font-label-md text-label-md text-on-surface">Pasted text #3 · 40 lines</span>
+<button aria-label="Remove Pasted text #3" class="text-on-surface-variant hover:text-on-surface transition-colors" type="button">
+<span class="material-symbols-outlined text-sm" data-icon="close">close</span>
+</button>
+</div>
+</div>
+<!-- Text Input Line -->
+<div>
+<input aria-label="Prompt input" class="w-full border-0 bg-transparent p-0 font-body-lg text-body-lg text-on-surface placeholder:text-on-surface-variant focus:ring-0" type="text" value="the login form looks like this, why?"/>
+</div>
+<!-- Composer Bottom Row -->
+<div class="flex items-center justify-between pt-1">
+<div class="flex items-center gap-2">
+<!-- @ mention button -->
+<button aria-label="Mention file" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-code-md text-code-md transition-colors" type="button">
+              @
+            </button>
+<!-- Image button with visible tooltip -->
+<div class="relative inline-flex items-center">
+<button aria-label="Attach image" class="w-7 h-7 rounded-lg flex items-center justify-center bg-secondary-fixed/60 text-primary hover:bg-secondary-fixed transition-colors" type="button">
+<span class="material-symbols-outlined text-base" data-icon="image">image</span>
+</button>
+<div class="absolute -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap px-2.5 py-1 rounded-lg bg-primary-container text-on-primary font-label-sm text-label-sm shadow-sm pointer-events-none">
+                Attach image (Alt+V)
+              </div>
+</div>
+<!-- Auto mode pill -->
+<button class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-low border border-outline-variant font-label-md text-label-md text-on-surface hover:bg-surface-container transition-colors" type="button">
+<span class="w-2 h-2 rounded-full bg-on-tertiary-container"></span>
+<span>Auto</span>
+</button>
+<!-- Kimi K3.1 Pro model pill -->
+<button class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-low border border-outline-variant font-label-md text-label-md text-on-surface-variant hover:bg-surface-container transition-colors" type="button">
+<span>Kimi K3.1 Pro</span>
+<span class="material-symbols-outlined text-sm" data-icon="expand_more">expand_more</span>
+</button>
+</div>
+<!-- Right: 23% context ring & round navy send button -->
+<div class="flex items-center gap-3">
+<div class="flex items-center gap-1.5" title="23% context window used">
+<svg class="w-5 h-5 -rotate-90" viewbox="0 0 24 24">
+<circle class="text-surface-container-highest" cx="12" cy="12" fill="none" r="9" stroke="currentColor" stroke-width="2.5"></circle>
+<circle class="text-secondary" cx="12" cy="12" fill="none" r="9" stroke="currentColor" stroke-dasharray="56.55" stroke-dashoffset="43.54" stroke-linecap="round" stroke-width="2.5"></circle>
+</svg>
+<span class="font-label-sm text-label-sm text-on-surface-variant">23%</span>
+</div>
+<button aria-label="Send message" class="w-8 h-8 rounded-full bg-primary-container text-on-primary flex items-center justify-center hover:opacity-90 active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-base" data-icon="arrow_upward">arrow_upward</span>
+</button>
+</div>
+</div>
+</div>
+</main>
+</div>
+</body></html>

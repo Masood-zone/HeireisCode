@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>HeireisChat Code — 20 — More States</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "primary": "#000a24",
+            "primary-container": "#14213d",
+            "on-background": "#1b1c19",
+            "on-tertiary": "#ffffff",
+            "on-surface-variant": "#45464d",
+            "surface": "#fbf9f4",
+            "error": "#ba1a1a",
+            "on-secondary-container": "#775b00",
+            "tertiary": "#000e0e",
+            "on-surface": "#1b1c19",
+            "on-secondary": "#ffffff",
+            "surface-container-high": "#eae8e3",
+            "surface-container": "#f0eee9",
+            "on-primary-container": "#7c89aa",
+            "secondary-fixed-dim": "#e8c265",
+            "secondary": "#765a00",
+            "surface-container-highest": "#e4e2dd",
+            "secondary-fixed": "#ffdf96",
+            "on-error-container": "#93000a",
+            "primary-fixed-dim": "#b9c6ea",
+            "on-primary-fixed": "#0d1b36",
+            "outline": "#75777e",
+            "on-error": "#ffffff",
+            "surface-bright": "#fbf9f4",
+            "on-tertiary-fixed": "#002020",
+            "on-secondary-fixed": "#251a00",
+            "surface-variant": "#e4e2dd",
+            "secondary-container": "#fdd676",
+            "tertiary-fixed": "#a6efef",
+            "inverse-surface": "#30312e",
+            "on-tertiary-container": "#4b9595",
+            "tertiary-container": "#002727",
+            "primary-fixed": "#d9e2ff",
+            "inverse-primary": "#b9c6ea",
+            "inverse-on-surface": "#f2f1ec",
+            "surface-dim": "#dbdad5",
+            "on-secondary-fixed-variant": "#594400",
+            "on-tertiary-fixed-variant": "#004f50",
+            "error-container": "#ffdad6",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-low": "#f5f3ee",
+            "surface-tint": "#525e7d",
+            "on-primary-fixed-variant": "#3a4664",
+            "tertiary-fixed-dim": "#8ad3d2",
+            "outline-variant": "#c5c6ce",
+            "background": "#fbf9f4",
+            "on-primary": "#ffffff"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-lg": "1.5rem",
+            "margin": "1.5rem",
+            "space-xs": "0.25rem",
+            "space-md": "1rem",
+            "space-sm": "0.5rem",
+            "gutter": "1rem",
+            "space-xl": "2rem"
+          },
+          "fontFamily": {
+            "body-md": ["Inter"],
+            "label-lg": ["Inter"],
+            "label-md": ["Inter"],
+            "headline-sm": ["Space Grotesk"],
+            "code-md": ["JetBrains Mono"],
+            "body-sm": ["Inter"],
+            "headline-md": ["Space Grotesk"],
+            "body-lg": ["Inter"],
+            "label-sm": ["Inter"],
+            "headline-lg": ["Space Grotesk"],
+            "headline-lg-mobile": ["Space Grotesk"]
+          },
+          "fontSize": {
+            "body-md": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "label-lg": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-sm": ["16px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "code-md": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-sm": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "body-lg": ["15px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md text-body-md antialiased selection:bg-secondary-fixed selection:text-primary">
+<!-- SideNavBar -->
+<aside class="fixed inset-y-0 left-0 w-64 flex flex-col justify-between p-space-md z-40 bg-surface-container-low border-r border-outline-variant">
+<div>
+<!-- Brand Header -->
+<div class="flex items-center gap-space-sm px-space-sm py-space-sm mb-space-md">
+<div class="w-7 h-7 rounded-lg bg-primary-container flex items-center justify-center text-on-primary font-headline-sm text-headline-sm">
+          H
+        </div>
+<div class="flex items-baseline gap-1.5">
+<span class="text-headline-md font-headline-md font-bold text-primary">HeireisChat</span>
+<span class="text-label-md font-label-md text-secondary font-semibold">Code</span>
+</div>
+</div>
+<!-- Primary CTA -->
+<button class="w-full flex items-center justify-center gap-space-sm bg-primary-container text-on-primary rounded-lg px-space-md py-space-sm font-label-lg text-label-lg hover:opacity-95 active:scale-[0.98] transition-all duration-150 mb-space-lg">
+<span class="material-symbols-outlined" data-icon="add">add</span>
+<span>New session</span>
+</button>
+<!-- Navigation Tabs -->
+<nav class="flex flex-col gap-space-xs">
+<a class="flex items-center gap-space-sm px-space-sm py-space-sm bg-secondary-fixed text-primary font-medium rounded-lg active:scale-[0.98] transition-all duration-150" href="#">
+<span class="material-symbols-outlined text-secondary" data-icon="chat_bubble_outline">chat_bubble_outline</span>
+<span class="text-label-md font-label-md">Today</span>
+</a>
+<a class="flex items-center gap-space-sm px-space-sm py-space-sm text-on-surface-variant rounded-lg hover:bg-surface-container hover:text-on-surface active:scale-[0.98] transition-all duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="history">history</span>
+<span class="text-label-md font-label-md">Yesterday</span>
+</a>
+<a class="flex items-center gap-space-sm px-space-sm py-space-sm text-on-surface-variant rounded-lg hover:bg-surface-container hover:text-on-surface active:scale-[0.98] transition-all duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="inventory_2">inventory_2</span>
+<span class="text-label-md font-label-md">Earlier</span>
+</a>
+</nav>
+</div>
+<!-- Footer Tab -->
+<div class="pt-space-md border-t border-outline-variant">
+<a class="flex items-center gap-space-sm px-space-sm py-space-sm text-on-surface-variant rounded-lg hover:bg-surface-container hover:text-on-surface active:scale-[0.98] transition-all duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+<span class="text-label-md font-label-md">Settings</span>
+</a>
+</div>
+</aside>
+<!-- Main Workspace -->
+<div class="pl-64 min-h-screen flex flex-col">
+<!-- TopNavBar -->
+<header class="sticky top-0 z-30 bg-surface border-b border-outline-variant flex justify-between items-center w-full px-space-lg py-space-sm">
+<div class="flex items-center gap-space-md">
+<span class="text-headline-sm font-headline-sm font-semibold text-on-surface">HeireisChat Code</span>
+<span class="text-outline-variant">/</span>
+<span class="text-label-md font-label-md text-on-surface-variant">20 — More States</span>
+</div>
+<div class="flex items-center gap-space-lg">
+<nav class="flex items-center gap-space-lg">
+<a class="text-label-md font-label-md text-primary font-semibold border-b-2 border-primary pb-1 active:scale-[0.98] transition-all duration-150" href="#">Changes</a>
+<a class="text-label-md font-label-md text-on-surface-variant hover:text-on-surface pb-1 active:scale-[0.98] transition-all duration-150" href="#">Plan</a>
+<a class="text-label-md font-label-md text-on-surface-variant hover:text-on-surface pb-1 active:scale-[0.98] transition-all duration-150" href="#">Files</a>
+</nav>
+<button aria-label="Toggle right panel" class="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface active:scale-[0.98] transition-all duration-150">
+<span class="material-symbols-outlined" data-icon="dock_to_right">dock_to_right</span>
+</button>
+</div>
+</header>
+<!-- Main Tall Board -->
+<main class="flex-1 w-full max-w-[800px] mx-auto px-space-lg py-space-xl flex flex-col gap-space-xl">
+<!-- (a) Queued messages -->
+<section class="flex flex-col gap-space-sm">
+<span class="text-label-sm font-label-sm text-on-surface-variant">(a) Queued messages</span>
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-space-md flex flex-col gap-space-sm">
+<!-- Queued Row 1 -->
+<div class="bg-surface-container-low border border-outline-variant rounded-lg px-space-md py-space-sm flex items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-sm min-w-0">
+<span class="material-symbols-outlined text-on-surface-variant shrink-0" data-icon="schedule">schedule</span>
+<span class="text-body-sm font-body-sm text-on-surface truncate">Also update the unit tests for the auth middleware</span>
+</div>
+<div class="flex items-center gap-space-sm shrink-0">
+<span class="text-label-sm font-label-sm text-on-surface-variant">Queued · sent when this reply finishes</span>
+<button aria-label="Edit queued message" class="p-1 rounded hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors">
+<span class="material-symbols-outlined" data-icon="edit">edit</span>
+</button>
+<button aria-label="Remove queued message" class="p-1 rounded hover:bg-surface-container text-on-surface-variant hover:text-error transition-colors">
+<span class="material-symbols-outlined" data-icon="close">close</span>
+</button>
+</div>
+</div>
+<!-- Queued Row 2 -->
+<div class="bg-surface-container-low border border-outline-variant rounded-lg px-space-md py-space-sm flex items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-sm min-w-0">
+<span class="material-symbols-outlined text-on-surface-variant shrink-0" data-icon="schedule">schedule</span>
+<span class="text-body-sm font-body-sm text-on-surface truncate">Run pnpm typecheck after the refactor</span>
+</div>
+<div class="flex items-center gap-space-sm shrink-0">
+<span class="text-label-sm font-label-sm text-on-surface-variant">Queued · sent when this reply finishes</span>
+<button aria-label="Edit queued message" class="p-1 rounded hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors">
+<span class="material-symbols-outlined" data-icon="edit">edit</span>
+</button>
+<button aria-label="Remove queued message" class="p-1 rounded hover:bg-surface-container text-on-surface-variant hover:text-error transition-colors">
+<span class="material-symbols-outlined" data-icon="close">close</span>
+</button>
+</div>
+</div>
+<!-- Faint Hint -->
+<p class="text-label-sm font-label-sm text-on-surface-variant px-space-xs">
+            Backspace on an empty composer takes the last one back
+          </p>
+<!-- Compact Composer Anchor -->
+<div class="mt-space-xs border border-outline-variant rounded-xl px-space-md py-space-sm flex items-center justify-between bg-surface">
+<span class="text-body-sm font-body-sm text-on-surface-variant">Ask a follow-up while h-chat works…</span>
+<span class="text-label-sm font-label-sm text-on-surface-variant bg-surface-container-low border border-outline-variant rounded-full px-space-sm py-0.5">Working</span>
+</div>
+</div>
+</section>
+<!-- (b) Context compacted -->
+<section class="flex flex-col gap-space-sm">
+<span class="text-label-sm font-label-sm text-on-surface-variant">(b) Context compacted</span>
+<div class="py-space-md flex items-center gap-space-md">
+<div class="flex-1 h-px bg-outline-variant"></div>
+<button class="flex items-center gap-space-sm px-space-md py-1.5 rounded-full bg-surface-container-low border border-outline-variant text-label-md font-label-md text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors">
+<span class="material-symbols-outlined" data-icon="layers">layers</span>
+<span>Earlier messages were summarised to free up context · 142k → 18k tokens</span>
+<span class="material-symbols-outlined" data-icon="expand_more">expand_more</span>
+</button>
+<div class="flex-1 h-px bg-outline-variant"></div>
+</div>
+</section>
+<!-- (c) Changes undone -->
+<section class="flex flex-col gap-space-sm">
+<span class="text-label-sm font-label-sm text-on-surface-variant">(c) Changes undone</span>
+<div class="bg-surface-container-low border border-outline-variant rounded-lg px-space-md py-space-sm flex items-center justify-between">
+<div class="flex items-center gap-space-sm text-on-surface-variant">
+<span class="material-symbols-outlined" data-icon="undo">undo</span>
+<span class="text-body-sm font-body-sm">Undid 3 files from the last reply</span>
+</div>
+<a class="text-label-md font-label-md text-secondary hover:underline" href="#">Redo</a>
+</div>
+</section>
+<!-- (d) Tool asks for a check after edits -->
+<section class="flex flex-col gap-space-sm">
+<span class="text-label-sm font-label-sm text-on-surface-variant">(d) Tool asks for a check after edits</span>
+<div class="bg-surface-container-lowest border border-outline-variant rounded-lg px-space-md py-space-sm flex items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-on-surface-variant" data-icon="science">science</span>
+<span class="text-body-sm font-body-sm text-on-surface">Checking:</span>
+<code class="font-code-md text-code-md bg-surface-container-low border border-outline-variant rounded px-1.5 py-0.5 text-primary-container">pnpm test</code>
+</div>
+<div class="flex items-center gap-space-xs text-error">
+<span class="material-symbols-outlined" data-icon="close">close</span>
+<span class="text-label-md font-label-md">2 failed · sent back to h-chat to fix (attempt 1 of 2)</span>
+</div>
+</div>
+</section>
+<!-- (e) No key for this model -->
+<section class="flex flex-col gap-space-sm">
+<span class="text-label-sm font-label-sm text-on-surface-variant">(e) No key for this model</span>
+<div class="bg-error-container border border-error/20 rounded-xl px-space-md py-space-sm flex items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-sm text-on-error-container">
+<span class="material-symbols-outlined" data-icon="key_off">key_off</span>
+<span class="text-body-sm font-body-sm font-medium">No key for Groq. Add one in Settings to use llama-4-70b.</span>
+</div>
+<button class="bg-primary-container text-on-primary rounded-lg px-space-md py-1.5 text-label-md font-label-md hover:opacity-95 active:scale-[0.98] transition-all duration-150 shrink-0">
+            Open settings
+          </button>
+</div>
+</section>
+<!-- (f) Empty project -->
+<section class="flex flex-col gap-space-sm">
+<span class="text-label-sm font-label-sm text-on-surface-variant">(f) Empty project</span>
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-space-xl flex flex-col items-center text-center gap-space-lg">
+<div class="flex flex-col items-center gap-space-xs">
+<span class="material-symbols-outlined text-on-surface-variant mb-1" data-icon="folder_open">folder_open</span>
+<h2 class="font-headline-md text-headline-md text-primary-container">This folder is empty</h2>
+<p class="text-body-sm font-body-sm text-on-surface-variant">Start a new project from scratch or choose a template below.</p>
+</div>
+<div class="flex flex-wrap items-center justify-center gap-space-sm">
+<button class="border border-outline-variant bg-surface text-primary-container rounded-full px-space-md py-1.5 text-label-md font-label-md hover:bg-surface-container-low active:scale-[0.98] transition-all duration-150">
+              Scaffold a web app
+            </button>
+<button class="border border-outline-variant bg-surface text-primary-container rounded-full px-space-md py-1.5 text-label-md font-label-md hover:bg-surface-container-low active:scale-[0.98] transition-all duration-150">
+              Start a Node CLI
+            </button>
+<button class="border border-outline-variant bg-surface text-primary-container rounded-full px-space-md py-1.5 text-label-md font-label-md hover:bg-surface-container-low active:scale-[0.98] transition-all duration-150">
+              Set up a Python project
+            </button>
+</div>
+</div>
+</section>
+</main>
+</div>
+</body></html>
