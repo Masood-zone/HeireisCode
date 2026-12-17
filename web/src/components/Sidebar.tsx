@@ -1,7 +1,7 @@
 // The sidebar (01, 02, 12): New session, the project picker, the project's sessions under
 // Today / Yesterday / Earlier. No account avatar.
 import { useEffect, useRef, useState } from 'react';
-import { Archive, Check, ChevronsUpDown, FolderOpen, FolderPlus, History, MessageSquare, Plus, Settings as SettingsIcon } from 'lucide-react';
+import { Archive, Check, ChevronsUpDown, FolderOpen, FolderPlus, History, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Settings as SettingsIcon, Trash2, X } from 'lucide-react';
 import { api, type Project, type SavedSession } from '../api';
 import { LogoMark, Wordmark } from './Logo';
 
@@ -29,19 +29,51 @@ export function groupByDay<T extends { updated: string }>(list: T[], now = new D
 
 const GROUP_ICON = { Today: MessageSquare, Yesterday: History, Earlier: Archive };
 
-export function Sidebar({ cwd, folderName, currentId, refreshKey, settingsOpen, overlay = false, onNew, onOpen, onProject, onSettings, onClose }: {
+/** Sessions whose title holds every word of the query, in any order and case. */
+export function filterSessions<T extends { title: string | null }>(list: T[], query: string): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return list;
+  return list.filter((s) => { const t = (s.title ?? '').toLowerCase(); return words.every((w) => t.includes(w)); });
+}
+
+export function Sidebar({ cwd, folderName, currentId, refreshKey, settingsOpen, overlay = false, searchKey = 0, onNew, onOpen, onProject, onSettings, onClose, onDeleted }: {
   cwd: string | null; folderName: string | null; currentId: string | null; refreshKey: number; settingsOpen: boolean;
   /** Shown over the page from the narrow window's rail (11). */
   overlay?: boolean;
+  /** Bumped by Ctrl/Cmd+K: focus the search box. */
+  searchKey?: number;
   onNew: () => void; onOpen: (id: string) => void; onProject: (cwd: string) => void; onSettings: () => void; onClose?: () => void;
+  /** A session was deleted (the page leaves it if it was open). */
+  onDeleted?: (id: string) => void;
 }) {
   const [sessions, setSessions] = useState<SavedSession[]>([]);
+  const [query, setQuery] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!cwd) return;
     let live = true;
     api.listSessions(cwd).then((r) => { if (live) setSessions(r.saved); }).catch(() => {});
     return () => { live = false; };
   }, [cwd, refreshKey]);
+  useEffect(() => { if (searchKey) search.current?.focus(); }, [searchKey]);
+
+  const rename = async (id: string, title: string) => {
+    setError(null);
+    try {
+      const r = await api.renameSession(id, title, cwd);
+      setSessions((list) => list.map((x) => (x.id === id ? { ...x, title: r.title } : x)));
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+  const remove = async (id: string) => {
+    setError(null);
+    try {
+      await api.deleteSession(id, cwd);
+      setSessions((list) => list.filter((x) => x.id !== id));
+      onDeleted?.(id);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+  const shown = filterSessions(sessions, query);
 
   return (
     <aside className={`flex w-[264px] shrink-0 flex-col border-r border-border bg-sidebar px-4 py-5 ${overlay ? 'absolute inset-y-0 left-0 z-50 shadow-composer' : ''}`} aria-label="Sessions"
@@ -52,33 +84,109 @@ export function Sidebar({ cwd, folderName, currentId, refreshKey, settingsOpen, 
         <Plus size={16} />New session
       </button>
       <ProjectPicker cwd={cwd} name={folderName} onProject={onProject} />
-      <nav className="mt-4 min-h-0 flex-1 overflow-y-auto">
-        {groupByDay(sessions).map((g) => {
+      {sessions.length > 0 && (
+        <div className="relative mt-3">
+          <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-faint" />
+          <label htmlFor="session-search" className="sr-only">Search sessions</label>
+          <input id="session-search" ref={search} type="search" value={query} onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.preventDefault(); e.stopPropagation(); setQuery(''); } }}
+            placeholder="Search sessions" autoComplete="off"
+            className="w-full rounded-control border border-border bg-surface py-1.5 pr-2.5 pl-8 text-[13px] outline-none placeholder:text-faint focus:border-gold" />
+        </div>
+      )}
+      {error && <p role="alert" className="mt-2 px-2 text-[12px] text-danger">{error}</p>}
+      <nav className="mt-4 min-h-0 flex-1 overflow-y-auto" aria-label="Saved sessions">
+        {groupByDay(shown).map((g) => {
           const Icon = GROUP_ICON[g.label];
           return (
             <section key={g.label} className="mb-3">
               <h2 className="flex items-center gap-2 px-2 pb-1 text-[12px] font-medium text-muted"><Icon size={13} />{g.label}</h2>
               <ul>
                 {g.items.map((s) => (
-                  <li key={s.id}>
-                    <button type="button" onClick={() => onOpen(s.id)} aria-current={s.id === currentId ? 'page' : undefined}
-                      className={`flex w-full items-center gap-2 rounded-control px-2.5 py-2 text-left text-[14px] ${s.id === currentId ? 'bg-gold-tint font-medium text-text' : 'text-muted hover:bg-surface hover:text-text'}`}>
-                      <span className="min-w-0 flex-1 truncate">{s.title || 'Untitled'}</span>
-                      <span className="shrink-0 text-[12px] text-faint">{shortAgo(s.updated)}</span>
-                    </button>
-                  </li>
+                  <SessionRow key={s.id} s={s} current={s.id === currentId} onOpen={() => onOpen(s.id)}
+                    onRename={(t) => rename(s.id, t)} onDelete={() => remove(s.id)} />
                 ))}
               </ul>
             </section>
           );
         })}
         {!sessions.length && <p className="px-2 text-[13px] text-faint">No saved sessions in this folder yet.</p>}
+        {sessions.length > 0 && !shown.length && <p className="px-2 text-[13px] text-faint">No session titles match “{query.trim()}”.</p>}
       </nav>
       <button type="button" onClick={onSettings} aria-current={settingsOpen ? 'page' : undefined}
         className={`mt-2 flex items-center gap-2.5 rounded-control border-t border-border px-2.5 pt-3 pb-2 text-left text-[14px] ${settingsOpen ? 'font-medium text-text' : 'text-muted hover:text-text'}`}>
         <SettingsIcon size={16} />Settings
       </button>
     </aside>
+  );
+}
+
+/** One saved session: open it, or rename or delete it from its "…" menu. */
+function SessionRow({ s, current, onOpen, onRename, onDelete }: {
+  s: SavedSession; current: boolean; onOpen: () => void; onRename: (title: string) => Promise<void>; onDelete: () => Promise<void>;
+}) {
+  const [state, setState] = useState<'idle' | 'menu' | 'rename' | 'confirm'>('idle');
+  const [name, setName] = useState(s.title ?? '');
+  const wrap = useRef<HTMLLIElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const firstItem = useRef<HTMLButtonElement>(null);
+  const title = s.title || 'Untitled';
+  useEffect(() => {
+    if (state === 'idle') return;
+    const away = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) setState('idle'); };
+    document.addEventListener('mousedown', away);
+    return () => document.removeEventListener('mousedown', away);
+  }, [state]);
+  useEffect(() => { if (state === 'menu' || state === 'confirm') firstItem.current?.focus(); }, [state]);
+  const close = () => { setState('idle'); more.current?.focus(); };
+  const escape = (e: React.KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+
+  if (state === 'rename') {
+    const save = async () => { const t = name.replace(/\s+/g, ' ').trim(); if (t && t !== s.title) await onRename(t); close(); };
+    return (
+      <li ref={wrap} className="px-1 py-0.5">
+        <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
+          <label htmlFor={`rename-${s.id}`} className="sr-only">New name for “{title}”</label>
+          <input id={`rename-${s.id}`} autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} onKeyDown={escape}
+            onFocus={(e) => e.target.select()} onBlur={() => void save()}
+            className="w-full rounded-control border border-gold bg-surface px-2 py-1.5 text-[14px] outline-none" />
+        </form>
+      </li>
+    );
+  }
+  return (
+    <li ref={wrap} className="group relative" onKeyDown={state === 'idle' ? undefined : escape}>
+      <div className={`flex items-center rounded-control ${current ? 'bg-gold-tint' : 'hover:bg-surface'}`}>
+        <button type="button" onClick={onOpen} aria-current={current ? 'page' : undefined}
+          className={`flex min-w-0 flex-1 items-center gap-2 rounded-control px-2.5 py-2 text-left text-[14px] ${current ? 'font-medium text-text' : 'text-muted hover:text-text'}`}>
+          <span className="min-w-0 flex-1 truncate">{title}</span>
+          <span className={`shrink-0 text-[12px] text-faint ${state === 'idle' ? 'group-focus-within:hidden group-hover:hidden' : 'hidden'}`}>{shortAgo(s.updated)}</span>
+        </button>
+        <button ref={more} type="button" aria-label={`More for “${title}”`} aria-haspopup="menu" aria-expanded={state === 'menu'}
+          onClick={() => setState(state === 'menu' ? 'idle' : 'menu')}
+          className={`mr-1 shrink-0 rounded-control p-1 text-muted hover:text-text ${state === 'idle' ? 'hidden group-focus-within:block group-hover:block' : ''}`}>
+          <MoreHorizontal size={15} />
+        </button>
+      </div>
+      {state === 'menu' && (
+        <div role="menu" aria-label={`“${title}”`} className="absolute top-full right-0 z-30 mt-1 w-40 rounded-card border border-border bg-surface p-1 shadow-composer">
+          <button ref={firstItem} type="button" role="menuitem" onClick={() => { setName(s.title ?? ''); setState('rename'); }}
+            className="flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-[13px] hover:bg-gold-tint"><Pencil size={13} />Rename</button>
+          <button type="button" role="menuitem" onClick={() => setState('confirm')}
+            className="flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-[13px] text-danger hover:bg-gold-tint"><Trash2 size={13} />Delete</button>
+        </div>
+      )}
+      {state === 'confirm' && (
+        <div role="alertdialog" aria-label="Delete session" aria-describedby={`del-${s.id}`}
+          className="absolute top-full right-0 left-0 z-30 mt-1 rounded-card border border-border bg-surface p-2.5 shadow-composer">
+          <p id={`del-${s.id}`} className="text-[13px]">Delete “{title}”? Its conversation is removed; files it changed stay as they are.</p>
+          <div className="mt-2 flex justify-end gap-1.5">
+            <button ref={firstItem} type="button" onClick={close} className="rounded-control border border-border px-2.5 py-1 text-[13px] hover:border-gold"><X size={12} className="mr-1 inline" />Cancel</button>
+            <button type="button" onClick={() => { void onDelete(); setState('idle'); }} className="rounded-control bg-danger px-2.5 py-1 text-[13px] font-medium text-white"><Trash2 size={12} className="mr-1 inline" />Delete</button>
+          </div>
+        </div>
+      )}
+    </li>
   );
 }
 

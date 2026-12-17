@@ -11,9 +11,9 @@
   --color-border: #e6e0d0;
   --color-text: #14213d;
   --color-muted: #5b6478;
-  --color-faint: #8a93a8;
+  --color-faint: #646c82; /* 4.5:1 or better on every background */
   --color-gold: #b8963e;
-  --color-gold-text: #8a6c22;
+  --color-gold-text: #806423; /* 4.5:1 or better on the sidebar and gold tint */
   --color-gold-tint: #fbf3dc;
   --color-primary: #14213d;
   --color-on-primary: #f5f1e6;
@@ -51,9 +51,9 @@
 }
 
 /* Code highlighting (rehype-highlight / highlight.js classes), in the palette's colours. */
-.markdown .hljs-keyword, .markdown .hljs-built_in, .markdown .hljs-selector-tag { color: var(--color-plan); }
+.markdown .hljs-keyword, .markdown .hljs-built_in, .markdown .hljs-selector-tag { color: var(--color-gold-text); font-weight: 500; } /* teal is for plan mode only */
 .markdown .hljs-string, .markdown .hljs-attr, .markdown .hljs-template-tag { color: var(--color-success); }
-.markdown .hljs-number, .markdown .hljs-literal, .markdown .hljs-symbol { color: var(--color-gold-text); }
+.markdown .hljs-number, .markdown .hljs-literal, .markdown .hljs-symbol { color: var(--color-danger); }
 .markdown .hljs-comment, .markdown .hljs-quote { color: var(--color-faint); font-style: italic; }
 .markdown .hljs-title, .markdown .hljs-section, .markdown .hljs-name { color: var(--color-text); font-weight: 600; }
 .markdown .hljs-type, .markdown .hljs-class, .markdown .hljs-variable { color: var(--color-muted); }

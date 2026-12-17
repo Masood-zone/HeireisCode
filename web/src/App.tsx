@@ -4,7 +4,7 @@
 // Below 1180 px wide the sidebar becomes an icon rail and the panel an overlay (11).
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ImagePlus } from 'lucide-react';
-import { api, hasToken, type ProviderInfo } from './api';
+import { api, hasToken, startFolder, type ProviderInfo } from './api';
 import { useSession, type SessionTarget } from './session';
 import { Wordmark } from './components/Logo';
 import { PlanBanner, TopBar, UltraBanner } from './components/Shell';
@@ -13,7 +13,9 @@ import { Home } from './components/Home';
 import { Conversation } from './components/Conversation';
 import { StatusStrip } from './components/StatusStrip';
 import { Composer, type ComposerHandle } from './components/Composer';
-import { PermissionCard } from './components/Approval';
+import { editable, PermissionCard } from './components/Approval';
+import { ShortcutsDialog } from './components/Shortcuts';
+import { useAttention } from './attention';
 import { ModelPicker, modelLabel } from './components/ModelPicker';
 import { FirstRun } from './components/FirstRun';
 import { SidePanel, type PanelTab } from './components/SidePanel';
@@ -34,7 +36,7 @@ export function useNarrow(): boolean {
 }
 
 export default function App() {
-  const [target, setTarget] = useState<Target>({ key: 0, cwd: null, resume: null });
+  const [target, setTarget] = useState<Target>(() => ({ key: 0, cwd: startFolder(), resume: null }));
   const go = useCallback((t: SessionTarget) => setTarget((cur) => ({ key: cur.key + 1, cwd: t.cwd ?? null, resume: t.resume ?? null })), []);
   if (!hasToken()) return <NoToken />;
   return <><SessionView key={target.key} target={target} go={go} /><UpdateToast /></>;
@@ -51,6 +53,8 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
   const [panel, setPanel] = useState<PanelTab | null>(null);
   const [rewind, setRewind] = useState<'newest' | 'oldest' | null>(null);
   const [railOpen, setRailOpen] = useState(false);
+  const [searchKey, setSearchKey] = useState(0);
+  const [shortcuts, setShortcuts] = useState(false);
   const [providers, setProviders] = useState<ProviderInfo[] | null>(null);
   const composer = useRef<ComposerHandle>(null);
   const drag = useRef(0);
@@ -59,13 +63,35 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented && state.running) { e.preventDefault(); s.stop(); }
+      // Ctrl/Cmd+K: search the sidebar's sessions (opening the sidebar in the narrow layout).
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (narrow) setRailOpen(true);
+        setSearchKey((k) => k + 1);
+      }
+      // ? (outside a text box) or Ctrl/Cmd+/: the keyboard shortcut sheet.
+      if ((e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey && !editable(document.activeElement)) || ((e.ctrlKey || e.metaKey) && e.key === '/')) {
+        e.preventDefault();
+        setShortcuts((v) => !v);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [state.running, s.stop]);
+  }, [state.running, s.stop, narrow]);
 
   const needsKey = !!info?.provider && !info.provider.available;
   useEffect(() => { if (needsKey) api.providers().then((r) => setProviders(r.providers)).catch(() => setProviders([])); }, [needsKey]);
+
+  const firstUser = state.items.find((i) => i.kind === 'user');
+  const title = info?.title ?? (firstUser?.kind === 'user' && firstUser.text ? firstUser.text.split('\n')[0].replace(/\s+/g, ' ').slice(0, 80) : 'New session');
+  const waitingFor = state.pending.find((r) => r.type === 'permission_request') ?? state.pending.find((r) => r.type === 'plan_request');
+  useAttention({
+    title, running: state.running,
+    waiting: waitingFor ? (waitingFor.type === 'plan_request' ? 'plan' : 'approval') : null,
+    waitingText: waitingFor?.type === 'permission_request'
+      ? (waitingFor.preview?.kind === 'command' ? waitingFor.preview.command : waitingFor.subject ? `${waitingFor.title}: ${waitingFor.subject}` : waitingFor.title)
+      : undefined,
+  });
 
   if (s.fatal) return <Centered title="Couldn't open the session" body={s.fatal} />;
 
@@ -75,8 +101,6 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
   const modelSpec = state.model ?? info?.model ?? null;
   const permission = state.pending.find((r) => r.type === 'permission_request');
   const plan = state.pending.find((r) => r.type === 'plan_request');
-  const firstUser = state.items.find((i) => i.kind === 'user');
-  const title = info?.title ?? (firstUser?.kind === 'user' && firstUser.text ? firstUser.text.split('\n')[0].replace(/\s+/g, ' ').slice(0, 80) : 'New session');
   // No key for this session's provider: first run if no provider has one, else a banner (20e).
   const someKey = providers?.some((p) => !p.search && !p.local && p.hasKey) ?? false;
   const firstRun = needsKey && providers !== null && !someKey;
@@ -129,6 +153,7 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
   const sidebarProps = {
     cwd, folderName: info?.folder ?? null, currentId: state.items.length ? info?.id ?? null : null, refreshKey, settingsOpen: view === 'settings',
     onNew: newSession, onOpen: (id: string) => go({ cwd, resume: id }), onProject: (dir: string) => go({ cwd: dir }), onSettings: showSettings,
+    searchKey, onDeleted: (id: string) => { if (id === info?.id) newSession(); },
   };
 
   return (
@@ -147,7 +172,7 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
             <div className="flex h-16 shrink-0 items-center gap-3 border-b border-border px-6">
               <button type="button" onClick={() => setView('session')} className="rounded-control px-2 py-1 text-[14px] text-muted hover:bg-sidebar hover:text-text">← Back to {state.items.length ? 'the session' : 'home'}</button>
             </div>
-            <SettingsPage sessionId={info?.id ?? null} onKeysChanged={() => { void s.refresh(); setProviders(null); }} />
+            <SettingsPage sessionId={info?.id ?? null} onKeysChanged={() => { void s.refresh(); setProviders(null); }} onShortcuts={() => setShortcuts(true)} />
           </>
         ) : firstRun ? (
           <FirstRun preferred={info?.provider?.id ?? null} onConnected={() => void s.refresh()} />
@@ -205,6 +230,9 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
         )}
       </main>
       {rewind && info && <RewindDialog sessionId={info.id} pick={rewind} onClose={() => setRewind(null)} />}
+      {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
+      {/* Tell screen readers when HeireisCode is waiting for an answer. */}
+      <div aria-live="assertive" className="sr-only">{permission ? `HeireisCode needs your approval: ${permission.title}` : plan ? 'The plan is ready for your review.' : ''}</div>
     </div>
   );
 }

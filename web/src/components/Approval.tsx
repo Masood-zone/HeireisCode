@@ -38,7 +38,7 @@ export function permissionReason(r: PermissionRequest, mode: Mode | null): strin
   return 'Auto mode asks before this kind of action.';
 }
 
-const editable = (el: Element | null) => !!el && (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type !== 'button') || (el as HTMLElement).isContentEditable);
+export const editable = (el: Element | null) => !!el && (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type !== 'button') || (el as HTMLElement).isContentEditable);
 
 /** 1/2/3 for a card while focus is on it or on nothing in particular. */
 export function useNumberKeys(card: React.RefObject<HTMLElement | null>, actions: Array<(() => void) | undefined>, enabled = true) {

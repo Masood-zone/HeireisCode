@@ -2,7 +2,8 @@
 // Permissions & thinking, Skills. Keys are pasted once, checked by the server with the provider and
 // saved in ~/.heireischat/config.json; the page only ever sees the masked form.
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Eye, EyeOff, Loader2, Lock, Sparkles } from 'lucide-react';
+import { ExternalLink, Eye, EyeOff, Keyboard, Loader2, Lock, Sparkles } from 'lucide-react';
+import { notificationsSupported, notifyEnabled, setNotify } from '../attention';
 import { api, ApiError, type Mode, type ModelGroup, type ProviderInfo, type SkillInfo, type UserSettings } from '../api';
 import { modelLabel } from './ModelPicker';
 import { MODE_INFO } from './ModePill';
@@ -12,7 +13,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'models', label: 'Models & providers' }, { id: 'permissions', label: 'Permissions & thinking' }, { id: 'skills', label: 'Skills' },
 ];
 
-export function SettingsPage({ sessionId, onKeysChanged }: { sessionId: string | null; onKeysChanged: () => void }) {
+export function SettingsPage({ sessionId, onKeysChanged, onShortcuts }: { sessionId: string | null; onKeysChanged: () => void; onShortcuts?: () => void }) {
   const [tab, setTab] = useState<Tab>('models');
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -36,6 +37,11 @@ export function SettingsPage({ sessionId, onKeysChanged }: { sessionId: string |
                 </li>
               ))}
             </ul>
+            {onShortcuts && (
+              <button type="button" onClick={onShortcuts} className="mt-4 flex w-full items-center gap-2 border-t border-border px-4 pt-4 text-left text-[14px] text-muted hover:text-text">
+                <Keyboard size={15} />Keyboard shortcuts<kbd className="ml-auto rounded border border-border bg-surface px-1.5 font-mono text-[12px]">?</kbd>
+              </button>
+            )}
           </nav>
           <div className="min-w-0 flex-1">
             {err && <p role="alert" className="mb-4 rounded-card bg-danger-tint px-4 py-3 text-[14px] text-danger">{err}</p>}
@@ -179,6 +185,30 @@ function Toggle({ label, note, on, onChange }: { label: string; note: string; on
   );
 }
 
+/** Browser notifications: kept in this browser, not in the settings file the terminal reads. */
+function NotifySection() {
+  const [on, setOn] = useState(notifyEnabled);
+  const [note, setNote] = useState<string | null>(null);
+  const supported = notificationsSupported();
+  const change = async (v: boolean) => {
+    setNote(null);
+    const now = await setNotify(v);
+    setOn(now);
+    if (v && !now) setNote('Your browser blocked notifications for this page. Allow them in its site settings, then try again.');
+  };
+  return (
+    <section>
+      <h2 className="mb-3 font-display text-[18px] font-semibold">Notifications</h2>
+      <div className="overflow-hidden rounded-card border border-border bg-surface">
+        <Toggle label="Notify me when HeireisCode finishes or needs approval"
+          note={supported ? 'Only while you’re in another tab or window. The tab title also shows when it’s working or waiting.' : 'This browser can’t show notifications. The tab title still shows when HeireisCode is working or waiting.'}
+          on={on} onChange={(v) => { if (supported) void change(v); }} />
+      </div>
+      {note && <p role="alert" className="mt-2 text-[13px] text-danger">{note}</p>}
+    </section>
+  );
+}
+
 function PermissionsTab({ settings, save }: { settings: UserSettings; save: (p: Partial<UserSettings>) => Promise<void> }) {
   return (
     <div className="space-y-10">
@@ -203,6 +233,7 @@ function PermissionsTab({ settings, save }: { settings: UserSettings; save: (p: 
           <Toggle label="Summarise long conversations" note="Older messages are summarised automatically when the context is 80% full." on={settings.autoCompact} onChange={(v) => save({ autoCompact: v })} />
         </div>
       </section>
+      <NotifySection />
     </div>
   );
 }

@@ -137,6 +137,7 @@ export function resumeInto(session, d) {
     try { setModel(session, d.model); } catch { /* keep the current model if the saved one can't resolve */ }
   }
   session.todos = d.todos ?? [];
+  if (d.customTitle) session.customTitle = d.customTitle;
   session.messages = [{ role: 'system', content: buildSystemPrompt(session) }, ...d.messages];
   session.modeAnnounced = null; // say the mode again on the next message
   fixDanglingToolCalls(session.messages); // in case it was closed mid-tool

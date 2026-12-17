@@ -261,7 +261,7 @@ export function TasksCard({ todos, live }: { todos: Todo[]; live: boolean }) {
   return (
     <section aria-label="Tasks" className="w-full max-w-sm rounded-card border border-border bg-surface px-4 py-3">
       <header className="mb-2 flex items-center justify-between">
-        <h3 className="font-display text-[15px] font-semibold">Tasks</h3>
+        <h2 className="font-display text-[15px] font-semibold">Tasks</h2>
         <span className="text-[12px] text-muted">{done} of {todos.length}</span>
       </header>
       <ul className="space-y-1.5 text-[14px]">

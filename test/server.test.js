@@ -420,6 +420,48 @@ test('resuming a saved session replays it as events', async () => {
   assert.deepEqual(events[2].display, { kind: 'todos', todos });
 });
 
+test('sessions can be renamed and deleted, open or saved; IDs cannot escape the folder', async () => {
+  script = [{ content: 'Hi.' }];
+  const s = await newSession();
+  await Promise.all([collect(s.id, (e) => e.type === 'turn_end'), api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'first words' } })]);
+  // Open: the summary, an event and the saved file all take the new name.
+  const seen = collect(s.id, (e) => e.type === 'title');
+  assert.equal((await json(`/api/sessions/${s.id}/rename`, { method: 'POST', body: { title: '  Login   limits ' } })).body.title, 'Login limits');
+  assert.equal((await seen).at(-1).title, 'Login limits');
+  assert.equal((await json(`/api/sessions/${s.id}`)).body.title, 'Login limits');
+  assert.equal((await json(`/api/sessions/${s.id}/rename`, { method: 'POST', body: { title: '   ' } })).status, 400);
+  await api(`/api/sessions/${s.id}/close`, { method: 'POST', body: {} });
+  let saved = (await json('/api/sessions')).body.saved;
+  assert.equal(saved.find((x) => x.id === s.id).title, 'Login limits');
+  // Saved: rename the file; a resumed session keeps the name, and a later save does not reset it.
+  assert.equal((await json(`/api/sessions/${s.id}/rename`, { method: 'POST', body: { title: 'Rate limits' } })).status, 200);
+  const again = (await json('/api/sessions', { method: 'POST', body: { resume: s.id } })).body;
+  assert.equal(again.title, 'Rate limits');
+  script = [{ content: 'Again.' }];
+  await Promise.all([collect(s.id, (e, all) => all.filter((x) => x.type === 'turn_end').length === 2), api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'more' } })]);
+  saved = (await json('/api/sessions')).body.saved;
+  assert.equal(saved.find((x) => x.id === s.id).title, 'Rate limits');
+  // Delete closes the open session and removes the file.
+  assert.equal((await json(`/api/sessions/${s.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await json(`/api/sessions/${s.id}`)).status, 404);
+  assert.ok(!(await json('/api/sessions')).body.saved.some((x) => x.id === s.id));
+  assert.equal((await json(`/api/sessions/${s.id}`, { method: 'DELETE' })).status, 404);
+  assert.equal((await json(`/api/sessions/..%2F..%2Fsecret`, { method: 'DELETE' })).status, 400);
+  assert.equal((await json(`/api/sessions/..%2Fx/rename`, { method: 'POST', body: { title: 'x' } })).status, 404);
+});
+
+test('a running session cannot be deleted', async () => {
+  let release;
+  hold = new Promise((r) => { release = r; });
+  const s = await newSession();
+  const started = collect(s.id, (e) => e.type === 'turn_start');
+  await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'wait' } });
+  await started;
+  assert.equal((await json(`/api/sessions/${s.id}`, { method: 'DELETE' })).status, 409);
+  await api(`/api/sessions/${s.id}/interrupt`, { method: 'POST', body: { force: true } });
+  hold = null; release();
+});
+
 test('effort and thinking settings', async () => {
   const s = await newSession();
   let r = await json(`/api/sessions/${s.id}/settings`, { method: 'POST', body: { thinking: false } });

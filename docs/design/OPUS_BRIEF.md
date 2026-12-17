@@ -173,9 +173,9 @@ Build this after the web app works end to end. It wraps the same front end and s
 | `border` | `#E6E0D0` | 1 px hairlines |
 | `text` | `#14213D` | headings and body (Deep Navy) |
 | `muted` | `#5B6478` | secondary text, icons |
-| `faint` | `#8A93A8` | hints, timestamps |
+| `faint` | `#646C82` | hints, timestamps (darkened from `#8A93A8` to meet 4.5:1 on every background) |
 | `gold` | `#B8963E` | logo, icons, focus ring |
-| `goldText` | `#8A6C22` | gold text and links (meets contrast on white) |
+| `goldText` | `#806423` | gold text and links (darkened from `#8A6C22` to meet 4.5:1 on the sidebar and `goldTint` too) |
 | `goldTint` | `#FBF3DC` | selected rows, highlighted items |
 | `primary` | `#14213D` on `#F5F1E6` | primary buttons, send button |
 | `success` / tint | `#3E7A2A` / `#E8F3E1` | success, Auto mode, added diff rows |

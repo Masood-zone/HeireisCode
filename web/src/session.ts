@@ -42,7 +42,7 @@ export function useSession(target: SessionTarget = {}, onTurnEnd?: () => void) {
     if (e.at) setSkew(e.at - Date.now());
     if (e.type === 'turn_start' || e.type === 'turn_error') setSending(false);
     if (e.type === 'turn_end' || e.type === 'turn_error') turnEnded.current?.();
-    if (['turn_end', 'turn_error', 'compacted', 'rewound', 'mode', 'model', 'busy'].includes(e.type)) refreshSoon();
+    if (['turn_end', 'turn_error', 'compacted', 'rewound', 'mode', 'model', 'busy', 'title'].includes(e.type)) refreshSoon();
     dispatchRaw(e);
   }, [refreshSoon]);
 

@@ -193,6 +193,8 @@ What you get:
 
 **Privacy and safety.** The server listens on `127.0.0.1` only, so no other machine can reach it. The link carries a one-time token, so open the tab it launches (or the printed link) and keep that link private, because it can run commands on your computer. Press **Ctrl+C** in the terminal to stop it.
 
+Run `h-chat web` again in another folder and it opens the HeireisCode that is already running on that folder, instead of starting a second one. In the app, press `?` for the keyboard shortcuts; Ctrl/Cmd+K searches your sessions, and Settings can turn on a notification for when a reply finishes or needs approval while you're in another tab.
+
 ## What it can do
 
 It reads, lists and searches files; creates, overwrites, appends to, edits and moves files; runs shell commands (PowerShell on Windows, bash elsewhere); fetches web pages and searches the web. Whether it asks first depends on the permission mode.

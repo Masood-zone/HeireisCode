@@ -63,7 +63,7 @@ export function SidePanel(props: SidePanelProps) {
 
 const Section = ({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) => (
   <section className="border-b border-border px-5 py-4 last:border-b-0">
-    <div className="mb-3 flex items-center justify-between"><h3 className="font-display text-[16px] font-semibold">{title}</h3>{right}</div>
+    <div className="mb-3 flex items-center justify-between"><h2 className="font-display text-[16px] font-semibold">{title}</h2>{right}</div>
     {children}
   </section>
 );

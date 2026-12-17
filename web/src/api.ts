@@ -104,6 +104,7 @@ export type AgentEvent = { seq: number; at: number } & (
   | { type: 'request_closed'; id: string; choice: string }
   | { type: 'rewound'; label: string; turns: number; files: string[]; moved: number; skipped: string[] }
   | { type: 'busy'; what: string | null }
+  | { type: 'title'; title: string }
   | { type: 'btw_start'; id: string; question: string }
   | { type: 'btw_delta'; id: string; text: string }
   | { type: 'btw_end'; id: string; error?: string | null; stopped?: boolean }
@@ -124,17 +125,24 @@ export class ApiError extends Error {
 
 // ── Token ───────────────────────────────────────────────────────────────────
 let token: string | null = null;
+let firstFolder: string | null = null;
 
-/** Read the token from the URL fragment once, then clear it from the address bar. */
+/**
+ * Read the token from the URL fragment once, then clear it from the address bar. A second
+ * `h-chat web` in another folder opens the running server with `&cwd=<that folder>` too.
+ */
 export function takeTokenFromUrl(loc: Location = window.location, hist: History = window.history): boolean {
   const params = new URLSearchParams(loc.hash.replace(/^#/, ''));
   const t = params.get('token');
   if (t) {
     token = t;
+    firstFolder = params.get('cwd') || null;
     hist.replaceState(null, '', loc.pathname + loc.search);
   }
   return !!token;
 }
+/** The folder the opening link asked for, if any (else the server's own folder). */
+export const startFolder = () => firstFolder;
 export const hasToken = () => !!token;
 /** For tests and the desktop shell, which hands the token over directly. */
 export function setToken(t: string | null) { token = t; }
@@ -162,6 +170,8 @@ export const api = {
   listSessions: (cwd?: string | null) => call<{ cwd: string; open: SessionInfo[]; saved: SavedSession[] }>('GET', `/api/sessions${cwd ? `?cwd=${enc(cwd)}` : ''}`),
   createSession: (opts: { resume?: string; model?: string; mode?: Mode; cwd?: string | null } = {}) => call<SessionInfo>('POST', '/api/sessions', opts),
   projects: () => call<{ projects: Project[] }>('GET', '/api/projects'),
+  renameSession: (id: string, title: string, cwd?: string | null) => call<{ ok: true; title: string }>('POST', `/api/sessions/${enc(id)}/rename`, { title, cwd: cwd ?? undefined }),
+  deleteSession: (id: string, cwd?: string | null) => call<{ ok: true }>('DELETE', `/api/sessions/${enc(id)}${cwd ? `?cwd=${enc(cwd)}` : ''}`),
   models: (sessionId: string) => call<{ current: string | null; groups: ModelGroup[] }>('GET', `/api/models?session=${enc(sessionId)}`),
   providerModels: (providerId: string) => call<{ models: ModelInfo[] }>('GET', `/api/providers/${enc(providerId)}/models`),
   compact: (id: string, instructions = '') => call<{ before: number | null; after: number | null; summary: SessionInfo }>('POST', `/api/sessions/${enc(id)}/compact`, { instructions }),

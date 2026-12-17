@@ -27,7 +27,7 @@ import { listTurns, undoFrom, conflictsFrom, checkpoints } from './checkpoint.js
 import { askAside } from './btw.js';
 import { checkForUpdate, installedState } from './update.js';
 import { HOME, USER_SETTINGS } from './config.js';
-import { listSessions, loadSession, findSession, listProjects } from './sessions.js';
+import { listSessions, loadSession, findSession, listProjects, saveSession, renameSession, deleteSession } from './sessions.js';
 import { getProviders, pinnedContextWindow } from './providers.js';
 import { verifyKey, modelsFor, effortFields, requestsLastMinute, isAbort } from './api.js';
 import { supportsVision, IMAGES_DIR } from './attachments.js';
@@ -113,7 +113,7 @@ export async function startServer(opts = {}) {
     return {
       id: entry.id, cwd: s.cwd, cwdShort: shortPath(s.cwd), folder: path.basename(s.cwd), branch: gitBranch(s.cwd),
       empty: isEmptyFolder(s.cwd),
-      title: first ? titleOf(first.content) : null,
+      title: s.customTitle || (first ? titleOf(first.content) : null),
       model: s.modelSpec, mode: s.permissions.mode, running: entry.running,
       effort: s.effort ?? null, thinking: !!s.thinking, autoThinking: s.autoThinking !== false,
       effortLevels: effortLevelsFor(s.provider, s.model),
@@ -385,6 +385,35 @@ export async function startServer(opts = {}) {
         try { entry = await openSession({ resume: body?.resume, model: body?.model ? String(body.model) : undefined, mode, dir: body?.cwd }); }
         catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, e.message); }
         return send(res, 201, summary(entry));
+      }
+      // Rename and delete work on saved sessions too, so they look the session up by folder as well.
+      if (parts.length === 3 && parts[2] === 'rename' && m === 'POST') {
+        const title = String(body?.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        if (!title) throw new HttpError(400, 'Give the session a name.');
+        const live = open.get(parts[1]);
+        if (live) {
+          live.session.customTitle = title;
+          try { saveSession(live.session); } catch { /* the new name still applies here */ }
+          emitTo(live, { type: 'title', title });
+          return send(res, 200, { ok: true, title });
+        }
+        try { renameSession(folder(body?.cwd), parts[1], title); }
+        catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(404, 'No saved session with that ID.'); }
+        return send(res, 200, { ok: true, title });
+      }
+      if (parts.length === 2 && m === 'DELETE') {
+        const live = open.get(parts[1]);
+        if (live?.running) throw new HttpError(409, 'Stop the reply before deleting this session.');
+        const dir = live ? live.session.cwd : folder(url.searchParams.get('cwd'));
+        if (live) {
+          interrupt(live, true);
+          for (const c of live.clients) c.end();
+          open.delete(live.id);
+        }
+        let gone;
+        try { gone = deleteSession(dir, parts[1]); } catch { throw new HttpError(400, 'Bad session ID.'); }
+        if (!gone && !live) throw new HttpError(404, 'No saved session with that ID.');
+        return send(res, 200, { ok: true });
       }
       const entry = entryFor(parts[1]);
       const action = parts[2];
