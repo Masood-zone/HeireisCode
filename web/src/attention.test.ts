@@ -44,7 +44,7 @@ describe('notifications', () => {
     await setNotify(true);
     const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
     const { rerender } = renderHook((p: Parameters<typeof useAttention>[0]) => useAttention(p),
-      { initialProps: { title: 'Rate limits', running: true, waiting: null } });
+      { initialProps: { title: 'Rate limits', running: true, waiting: null } as Parameters<typeof useAttention>[0] });
     expect(document.title).toBe('● Rate limits · HeireisCode');
     rerender({ title: 'Rate limits', running: true, waiting: 'approval', waitingText: 'Run npm test' });
     expect(shown.at(-1)).toEqual({ title: 'HeireisCode needs your approval', body: 'Run npm test' });

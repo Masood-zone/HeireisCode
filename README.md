@@ -132,6 +132,8 @@ This starts HeireisCode on your own computer and opens it in your browser: the s
 
 Options: `--port 5000` (default 4517; any free port if busy) and `--no-open` (print the link instead of opening the browser).
 
+Run `h-chat web` again in another folder and it opens the HeireisCode that is already running on that folder, instead of starting a second one. In the app, press `?` for the keyboard shortcuts; Ctrl/Cmd+K searches your sessions, and Settings can turn on a notification for when a reply finishes or needs approval while you're in another tab.
+
 ## What it can do
 
 It reads, lists and searches files; creates, overwrites, appends to, edits and moves files; runs shell commands (PowerShell on Windows, bash elsewhere); fetches web pages and searches the web. Whether it asks first depends on the permission mode.

@@ -88,7 +88,9 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
   useAttention({
     title, running: state.running,
     waiting: waitingFor ? (waitingFor.type === 'plan_request' ? 'plan' : 'approval') : null,
-    waitingText: waitingFor?.type === 'permission_request' ? waitingFor.title : undefined,
+    waitingText: waitingFor?.type === 'permission_request'
+      ? (waitingFor.preview?.kind === 'command' ? waitingFor.preview.command : waitingFor.subject ? `${waitingFor.title}: ${waitingFor.subject}` : waitingFor.title)
+      : undefined,
   });
 
   if (s.fatal) return <Centered title="Couldn't open the session" body={s.fatal} />;
