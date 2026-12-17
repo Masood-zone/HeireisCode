@@ -30,7 +30,8 @@ import { HOME, USER_SETTINGS } from './config.js';
 import { listSessions, loadSession, findSession, listProjects, saveSession, renameSession, deleteSession } from './sessions.js';
 import { getProviders, pinnedContextWindow } from './providers.js';
 import { verifyKey, modelsFor, effortFields, requestsLastMinute, isAbort } from './api.js';
-import { supportsVision, IMAGES_DIR } from './attachments.js';
+import { supportsVision, IMAGES_DIR, imageMime, MAX_ATTACHMENT_BYTES } from './attachments.js';
+import { inspectFile, attachmentBlock, nativePdf, uploadDir, UPLOADS_DIR, fmtBytes } from './files.js';
 import { loadCredentials, saveKey, removeKeys, maskKey, loginTarget, EXTRA_LOGINS } from './auth.js';
 import { fileSuggestions } from './suggest.js';
 import { MODES } from './permissions.js';
@@ -44,6 +45,8 @@ export const TOKEN_HEADER = 'x-heireis-token';
 const MAX_BODY = 40 * 1024 * 1024; // a prompt may carry pasted images
 const MAX_IMAGE = 20 * 1024 * 1024;
 const MAX_DROPPED_FILE = 2 * 1024 * 1024;
+/** One uploaded file may be this big ("maxUploadBytes" in settings changes it). */
+export const DEFAULT_MAX_UPLOAD = 512 * 1024 * 1024;
 const IMAGE_MIME = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' };
 const REPLAY = 2000; // events kept per session so a reconnecting page can catch up
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
@@ -94,6 +97,8 @@ export async function startServer(opts = {}) {
 
   /** id → { session, seq, events[], clients:Set, pending:Map, controller, running, queue } */
   const open = new Map();
+  /** Uploaded files waiting to be sent with a message: id → { id, name, path, kind, mime, size, info, text, textPath, note, pages }. */
+  const uploads = new Map();
   let port = 0;
 
   // While a reply runs, tell the page how the shared request queue looks (at most once a second).
@@ -219,10 +224,68 @@ export async function startServer(opts = {}) {
       blocks.push(`<file path="${name.replace(/"/g, "'")}" source="dropped by the user">\n${text}\n</file>`);
       notes.push(`Attached ${name}`);
     }
+    const documents = [];
+    const ids = Array.isArray(body?.uploads) ? body.uploads.slice(0, 50).map(String) : [];
+    let total = 0;
+    for (const id of ids) {
+      const rec = uploads.get(id);
+      if (!rec) throw new HttpError(400, 'An attached file is no longer available. Attach it again.');
+      total += rec.size;
+      if (total > MAX_ATTACHMENT_BYTES) throw new HttpError(413, `The attachments add up to more than ${fmtBytes(MAX_ATTACHMENT_BYTES)}.`);
+      if (rec.kind === 'image' && imageMime(rec.name)) {
+        images.push({ path: rec.path, mime: imageMime(rec.name) });
+        notes.push(`Attached image ${rec.name}`);
+      } else {
+        blocks.push(attachmentBlock(rec, { provider: session.provider }));
+        if (nativePdf(session.provider, rec)) documents.push({ path: rec.path, mime: 'application/pdf', textPath: rec.textPath });
+        notes.push(`Attached ${rec.name}${rec.info ? ` (${rec.info})` : ''}`);
+      }
+      // The model may page through long extracted text with read_file.
+      if (!session.readRoots.includes(UPLOADS_DIR)) session.readRoots = [...session.readRoots, UPLOADS_DIR];
+    }
+    for (const id of ids) { const rec = uploads.get(id); if (rec) rec.text = null; } // the text now lives in the message
     if (images.length && !supportsVision(session.provider, session.model)) {
       notes.push(`${session.model} can't read images: it is only told that ${images.length === 1 ? 'an image was' : `${images.length} images were`} attached.`);
     }
-    return { images, blocks, notes };
+    return { images, blocks, notes, documents };
+  }
+
+  /**
+   * POST /api/uploads: the raw file as the body (Content-Type application/octet-stream, its name in
+   * X-File-Name, URI-encoded). A plain HTML form can send neither, so another site can't post here.
+   * The file is saved under ~/.heireischat/uploads/<id>/, read, and described in the reply.
+   */
+  async function upload(req, res) {
+    if (!/^application\/octet-stream\b/i.test(String(req.headers['content-type'] ?? ''))) throw new HttpError(415, 'Send the file as application/octet-stream.');
+    let name;
+    try { name = decodeURIComponent(String(req.headers['x-file-name'] ?? '')); } catch { throw new HttpError(400, 'Bad X-File-Name header.'); }
+    name = path.basename(name).replace(/[\x00-\x1f<>:"/\\|?*]/g, '_').trim().slice(0, 120);
+    if (!name || name === '.' || name === '..') throw new HttpError(400, 'Name the file in the X-File-Name header.');
+    const limit = Number(settings().maxUploadBytes) > 0 ? Number(settings().maxUploadBytes) : DEFAULT_MAX_UPLOAD;
+    const declared = Number(req.headers['content-length']);
+    if (declared > limit) throw new HttpError(413, `${name} is ${fmtBytes(declared)}; files can be up to ${fmtBytes(limit)}.`);
+    const id = crypto.randomBytes(9).toString('hex');
+    const dir = uploadDir(id);
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, name);
+    const out = fs.createWriteStream(file);
+    let size = 0;
+    try {
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > limit) throw new HttpError(413, `${name} is over ${fmtBytes(limit)}.`);
+        if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+      }
+      await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
+    } catch (e) {
+      out.destroy();
+      fs.rmSync(dir, { recursive: true, force: true });
+      throw e;
+    }
+    if (!size) { fs.rmSync(dir, { recursive: true, force: true }); throw new HttpError(400, `${name} is empty.`); }
+    const rec = { id, name, path: file, ...(await inspectFile(file, name)) };
+    uploads.set(id, rec);
+    return send(res, 201, { id, name, size: rec.size, mime: rec.mime, kind: rec.kind, info: rec.info, note: rec.note, pages: rec.pages ?? null });
   }
 
   function startTurn(entry, text, body = {}) {
@@ -235,13 +298,16 @@ export async function startServer(opts = {}) {
     const expanded = expandSlash(session, raw);
     const prepared = prepareInput(session, expanded?.text ?? raw);
     const content = att.blocks.length ? `${prepared.content}\n\n${att.blocks.join('\n\n')}` : prepared.content;
+    const input = att.images.length || att.documents.length
+      ? { text: content, ...(att.images.length ? { images: att.images } : {}), ...(att.documents.length ? { documents: att.documents } : {}) }
+      : content;
     const notes = [...prepared.notes, ...att.notes];
     const controller = new AbortController();
     entry.controller = controller;
     entry.running = true;
     emitTo(entry, { type: 'turn_start', text: raw, notes, expanded: expanded?.kind ?? null });
     const io = { emit: (e) => { if (entry.controller === controller) emitTo(entry, e); }, request: requester(entry, controller.signal) };
-    const turn = runTurn(session, att.images.length ? { text: content, images: att.images } : content, io, controller.signal);
+    const turn = runTurn(session, input, io, controller.signal);
     entry.turn = turn;
     turn.then(
       (stats) => { if (entry.controller === controller) emitTo(entry, { type: 'turn_end', stats: turnStats(stats) }); },
@@ -376,6 +442,13 @@ export async function startServer(opts = {}) {
   async function api(req, res, url) {
     const parts = url.pathname.split('/').filter(Boolean).slice(1); // drop "api"
     const m = req.method;
+    // An upload streams its raw bytes: it is read before (instead of) the JSON body.
+    if (m === 'POST' && parts[0] === 'uploads' && parts.length === 1) return upload(req, res);
+    if (m === 'DELETE' && parts[0] === 'uploads' && parts.length === 2) {
+      const rec = uploads.get(parts[1]);
+      if (rec) { uploads.delete(parts[1]); fs.rmSync(path.dirname(rec.path), { recursive: true, force: true }); }
+      return send(res, 200, { ok: true });
+    }
     const body = m === 'POST' || m === 'PUT' ? await readJson(req) : null;
 
     if (m === 'GET' && parts[0] === 'health') return send(res, 200, { ok: true, cwd });
@@ -425,6 +498,10 @@ export async function startServer(opts = {}) {
           for (const c of live.clients) c.end();
           open.delete(live.id);
         }
+        // Files uploaded for this conversation go with it.
+        let messages = live?.session.messages ?? [];
+        if (!live) { try { messages = loadSession(dir, parts[1]).messages ?? []; } catch { /* not saved, or a bad ID (refused below) */ } }
+        removeUploads(messages);
         let gone;
         try { gone = deleteSession(dir, parts[1]); } catch { throw new HttpError(400, 'Bad session ID.'); }
         if (!gone && !live) throw new HttpError(404, 'No saved session with that ID.');
@@ -775,6 +852,19 @@ function isEmptyFolder(dir) {
 }
 
 /** Context and usage numbers for the Session panel (18). */
+/** Delete the upload folders a conversation's messages point to. */
+function removeUploads(messages) {
+  const root = UPLOADS_DIR + path.sep;
+  const ids = new Set();
+  const re = new RegExp(`${root.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}([0-9a-f]{18})`, 'g');
+  for (const m of messages ?? []) {
+    const text = typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '');
+    for (const x of text.matchAll(re)) ids.add(x[1]);
+    for (const a of [...(m.images ?? []), ...(m.documents ?? [])]) { const x = /([0-9a-f]{18})/.exec(path.relative(UPLOADS_DIR, a.path ?? '')); if (x && String(a.path).startsWith(root)) ids.add(x[1]); }
+  }
+  for (const id of ids) fs.rmSync(uploadDir(id), { recursive: true, force: true });
+}
+
 /** The shared request queue of a session's key, for the side panel. */
 function rateOf(s) {
   if (!s.provider?.rpm) return { rateWaiting: 0, rateByWho: null };
@@ -927,8 +1017,9 @@ export function replayEvents(messages, agents = []) {
     if (m.role === 'user') {
       const raw = typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.filter((x) => x?.type === 'text').map((x) => x.text).join('\n') : String(m.content?.text ?? '');
       if (/^<verify>/.test(raw.trim())) continue; // the post-edit check talking to the model
-      const notes = [...raw.matchAll(/<file path="([^"]+)"/g)].map((x) => `Attached ${x[1]}`);
-      const text = raw.replace(/<system-note>[\s\S]*?<\/system-note>/g, '').replace(/\n*<(file|folder)\b[\s\S]*?<\/\1>/g, '').trim();
+      const notes = [...raw.matchAll(/<file path="([^"]+)"/g)].map((x) => `Attached ${x[1]}`)
+        .concat([...raw.matchAll(/<attachment name="([^"]+)"[^>]*?(?: info="([^"]*)")?>/g)].map((x) => `Attached ${x[1]}${x[2] ? ` (${x[2]})` : ''}`));
+      const text = raw.replace(/<system-note>[\s\S]*?<\/system-note>/g, '').replace(/\n*<(file|folder|attachment)\b[\s\S]*?<\/\1>/g, '').trim();
       if (!text && !notes.length) continue;
       end();
       out.push({ type: 'turn_start', text, notes, expanded: null, replayed: true });

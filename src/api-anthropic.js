@@ -10,6 +10,7 @@
 //   - effort (output_config.effort) for /effort.
 // It returns the same shape as api.js streamChat, so the agent loop doesn't know the difference.
 // The rest of the app keeps OpenAI-style messages; they are converted here.
+import fs from 'node:fs';
 import { dataUrl } from './attachments.js';
 import { acquire } from './ratelimit.js';
 
@@ -90,6 +91,12 @@ export function toAnthropic(messages) {
     flush();
     if (m.role === 'user') {
       const blocks = [{ type: 'text', text: textOf(m.content) || '(empty message)' }];
+      for (const doc of m.documents ?? []) {
+        let data = null;
+        try { data = fs.readFileSync(doc.path).toString('base64'); } catch { /* gone */ }
+        if (data) blocks.push({ type: 'document', source: { type: 'base64', media_type: doc.mime ?? 'application/pdf', data } });
+        else blocks[0].text += `\n\n[document no longer available: ${doc.path}]`;
+      }
       for (const img of m.images ?? []) {
         const url = dataUrl(img);
         const match = url && /^data:([^;]+);base64,(.*)$/s.exec(url);

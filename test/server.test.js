@@ -622,3 +622,62 @@ test('agent types are listed with the folders custom ones load from', async () =
   assert.equal(r.limits.maxInfantry, 3);
   fs.rmSync(path.join(project, '.heireischat'), { recursive: true });
 });
+
+// ── Uploads (attach any file) ───────────────────────────────────────────────
+const uploadRaw = (name, data, headers = {}) => fetch(`${base}/api/uploads`, {
+  method: 'POST',
+  headers: { [TOKEN_HEADER]: srv.token, 'content-type': 'application/octet-stream', ...(name == null ? {} : { 'x-file-name': encodeURIComponent(name) }), ...headers },
+  body: data,
+});
+
+test('uploads: a 50 MB binary streams to disk; requests without the octet-stream type or a name are refused', async () => {
+  const big = Buffer.alloc(50 * 1024 * 1024, 7);
+  const r = await uploadRaw('model weights.bin', big);
+  assert.equal(r.status, 201);
+  const up = await r.json();
+  assert.equal(up.size, big.length);
+  assert.equal(up.kind, 'binary');
+  assert.equal(up.name, 'model weights.bin');
+  assert.equal((await uploadRaw('x.txt', 'hi', { 'content-type': 'text/plain' })).status, 415);
+  assert.equal((await uploadRaw(null, 'hi')).status, 400);
+  assert.equal((await uploadRaw('../../etc/passwd', 'root')).status, 201); // the name is reduced to its last part
+  const noToken = await fetch(`${base}/api/uploads`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-file-name': 'a' }, body: 'x' });
+  assert.equal(noToken.status, 401);
+  assert.equal((await api(`/api/uploads/${up.id}`, { method: 'DELETE' })).status, 200);
+});
+
+test('uploads: a message carries their content; deleting the session deletes the files', async () => {
+  const { makeXlsx, makePdf } = await import('./fixtures/office.js');
+  const xls = await (await uploadRaw('prices.xlsx', makeXlsx({ Prices: [['Item', 'Price'], ['Tea', 3]] }))).json();
+  const pdf = await (await uploadRaw('notes.pdf', makePdf(['Meeting on Friday']))).json();
+  const png = await (await uploadRaw('shot.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]))).json();
+  assert.deepEqual([xls.kind, pdf.kind, png.kind], ['xlsx', 'pdf', 'image']);
+  assert.match(pdf.info, /^1 page/);
+  script = [{ content: 'Got them.' }];
+  const s = await newSession();
+  const [events] = await Promise.all([
+    collect(s.id, (e) => e.type === 'turn_end'),
+    api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'read these', uploads: [xls.id, pdf.id, png.id] } }),
+  ]);
+  const start = events.find((e) => e.type === 'turn_start');
+  assert.deepEqual(start.notes.slice(0, 3), [`Attached prices.xlsx (${xls.info})`, `Attached notes.pdf (${pdf.info})`, 'Attached image shot.png']);
+  const user = lastChat.messages.find((m) => m.role === 'user');
+  const text = Array.isArray(user.content) ? user.content.map((p) => p.text ?? '').join('') : user.content;
+  assert.match(text, /<attachment name="prices\.xlsx" kind="xlsx"[^>]*>\n## Sheet: Prices[\s\S]*Tea\t3/);
+  assert.match(text, /<attachment name="notes\.pdf" kind="pdf"[^>]*>\n--- Page 1 ---\nMeeting on Friday/);
+  assert.ok(Array.isArray(user.content) && user.content.some((p) => p.type === 'image_url'), 'the picture goes as an image');
+  // A used or unknown upload id is refused rather than silently dropped.
+  assert.equal((await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'again', uploads: ['nope'] } })).status, 400);
+  // Resumed later, the user message shows the attachment notes, not the extracted text.
+  await api(`/api/sessions/${s.id}/close`, { method: 'POST', body: {} });
+  await json('/api/sessions', { method: 'POST', body: { resume: s.id } });
+  const replay = await collect(s.id, (e) => e.type === 'turn_end');
+  const replayStart = replay.find((e) => e.type === 'turn_start');
+  assert.equal(replayStart.text, 'read these');
+  assert.deepEqual(replayStart.notes, [`Attached prices.xlsx (${xls.info})`, `Attached notes.pdf (${pdf.info})`]);
+  // Deleting the conversation removes its uploaded files.
+  const dirs = () => fs.readdirSync(path.join(tmp, 'home', 'uploads'));
+  assert.ok(dirs().includes(xls.id) && dirs().includes(png.id));
+  assert.equal((await api(`/api/sessions/${s.id}`, { method: 'DELETE' })).status, 200);
+  assert.ok(!dirs().includes(xls.id) && !dirs().includes(pdf.id) && !dirs().includes(png.id));
+});

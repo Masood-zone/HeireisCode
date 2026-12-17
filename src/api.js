@@ -1,4 +1,5 @@
 // Streaming chat-completions client for any OpenAI-compatible provider (see providers.js).
+import fs from 'node:fs';
 import axios from 'axios';
 import { contentWithImages, supportsVision } from './attachments.js';
 import { acquire, usedLastMinute } from './ratelimit.js';
@@ -107,6 +108,14 @@ export async function fetchModelInfo(provider, model) {
   }
 }
 
+/** The extracted text of a PDF that was sent to Claude natively, for any other model. */
+function documentText(d) {
+  let t = '';
+  try { t = fs.readFileSync(d.textPath, 'utf8'); } catch { return `<document path="${d.path}">(the extracted text is no longer available)</document>`; }
+  const cap = 100_000;
+  return `<document path="${d.path}">\n${t.length > cap ? `${t.slice(0, cap)}\n… (read the rest from ${d.textPath})` : t}\n</document>`;
+}
+
 /** True if s parses as a JSON object (what the API requires for tool-call arguments). */
 export function isJsonObject(s) {
   try { const v = JSON.parse(s); return v !== null && typeof v === 'object' && !Array.isArray(v); } catch { return false; }
@@ -125,9 +134,12 @@ export function sanitize(messages, { keepReasoning = false, vision = false } = {
   return messages.map((m, i) => {
     // Pasted images are kept as file paths in the history and sent as content parts (or a note
     // when the model can't read images).
-    if (m.role === 'user' && m.images) {
-      const { images, ...rest } = m;
-      return { ...rest, content: contentWithImages(m.content, images, { vision }) };
+    if (m.role === 'user' && (m.images || m.documents)) {
+      const { images, documents, ...rest } = m;
+      // A PDF sent to Claude as a document: other providers get its extracted text instead.
+      let text = m.content;
+      for (const d of documents ?? []) text = `${text}\n\n${documentText(d)}`;
+      return { ...rest, content: images ? contentWithImages(text, images, { vision }) : text };
     }
     if (m.role !== 'assistant') return m;
     let out = m;

@@ -135,6 +135,8 @@ export function expandChips(text, attachments, cwd = process.cwd()) {
       notes.push(`Attached image ${a.name}`);
       return;
     }
+    // Read beforehand by files.js prepareDroppedFiles (PDF, Office, zip, media…).
+    if (a.block) { blocks.push(a.block); notes.push(`Attached ${a.name}${a.info ? ` (${a.info})` : ''}`); return; }
     let buf;
     try { buf = fs.readFileSync(a.path); } catch { notes.push(`Could not read ${a.path}`); return; }
     if (looksBinary(buf)) { notes.push(`${a.name} is a binary file; only its path was sent`); blocks.push(`<file path="${a.path}">(binary file, content not included)</file>`); return; }

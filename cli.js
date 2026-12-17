@@ -21,6 +21,7 @@ import { HOOK_EVENTS } from './src/hooks.js';
 import { getProviders, pinnedContextWindow } from './src/providers.js';
 import { poolProviders, testKeys } from './src/keys.js';
 import { listAgents } from './src/forces.js';
+import { prepareDroppedFiles, UPLOADS_DIR } from './src/files.js';
 import { queueState } from './src/ratelimit.js';
 import { SKILL_TEMPLATE, loadSkills } from './src/skills.js';
 import { installSkills, removeSkill } from './src/skillinstall.js';
@@ -1500,6 +1501,7 @@ async function main() {
       if (fits) userEcho(t, session.permissions.mode);
     }
     // Chips from pastes ([Image #1], [Pasted text #2 +40 lines]) become their content.
+    if (pasted.length && (await prepareDroppedFiles(pasted)) && !session.readRoots.includes(UPLOADS_DIR)) session.readRoots = [...session.readRoots, UPLOADS_DIR];
     const chips = pasted.length ? expandChips(input, pasted, session.cwd) : null;
     pasted = [];
     if (chips) input = chips.text;

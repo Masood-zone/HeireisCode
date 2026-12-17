@@ -148,6 +148,8 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
   // userInput: the message text, or { text, images: [{ path, mime }] } for a message with pictures.
   const userText = typeof userInput === 'string' ? userInput : String(userInput?.text ?? '');
   const images = typeof userInput === 'object' && Array.isArray(userInput?.images) && userInput.images.length ? userInput.images : null;
+  // PDFs Claude reads natively: [{ path, mime, textPath }] (see files.js nativePdf).
+  const documents = typeof userInput === 'object' && Array.isArray(userInput?.documents) && userInput.documents.length ? userInput.documents : null;
   const emit = io.emit ?? (() => {});
   const stats = { requests: 0, inTokens: 0, outTokens: 0, cachedTokens: 0, retries: 0, fallback: null, ms: 0, interrupted: false, blocked: false, result: '' };
   const totals = (session.totals ??= { requests: 0, inTokens: 0, outTokens: 0, cachedTokens: 0, retries: 0, fallbacks: 0, turns: 0 });
@@ -183,6 +185,7 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
   }
   const userMessage = { role: 'user', content };
   if (images) userMessage.images = images;
+  if (documents) userMessage.documents = documents;
   session.messages.push(userMessage);
   save();
 
