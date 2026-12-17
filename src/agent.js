@@ -16,6 +16,14 @@
 //   { type: 'notice', level: 'info'|'warn'|'error', text }
 //   { type: 'compacted', before, after }          older history was replaced by a summary
 //   { type: 'mode', mode }                        the permission mode changed (a plan was approved)
+//   { type: 'agent_start', id, rank, agentType, description, parentId, files, access, model, prompt }
+//                                                 a Cavalry general or Infantry soldier was sent (forces.js)
+//   { type: 'agent_status', id, state, step, requests }
+//                                                 state: queued | working | waiting_for_rate |
+//                                                 waiting_for_approval | done | failed | stopped
+//   { type: 'agent_end', id, state, report, changedFiles, stats }
+// Events that happen inside an agent carry agent: { id, rank, parentId }; events without it are the
+// main session's own.
 import { streamChat, isAbort, DEFAULT_IDLE_MS } from './api.js';
 import { enabledToolSchemas, runTool, runCheckCommand, describeCall, LABELS } from './tools.js';
 import { keysFor, resolveTarget, replyLimit } from './providers.js';
@@ -24,6 +32,8 @@ import { WRITE_TOOLS } from './permissions.js';
 import { shouldCompact, compactHistory, isContextOverflow, shouldPrune, pruneToolResults, estimateTokens } from './compact.js';
 import { triage, turnSettings } from './triage.js';
 import { beginTurn, endTurn } from './checkpoint.js';
+import { deploy, resetTurnCount } from './forces.js';
+import { agentKeys } from './keys.js';
 
 export { replyLimit };
 
@@ -70,6 +80,7 @@ Use the tools to work on the project. Rules:
 - Look before you act: read a file before editing it; don't guess about code you haven't seen.
 - Change files with edit_file (exact old_text, or several edits in one call); create files with write_file.${chunking ? '\n- Replies are short: write files over ~250 lines in parts (write_file, then append_file).' : ''}
 - Call tools that don't depend on each other in the same reply.
+- Delegate big or separable work: send_infantry (one task; access "read" to explore, "write" with the files it owns), send_cavalry (a large objective). Do small edits yourself.
 - For tasks with 3+ steps, keep a list with todo_write.
 - The permission mode is given in a <system-note>; follow the latest one. If the user denies an action, respect it.
 - Paths are relative to the project root.
@@ -82,7 +93,7 @@ Rules:
 - Use tools to look at the project instead of guessing. Read a file before editing it.
 - Prefer edit_file for changes to existing files (use its edits list for several changes to one file); use write_file for new files.${chunking ? '\n- Your output per reply is limited. For a file longer than about 250 lines, write_file the first part, then add the rest with append_file in later calls.' : ''}
 - When tool calls don't depend on each other (reading several files, several searches), make them all in the same reply: they run at the same time.
-- For a broad question that would take many reads to answer, use the task tool: a sub-agent explores and returns a short report, keeping your context small.
+- Delegate when it helps: for a broad question that would take many reads, send a read-only Infantry scout (send_infantry, access "read"); for independent pieces of a change, send Infantry with access "write" and the files each one owns; for a large multi-part objective, send a Cavalry general (send_cavalry). Agents return only a report, keeping your context small. Do small or tightly connected edits yourself.
 - When building something with several files (e.g. index.html, styles.css, script.js), create every file the others reference.
 - Project structure matters to this user. Before creating files in an existing project, look at its layout (list_dir with depth 3) and put new code where code of the same kind already lives, using the same naming style. Keep layers separate: thin routes/pages, input handling in controllers or route handlers, domain logic in services, queries in repositories or the ORM client, types per feature. Use kebab-case file names unless the project already uses another convention. Load the project-architecture skill when creating a project or adding folders.
 - When asked to improve, refactor, clean up, organize or restructure existing work, load the project-architecture skill and follow its restructure playbook: survey the whole tree first, list concrete problems with paths, then actually make the changes (move_file for moves, then fix every import it reports), remove verified duplicates and leftovers, run the type-check/build/tests, and update HEIREIS.md to match. Don't stop at suggestions or cosmetic edits.
@@ -124,7 +135,7 @@ const NO_HOOKS = { blocked: false, warnings: [], messages: [], context: [] };
 const hooks = (session, event, payload, names) => (session.isSubagent ? NO_HOOKS : runHooks(event, payload, hookCtx(session, names)));
 
 /** Tools that only read, and so may run at the same time when one reply asks for several. */
-const PARALLEL_TOOLS = new Set(['read_file', 'list_dir', 'search', 'web_fetch', 'web_search', 'task']);
+const PARALLEL_TOOLS = new Set(['read_file', 'list_dir', 'search', 'web_fetch', 'web_search', 'task', 'send_cavalry', 'send_infantry']);
 
 /**
  * Run one user turn. Mutates `session.messages`.
@@ -181,7 +192,7 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
     if (level === 'simple' && (session.thinking || session.effort !== 'low')) emit({ type: 'notice', level: 'info', text: 'Quick edit: skipping extended thinking' });
     if (level === 'deep') emit({ type: 'notice', level: 'info', text: 'Thinking carefully on this one' });
   }
-  if (!session.isSubagent) beginTurn(session, userText);
+  if (!session.isSubagent) { beginTurn(session, userText); resetTurnCount(session); }
 
   const ctx = {
     cwd: session.cwd,
@@ -242,7 +253,11 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
       const tune = turnSettings(session, level, step);
       const sendTo = (t) => streamChat({
           provider: t.provider,
-          keys: keysFor(t.provider, session.providers, settings),
+          keys: agentKeys({
+            provider: t.provider, providers: session.providers, settings, priority: session.rate?.priority ?? 0,
+            mainKey: (session.root ?? session).provider?.apiKey ?? null, fallbackKeys: keysFor(t.provider, session.providers, settings),
+          }),
+          rate: session.rate ?? { priority: 0 },
           model: t.model,
           messages: session.messages,
           tools,
@@ -419,7 +434,10 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
       }
       emit({ type: 'tool_result', id: call.id, name, summary: res.summary, isError: !!res.isError, content: String(res.result), ...(res.display ? { display: res.display } : {}) });
       session.messages.push({ role: 'tool', tool_call_id: call.id, content: String(res.result) });
-      if (!res.isError && WRITE_TOOLS.has(name)) wroteFiles = true;
+      if (!res.isError && WRITE_TOOLS.has(name)) {
+        wroteFiles = true;
+        session.onWrite?.(name === 'move_file' ? p.args.to : p.args.path);
+      }
       if (res.finalText) stats.result = res.finalText;
       if (res.stopTurn) stop = true;
     }
@@ -440,7 +458,11 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
     }
     let res;
     try {
-      res = name === 'task' ? await runSubagent(session, args, { signal, emit, stats, deny: session.permissions?.deny }) : await runTool(name, args, ctx);
+      const forcesIo = { emit, request: io.request, ask: io.ask, select: io.select, stats, signal };
+      if (name === 'task') res = await deploy(session, 'infantry', { ...args, access: 'read' }, forcesIo);
+      else if (name === 'send_cavalry') res = await deploy(session, 'cavalry', args, forcesIo);
+      else if (name === 'send_infantry') res = await deploy(session, 'infantry', args, forcesIo);
+      else res = await runTool(name, args, ctx);
     } catch (e) {
       if (isAbort(e)) return { summary: 'Interrupted', result: 'Interrupted by user.', isError: true };
       res = { summary: `Error: ${String(e.message).slice(0, 120)}`, result: `Error: ${e.message}`, isError: true };
@@ -484,50 +506,14 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
   }
 }
 
-// ── Sub-agents (the task tool) ──────────────────────────────────────────────
-const SUBAGENT_PROMPT = (cwd) => `You are a research sub-agent of HeireisChat, a coding assistant. Another agent gave you a question about the project at ${cwd}.
-Explore with your read-only tools (read_file, list_dir, search, web_search, web_fetch) until you can answer it well. Make independent tool calls in the same reply: they run at the same time.
-You cannot change files or run commands. Your final reply is your report: it is all the other agent will see, so make it complete and specific (file paths with line numbers, names, short code excerpts where they matter), and no longer than it needs to be. Don't describe your search process.`;
-const SUBAGENT_DENY = ['write_file', 'append_file', 'edit_file', 'move_file', 'run_command', 'todo_write', 'use_skill', 'exit_plan_mode', 'task'];
+// ── Sub-agents ──────────────────────────────────────────────────────────────
+// Cavalry and Infantry live in forces.js. The old `task` tool (and runSubagent, for the SDK) sends a
+// read-only Infantry scout.
 export const DEFAULT_SUBAGENT_STEPS = 30;
 
-/**
- * Run a read-only sub-agent on settings.auxModel (or the main model) and return its report as a
- * tool result. Its usage counts toward the parent turn and the session totals.
- */
-export async function runSubagent(session, args, { signal, emit = () => {}, stats, deny } = {}) {
-  const prompt = String(args?.prompt ?? '').trim();
-  if (!prompt) return { summary: 'No prompt given', result: 'Error: the task tool needs a prompt.', isError: true };
-  if (session.isSubagent) return { summary: 'Sub-agents cannot start sub-agents', result: 'Error: sub-agents cannot start other sub-agents.', isError: true };
-  const aux = settingTarget(session, 'auxModel', emit);
-  const t = aux ?? { provider: session.provider, model: session.model, maxTokens: session.maxTokens, spec: session.modelSpec };
-  const child = {
-    isSubagent: true,
-    cwd: session.cwd, settings: { ...session.settings, verifyCommand: undefined, fallbackModel: session.settings?.fallbackModel },
-    providers: session.providers, provider: t.provider, model: t.model, modelSpec: t.spec, maxTokens: Math.min(t.maxTokens, 16_384),
-    thinking: false, effort: session.effort,
-    maxTurns: Number(session.settings?.subagentMaxSteps) > 0 ? Number(session.settings.subagentMaxSteps) : DEFAULT_SUBAGENT_STEPS,
-    messages: [{ role: 'system', content: SUBAGENT_PROMPT(session.cwd) }],
-    modeAnnounced: 'plan', // its rules are in its system prompt
-    permissions: { mode: 'plan', allow: new Set(), always: new Set(), deny: new Set([...SUBAGENT_DENY, ...(deny ?? [])]) },
-    readRoots: session.readRoots ?? [],
-    totals: session.totals,
-    contextWindow: t === aux ? null : session.contextWindow,
-  };
-  const label = String(args.description ?? 'task').slice(0, 60);
-  const r = await runTurn(child, prompt, { emit: (e) => { if (e.type === 'retry') emit(e); } }, signal);
-  if (stats) {
-    stats.requests += r.requests;
-    stats.inTokens += r.inTokens;
-    stats.outTokens += r.outTokens;
-    stats.cachedTokens += r.cachedTokens;
-  }
-  if (r.interrupted) return { summary: `Sub-agent "${label}" was interrupted`, result: 'Interrupted by user.', isError: true };
-  const report = String(r.result ?? '').trim() || 'The sub-agent finished without writing a report.';
-  return {
-    summary: `Sub-agent "${label}": ${r.requests} request${r.requests === 1 ? '' : 's'}, ${Math.round((r.inTokens + r.outTokens) / 1000)}k tokens`,
-    result: report,
-  };
+/** Run a read-only Infantry scout and return its report as a tool result. */
+export async function runSubagent(session, args, { signal, emit = () => {}, stats } = {}) {
+  return deploy(session, 'infantry', { ...args, access: 'read' }, { signal, emit, stats });
 }
 
 const idleMs = (session) => {

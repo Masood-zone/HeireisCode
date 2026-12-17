@@ -20,6 +20,8 @@ import { addMemory, MEMORY_FILE } from './src/memory.js';
 import { HOOK_EVENTS } from './src/hooks.js';
 import { getProviders, pinnedContextWindow } from './src/providers.js';
 import { poolProviders, testKeys } from './src/keys.js';
+import { listAgents } from './src/forces.js';
+import { queueState } from './src/ratelimit.js';
 import { SKILL_TEMPLATE, loadSkills } from './src/skills.js';
 import { installSkills, removeSkill } from './src/skillinstall.js';
 import { attachSuggestions, inputRows } from './src/suggest.js';
@@ -936,6 +938,7 @@ const HELP = [
   ['/config', 'show settings files and values'],
   ['/status', 'model, provider, context and rate usage'],
   ['/stats', 'tokens, cache hits, speed and retries for this session'],
+  ['/agents', 'Cavalry and Infantry sent in this session, and the agent types you can send'],
   ['/exit', 'quit (or Ctrl+C twice)'],
   ['', ''],
   [c.bold('Shortcuts'), ''],
@@ -1214,6 +1217,21 @@ async function command(input) {
           (t.textToolCalls ? ` · ${t.textToolCalls} tool call${t.textToolCalls === 1 ? '' : 's'} recovered from text` : ''),
       ];
       rows.forEach((r) => line('  ' + r));
+      return;
+    }
+    case '/agents': {
+      const all = listAgents(session);
+      if (!all.length) line(c.grey('  No Cavalry or Infantry sent in this session yet. The model sends them when work splits into parts.'));
+      for (const a of all) {
+        const depth = all.find((x) => x.id === a.parentId) ? 1 : 0;
+        const mark = a.state === 'done' ? c.green('✓') : a.state === 'failed' ? c.red('✗') : a.state === 'stopped' ? c.light('■') : c.accent('…');
+        line(`  ${'  '.repeat(depth)}${mark} ${c.bold(a.rank === 'cavalry' ? 'Cavalry' : 'Infantry')} ${a.description}` +
+          c.grey(` · ${a.state}${a.stats ? ` · ${a.stats.requests} requests` : ''}${a.changedFiles.length ? ` · changed ${a.changedFiles.join(', ')}` : ''}`));
+      }
+      const q = queueState(session.provider, session.provider?.apiKey ?? null);
+      if (q.rpm) line(c.grey(`\n  Requests this minute: ${q.used} of ${q.rpm} (main ${q.byWho.main}, Cavalry ${q.byWho.cavalry}, Infantry ${q.byWho.infantry})${q.waiting.length ? ` · ${q.waiting.length} waiting` : ''}`));
+      line(c.grey('\n  Agent types: ') + [...(session.agentTypes?.values() ?? [])].map((t) => `${t.name} (${t.rank}${t.access ? `, ${t.access}` : ''})`).join(', '));
+      line(c.grey(`  Add your own in ${path.join(projectDir(session.cwd), 'agents')}/<name>.md`));
       return;
     }
     case '/exit': case '/quit':
