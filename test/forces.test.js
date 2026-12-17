@@ -236,3 +236,13 @@ test('plan mode allows only read-only scouts; custom agent types are listed and 
   assert.deepEqual(toolNames(sent).sort(), ['read_file', 'search']);
   fs.rmSync(path.join(project, '.heireischat'), { recursive: true });
 });
+
+test('stream-json reports agents and tags what happens inside them', async () => {
+  const { streamEvent } = await import('../src/print.js');
+  const s = { id: 'sess' };
+  assert.deepEqual(streamEvent(s, { type: 'agent_start', agent: { id: 'infantry-1', rank: 'infantry', parentId: null }, id: 'infantry-1', rank: 'infantry', agentType: 'infantry-scout', description: 'look', parentId: null, callId: 'c1', access: 'read', files: [], model: 'm' }),
+    { type: 'agent_start', session_id: 'sess', agent_id: 'infantry-1', rank: 'infantry', agent_type: 'infantry-scout', description: 'look', parent_id: null, tool_use_id: 'c1', access: 'read', files: [], model: 'm' });
+  const inside = streamEvent(s, { type: 'tool_result', agent: { id: 'infantry-1', rank: 'infantry', parentId: 'cavalry-1' }, id: 't', name: 'read_file', isError: false, content: 'x' });
+  assert.deepEqual(inside.agent, { id: 'infantry-1', rank: 'infantry', parent_id: 'cavalry-1' });
+  assert.equal(streamEvent(s, { type: 'tool_result', id: 't', name: 'read_file', isError: false, content: 'x' }).agent, undefined);
+});

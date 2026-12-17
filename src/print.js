@@ -34,10 +34,26 @@ export function initEvent(session) {
   };
 }
 
-/** Map an agent event to a stream-json line (or null to skip it). */
+/**
+ * Map an agent event to a stream-json line (or null to skip it). Events from inside a Cavalry or
+ * Infantry agent carry agent: { id, rank, parent_id }; agent_start / agent_status / agent_end report
+ * the agents themselves.
+ */
 export function streamEvent(session, e, partial) {
+  const o = baseEvent(session, e, partial);
+  if (!o || !e.agent || e.type.startsWith('agent_')) return o;
+  return { ...o, agent: { id: e.agent.id, rank: e.agent.rank, parent_id: e.agent.parentId ?? null } };
+}
+
+function baseEvent(session, e, partial) {
   const sid = session.id;
   switch (e.type) {
+    case 'agent_start': return {
+      type: 'agent_start', session_id: sid, agent_id: e.id, rank: e.rank, agent_type: e.agentType, description: e.description,
+      parent_id: e.parentId ?? null, tool_use_id: e.callId ?? null, access: e.access, files: e.files ?? [], model: e.model,
+    };
+    case 'agent_status': return { type: 'agent_status', session_id: sid, agent_id: e.id, state: e.state, step: e.step, requests: e.requests };
+    case 'agent_end': return { type: 'agent_end', session_id: sid, agent_id: e.id, state: e.state, report: e.report, changed_files: e.changedFiles ?? [], stats: e.stats ?? null };
     case 'assistant': return {
       type: 'assistant', session_id: sid, model: e.model, message: { role: 'assistant', content: e.content, tool_calls: e.tool_calls ?? [] },
       usage: e.usage ?? null, cached_input_tokens: e.cachedTokens ?? 0,

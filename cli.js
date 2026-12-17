@@ -944,7 +944,7 @@ const HELP = [
   ['', ''],
   [c.bold('Shortcuts'), ''],
   ['@path[#L1-20]', 'attach a file (or lines of it) to your message'],
-  ['Paste / drag a file', 'images become [Image #1], other files and long text become chips; Alt+V pastes a clipboard image'],
+  ['Paste / drag a file', 'images become [Image #1]; other files (PDF, Word, Excel, PowerPoint, zip…) and long text become chips; Alt+V pastes a clipboard image'],
   ['/ mid-message', 'list skills and custom commands to name in your request'],
   ['Esc Esc', 'on an empty prompt: undo the agent\'s file changes (/rewind)'],
   ['Shift+Tab', 'cycle modes: auto → manual → plan'],

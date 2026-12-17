@@ -19,6 +19,8 @@ An AI coding agent for your terminal **and your browser**. Ask it something in p
   shift+tab switch mode   /model model               @ attach file   alt+v image   / commands
 ```
 
+**New in 2.5: Cavalry and Infantry, and attach any file.** HeireisChat can now delegate: it sends **Cavalry** generals to lead large objectives and **Infantry** soldiers to carry out single tasks, each in its own context, all sharing your 40 requests a minute without going over. In HeireisCode you can attach any file (PDF, Word, Excel, PowerPoint, zip, audio, video, images). [Cavalry and Infantry](#cavalry-and-infantry-agents-that-delegate) · [Attaching files](#attaching-files) · [Rate limits](#rate-limits).
+
 **New in 2.4: HeireisCode, the web app.** Run `h-chat web` in any project and the same agent opens in your browser, with your sessions, a side panel for changes, plan and files, and settings for models, keys and skills. [More below](#use-it-in-the-browser-heireiscode).
 
 ## Quick start
@@ -116,6 +118,7 @@ h-chat
 | `h-chat sessions` | List saved conversations with their IDs |
 | `h-chat providers` | Show providers and whether you are logged in to each |
 | `h-chat models [provider] [all] [filter]` | List a provider's models |
+| `h-chat keys` / `h-chat keys test <a> <b>` | Show your NVIDIA keys and the key pool; check whether two keys have separate rate limits |
 | `h-chat skills list \| add \| remove` | Manage skills (see [Skills](#skills)) |
 | `h-chat update` | Update to the newest version |
 | `h-chat --help` / `--version` | Show all options / the version |
@@ -139,6 +142,7 @@ h-chat
 | `/mode [name]` | Switch permission mode |
 | `/status` | Model, context used, requests used this minute |
 | `/stats` | Tokens, cached input, time to first token, tokens per second, retries and fallbacks this session |
+| `/agents` | The Cavalry and Infantry sent this session, the requests this minute by who made them, and the agent types you can send |
 | `/effort low\|medium\|high` | How hard the model thinks, for models that have a setting (Anthropic also takes `xhigh`, `max`); `/effort off` goes back to the model's default |
 | `/config` | Show the settings in effect |
 | `/id` | Show this conversation's ID |
@@ -147,7 +151,7 @@ h-chat
 | `Shift+Enter` | New line in your message. `Ctrl+J` and `\` at the end of a line do the same in any terminal; run `/terminal-setup` if Shift+Enter sends instead |
 | `@` | List the files and folders here: ↑ ↓ to choose, Tab or Enter to insert (a folder opens it) |
 | `/` in the middle of a message | List your skills and custom commands, so you can name one in a request ("build a pricing page with /frontend-design"). Works while a reply is running too |
-| Paste or drag a file in | Images become `[Image #1]` and are sent to the model as pictures; other files become `[File #2 name]` (files inside the project become `@path`); text of 2+ lines becomes `[Pasted text #3 +40 lines]`. Delete a chip to drop it |
+| Paste or drag a file in | Images become `[Image #1]` and are sent to the model as pictures; other files become `[File #2 name]` (files inside the project become `@path`), and PDF, Word, Excel, PowerPoint and zip files are read as text ([Attaching files](#attaching-files)); text of 2+ lines becomes `[Pasted text #3 +40 lines]`. Delete a chip to drop it |
 | `Alt+V` (or `Ctrl+V` where the terminal passes it on) | Attach the image (or the files) on the clipboard, e.g. a screenshot |
 | Typing while a reply runs | **Enter** queues your message; queued messages are sent together when the reply finishes. **Backspace** on an empty line takes the last one back to edit; **Esc** still interrupts |
 | `Shift+Tab` | Cycle modes: Auto → Manual → Plan |
@@ -178,11 +182,12 @@ It starts HeireisCode on your own computer and opens it in your browser. It runs
 What you get:
 
 - **Conversation view** with streamed replies, tool calls, diffs of every edit, and approval prompts you answer with a click (including plan approval in Plan mode).
+- **Cavalry and Infantry cards**: when the model delegates, each agent appears where it was sent, with its live state (queued, working, waiting for the rate limit or for your approval, done), the files it owns, its work, its report and a Stop button. Infantry cards sit inside the Cavalry card that sent them.
 - **Sessions sidebar**: your saved conversations grouped by Today / Yesterday / Earlier, a project picker, and **Open another folder…** to switch projects without restarting.
-- **Side panel** with four tabs: **Session** (context used, mode and model, tasks, tokens, speed, cache use), **Changes** (every changed file, with a button to put them all back), **Plan** and **Files**.
-- **Composer** with `@` file mentions, `/` commands and skills, image paste and drag-and-drop, a mode switch (Auto, Manual, Plan, and UltraCode after a confirmation) and a model picker.
+- **Side panel** with four tabs: **Session** (context used, mode and model, the **Forces** tree of running agents, tasks, tokens, speed, cache use, and requests this minute split by you, Cavalry and Infantry), **Changes** (every changed file, with a button to put them all back), **Plan** and **Files**.
+- **Composer** with `@` file mentions, `/` commands and skills, files of any kind by paste, drag-and-drop or the paperclip (each uploads at once, with progress), a mode switch (Auto, Manual, Plan, and UltraCode after a confirmation) and a model picker.
 - **Rewind** to an earlier message, putting the files back the way they were before it.
-- **Settings**: Models & providers, Permissions & thinking, and Skills.
+- **Settings**: Models & providers, Permissions & thinking, Cavalry & Infantry (the agent types you can send, and how to add your own), and Skills.
 - **First run**: if you haven't logged in yet, it asks for an API key in the page and checks and saves it the same way `h-chat login` does. Keys are only ever shown masked.
 
 | Command | What it does |
@@ -234,13 +239,85 @@ Use it for bigger changes, when you want to agree on the approach before any fil
 - **UltraCode turns those guards off.** Use it only in a folder you can afford to lose, or one under git with everything committed.
 - Commands time out after 2 minutes, and their output is capped.
 
+## Cavalry and Infantry: agents that delegate
+
+HeireisChat can hand work to agents of its own. Each one works in its own context and returns only a short report, so your conversation stays small however much reading and editing they do.
+
+- **Cavalry** (agents, the generals) take a large objective, such as a feature across many files, a refactor or a migration. A general looks at the project, splits the objective into tasks, sends Infantry for the parts that can be done separately, does tightly connected parts itself, checks the soldiers' work, and reports back.
+- **Infantry** (sub-agents, the soldiers) carry out one concrete task. A **scout** (read-only) explores and answers a question. A soldier sent to **write** may change only the files it was given, and nobody else may change them while it works.
+
+The chain of command: **your conversation** can send Cavalry and Infantry, **Cavalry** can send only Infantry, and **Infantry** sends no one. The model decides when to delegate; small edits it still does itself. Several agents sent in one reply work at the same time.
+
+What you see:
+
+- **Terminal**: one line per agent when it starts and when it finishes, indented under whoever sent it, a line when one has to wait (for a free slot, the rate limit or your approval), and a spinner that counts who is working. `/agents` lists them with their state, the requests each made and the files they changed. Approval prompts say which soldier is asking.
+- **HeireisCode**: a card per agent, the Forces tree in the side panel, and a Stop button on each running agent (stopping one leaves the others working).
+
+Safety: agents follow your permission mode. In Plan mode only read-only scouts can be sent. `/undo` and Rewind also put back what agents changed. While a soldier works, its files are claimed: a write to them from anyone else is refused with a message naming the soldier.
+
+**Your own agent types.** Besides the built-in `cavalry`, `infantry` (can write) and `infantry-scout` (read-only), you can add types as Markdown files in `.heireischat/agents/` (per project) or `~/.heireischat/agents/` (yours). The model sees each type's description and picks one by name:
+
+```markdown
+---
+name: reviewer
+rank: infantry            # cavalry or infantry
+access: read              # read or write (Infantry only)
+description: Reviews a change for bugs and missing tests.
+tools: read_file, search  # optional: only these tools
+model: nvidia:z-ai/glm-5.3-flash   # optional: run on this model
+---
+You review code. Look for bugs, unhandled errors and missing tests, and report them with file paths and line numbers.
+```
+
+| Setting | What it does | Default |
+|---|---|---|
+| `"maxCavalry"` / `"maxInfantry"` | How many work at the same time; more wait in a queue | 2 / 3 |
+| `"maxAgentsPerTurn"` | Agents sent in one message, a guard against runaway delegation | 12 |
+| `"cavalryMaxSteps"` / `"subagentMaxSteps"` | Model requests one general / one soldier may make | 60 / 30 |
+| `"cavalryModel"` / `"infantryModel"` | Models for each rank (then `"auxModel"`, then your main model) | your main model |
+| `"agents": { "disabled": ["reviewer"] }` | Hide custom types | none |
+
+## Attaching files
+
+You can attach a file of any kind. HeireisChat works out what it is and gives the model what it can use:
+
+| File | What the model gets |
+|---|---|
+| Text and code (including CSV, JSON, SVG) | The text. Over about 100,000 characters, the start, and it reads the rest with `read_file` |
+| Images (PNG, JPEG, GIF, WebP) | The picture, for models that read images |
+| PDF | Claude: the PDF itself (up to 100 pages and 32 MB). Other models: the text, page by page. A scanned PDF with no text gets a note saying so |
+| Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`) | The text: headings and paragraphs; each sheet as a table (first 200 rows); the text of each slide |
+| Zip archives | A list of what is inside |
+| Audio, video, anything else | Its name, type, size and where it is saved, so the agent can work on it with its tools (for example a command-line converter) |
+
+In **HeireisCode**, drop files on the page, paste them, or use the paperclip. Each one uploads straight away with a progress bar, and its chip then shows what was found (pages, sheets, slides). A file can be up to 512 MB (`"maxUploadBytes"` in settings). If you press Enter before the uploads finish, the message is sent as soon as they do. Uploads are kept in `~/.heireischat/uploads/` and deleted with their conversation.
+
+In the **terminal**, drag or paste a file in (or `@path` for project files); PDFs and Office files are read the same way.
+
 ## Conversations are saved
 
 Every conversation is saved as you go to `~/.heireischat/sessions/`, grouped by project folder (the 30 most recent per folder are kept). If you close the terminal or interrupt a task, run `h-chat -c` and type `continue`. Saved conversations contain the files the agent read, and they stay on your machine.
 
 ## Rate limits
 
-NVIDIA's free tier allows **40 requests per minute per key**. Every agent step (each tool call round) is one request. `h-chat` shows usage after each answer, slows down before hitting the limit, and retries automatically if the server says to wait.
+NVIDIA's free tier allows **40 requests per minute per key**. Every agent step (each tool call round) is one request, for your conversation and for every Cavalry and Infantry agent alike.
+
+All of them share **one request queue per key**, so together they never go over the limit:
+
+- A request takes its slot before it is sent. Requests that have to wait are let through one at a time as the minute frees up, never in a burst.
+- **Your conversation goes first.** Infantry can't use the last 4 slots of each minute and Cavalry the last 2, so the conversation you're watching never freezes behind agents working in the background.
+- The count is **shared between h-chat processes** (a small file per key in `~/.heireischat/rate/`), so the terminal, HeireisCode and several terminals together stay under 40 too.
+- If the server still says to wait (another tool using the same key), h-chat waits as long as it says and retries.
+
+`/agents` in the terminal and the side panel in HeireisCode show the requests this minute, how many are waiting, and who made them.
+
+**More keys for your agents (optional).** If you have more than one NVIDIA key (`h-chat login nvidia-work`), you can let Cavalry and Infantry spread their requests over them. Your conversation keeps its own key, and each agent request goes to the pooled key with the most room left that minute. List the keys in `.heireischat/settings.local.json` (or your user settings):
+
+```json
+{ "keyPool": ["nvidia", "nvidia-work"] }
+```
+
+Several keys from one NVIDIA account may share one limit, so check first: `h-chat keys test nvidia nvidia-work` fills the first key's minute with tiny requests (about 42 in all) and sends one on the second. If the second is refused too, the keys share a limit and the pool is turned off for you. `h-chat keys` shows your keys, their use this minute and the pool. Before using keys from several accounts to get more requests, check that NVIDIA's terms allow it.
 
 ## Providers and models
 
@@ -270,7 +347,10 @@ Any OpenAI-compatible provider works. Log in with `h-chat login <provider>`, the
 | Max tokens per reply | `HEIREIS_MAX_TOKENS` | 65536 |
 | Stream idle timeout | `"streamIdleTimeout"` (seconds) or `HEIREIS_STREAM_IDLE_MS` | 120 s. A reply that sends nothing for this long is retried (up to 3 times) if nothing has been shown yet |
 | Fallback model | `"fallbackModel"` in settings | none |
-| Helper model | `"auxModel"`: a cheaper model for compaction summaries and `task` sub-agents | the main model |
+| Helper model | `"auxModel"`: a cheaper model for compaction summaries, and for Cavalry and Infantry unless `"cavalryModel"` / `"infantryModel"` are set | the main model |
+| Agents | `"maxCavalry"`, `"maxInfantry"`, `"maxAgentsPerTurn"` and more ([Cavalry and Infantry](#cavalry-and-infantry-agents-that-delegate)) | 2, 3, 12 |
+| Key pool | `"keyPool": ["nvidia", "nvidia-work"]`: NVIDIA keys Cavalry and Infantry may share ([Rate limits](#rate-limits)) | off |
+| Biggest upload | `"maxUploadBytes"` in HeireisCode | 512 MB |
 | Planning model | `"planModel"`: used while the mode is Plan | the main model |
 | Check after edits | `"verifyCommand"`, e.g. `"pnpm test"`: runs when the model has changed files and says it's done; failures go back to it (`"verifyMaxAttempts"`, default 2) | off |
 | Clearing old tool output | At 50% of the context window, old file reads and command output are replaced by a short note (the last 8 stay). `"pruneToolResults": false` turns it off; `"pruneThreshold": 0.5` tunes it. Anthropic does this on its server instead | on |
@@ -383,7 +463,7 @@ for await (const event of query({
 }
 ```
 
-The events are the same as `--output-format stream-json`. Also exported: `run(options)` (returns only the final result), `providers()`, `listModels(provider)`.
+The events are the same as `--output-format stream-json`, including `agent_start`, `agent_status` and `agent_end` for Cavalry and Infantry (events from inside an agent carry `agent: { id, rank, parent_id }`). Also exported: `run(options)` (returns only the final result), `providers()`, `listModels(provider)`.
 
 ## IDE integrations
 
