@@ -234,7 +234,7 @@ test('answering "no" with feedback passes it to the model', async () => {
   const stream = collect(s.id, (e) => e.type === 'permission_request');
   await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'clean' } });
   const req = (await stream).at(-1);
-  assert.deepEqual(req.preview, { kind: 'command', command: 'rm -rf build', note: null });
+  assert.deepEqual(req.preview, { kind: 'command', command: 'rm -rf build', note: null, reason: null });
   const rest = collect(s.id, (e) => e.type === 'turn_end');
   await api(`/api/sessions/${s.id}/answer`, { method: 'POST', body: { id: req.id, choice: 'no', feedback: 'only delete build/tmp' } });
   const events = await rest;

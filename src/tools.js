@@ -6,7 +6,7 @@ import axios from 'axios';
 import { c, box, truncate, line, cols, planRows } from './ui.js';
 import { previewRows, questionText } from './approval.js';
 import { renderSkill } from './skills.js';
-import { decide, READ_TOOLS, planModeBlock } from './permissions.js';
+import { decide, READ_TOOLS, planModeBlock, explainCommand } from './permissions.js';
 import { HOME } from './config.js';
 import { recordBefore, recordAfter, recordMove } from './checkpoint.js';
 
@@ -615,7 +615,8 @@ const impl = {
 
   async run_command({ command }, ctx) {
     const note = (ctx.permissions?.mode ?? 'auto') === 'auto' ? 'Auto mode asks: this command is not on the safe list or could be destructive.' : null;
-    const ok = await permit(ctx, 'commands', 'Run command', { kind: 'command', command: String(command), note }, ask('Do you want to run this command?'));
+    const reason = note ? explainCommand(command, ctx.cwd) : null; // for a front end's card; the terminal shows note
+    const ok = await permit(ctx, 'commands', 'Run command', { kind: 'command', command: String(command), note, reason }, ask('Do you want to run this command?'));
     if (!ok.ok) return denied(ok, ctx);
     ctx.resumeSpinner?.('Running');
     const { code, output } = await runShell(command, ctx.cwd, ctx.signal);
