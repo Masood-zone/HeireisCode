@@ -14,6 +14,7 @@ export default defineConfig({
     strictPort: true,
     proxy: { '/api': { target: `http://127.0.0.1:${port}`, changeOrigin: true } },
   },
-  build: { outDir: 'dist', emptyOutDir: true, sourcemap: false, assetsInlineLimit: 0 },
+  // Served from the user's own disk, so one larger bundle (mostly the code highlighter) is fine.
+  build: { outDir: 'dist', emptyOutDir: true, sourcemap: false, assetsInlineLimit: 0, chunkSizeWarningLimit: 900 },
   test: { environment: 'jsdom', globals: false },
 });

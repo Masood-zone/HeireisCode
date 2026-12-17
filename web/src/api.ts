@@ -13,12 +13,16 @@ export type Mode = 'auto' | 'manual' | 'plan' | 'ultracode';
 export interface SessionInfo {
   id: string;
   cwd: string;
+  cwdShort: string;
+  folder: string;
+  branch: string | null;
+  title: string | null;
   model: string;
   mode: Mode;
   running: boolean;
   provider: { id: string; name: string; available: boolean } | null;
   pending: ApprovalRequest[];
-  todos: unknown[];
+  todos: Todo[];
 }
 
 export interface SavedSession { id: string; title: string; updated: string; model: string; messageCount: number }
@@ -43,9 +47,24 @@ export interface PermissionRequest {
 export interface PlanRequest { type: 'plan_request'; id: string; planMarkdown: string; file: string | null; options: Option[] }
 export type ApprovalRequest = PermissionRequest | PlanRequest;
 
-export type AgentEvent = { seq: number } & (
+export interface Todo { content: string; status: 'pending' | 'in_progress' | 'completed' }
+
+/** Structured data some tools add to their result, for display (see src/tools.js). */
+export type ToolDisplay =
+  | { kind: 'edit'; path: string; added: number; removed: number; hunks: { startLine: number; old: string; new: string }[] }
+  | { kind: 'write'; path: string; created: boolean; lines: number; preview: string[] }
+  | { kind: 'append'; path: string; startLine: number; lines: number; preview: string[] }
+  | { kind: 'move'; from: string; to: string; references: number }
+  | { kind: 'command'; command: string; exitCode: number }
+  | { kind: 'check'; command: string; exitCode: number; attempt: number; maxAttempts: number }
+  | { kind: 'todos'; todos: Todo[] };
+
+export interface TurnStats { requests?: number; inTokens?: number; outTokens?: number; cachedTokens?: number; ms?: number; interrupted?: boolean; abandoned?: boolean; retries?: number }
+
+/** Every event carries seq (order) and at (server time, ms). */
+export type AgentEvent = { seq: number; at: number } & (
   | { type: 'turn_start'; text: string; notes: string[]; expanded: string | null }
-  | { type: 'turn_end'; stats: Record<string, number | string | boolean> }
+  | { type: 'turn_end'; stats: TurnStats }
   | { type: 'turn_error'; message: string }
   | { type: 'request_start'; step: number }
   | { type: 'thinking_delta'; text: string }
@@ -54,7 +73,7 @@ export type AgentEvent = { seq: number } & (
   | { type: 'reply_end' }
   | { type: 'assistant'; content: string; tool_calls?: unknown[]; usage?: unknown; finishReason?: string }
   | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
-  | { type: 'tool_result'; id: string; name: string; summary: string; isError?: boolean; content?: string }
+  | { type: 'tool_result'; id: string; name: string; summary: string; isError?: boolean; content?: string; display?: ToolDisplay }
   | { type: 'retry'; seconds: number; reason: string }
   | { type: 'notice'; level: 'info' | 'warn' | 'error'; text: string }
   | { type: 'compacted'; before: number; after: number }

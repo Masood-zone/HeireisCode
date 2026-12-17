@@ -1,84 +1,135 @@
-// Turns the session's event stream into what the page shows. Pure, so it is easy to test.
-import type { AgentEvent, ApprovalRequest, Mode } from './api';
+// Turns the session's event stream into what the page shows. Pure (times come from the events'
+// `at` stamps), so it is easy to test and a reload that replays the events rebuilds the same page.
+import type { AgentEvent, ApprovalRequest, Mode, Todo, ToolDisplay, TurnStats } from './api';
 
 export type Item =
-  | { kind: 'user'; key: string; text: string; notes: string[] }
-  | { kind: 'assistant'; key: string; text: string; thinking: string; streaming: boolean }
-  | { kind: 'tool'; key: string; id: string; name: string; input: Record<string, unknown>; summary: string | null; isError: boolean }
-  | { kind: 'notice'; key: string; level: 'info' | 'warn' | 'error'; text: string };
+  | { kind: 'user'; key: string; text: string; notes: string[]; at: number }
+  | { kind: 'thinking'; key: string; text: string; startAt: number; endAt: number | null }
+  | { kind: 'assistant'; key: string; text: string; streaming: boolean }
+  | {
+      kind: 'tool'; key: string; id: string; name: string; input: Record<string, unknown>;
+      summary: string | null; isError: boolean; content: string | null; display: ToolDisplay | null;
+      startAt: number; endAt: number | null;
+    }
+  | { kind: 'notice'; key: string; level: 'info' | 'warn' | 'error'; text: string }
+  | { kind: 'compacted'; key: string; before: number; after: number }
+  | { kind: 'footer'; key: string; stats: TurnStats };
+
+/** What the agent is doing right now, for the status strip. */
+export type Activity =
+  | { phase: 'idle' }
+  | { phase: 'waiting' }
+  | { phase: 'thinking' }
+  | { phase: 'writing' }
+  | { phase: 'preparing'; tool: string; path: string | null }
+  | { phase: 'tool'; tool: string; input: Record<string, unknown> }
+  | { phase: 'retrying'; until: number; reason: string };
 
 export interface State {
   items: Item[];
   running: boolean;
+  turnStart: number | null;
+  /** Characters the model has streamed this turn (thinking + text); about 4 per token. */
+  outChars: number;
+  activity: Activity;
   pending: ApprovalRequest[];
+  todos: Todo[];
   mode: Mode | null;
   model: string | null;
   error: string | null;
+  /** The last turn was stopped by the user (the queue is not sent on its own then). */
+  stopped: boolean;
 }
 
-export const initialState: State = { items: [], running: false, pending: [], mode: null, model: null, error: null };
+export const initialState: State = {
+  items: [], running: false, turnStart: null, outChars: 0, activity: { phase: 'idle' },
+  pending: [], todos: [], mode: null, model: null, error: null, stopped: false,
+};
 
-const last = (items: Item[]) => items[items.length - 1];
-
-/** The assistant block being streamed into, starting a new one when needed. */
-function streamingBlock(items: Item[], seq: number): [Item[], Extract<Item, { kind: 'assistant' }>] {
-  const l = last(items);
-  if (l?.kind === 'assistant' && l.streaming) return [items.slice(0, -1), l];
-  return [items, { kind: 'assistant', key: `a${seq}`, text: '', thinking: '', streaming: true }];
+/** Close a streaming thinking or assistant block at the end of the list. */
+function closeOpen(items: Item[], at: number): Item[] {
+  const l = items[items.length - 1];
+  if (!l) return items;
+  if (l.kind === 'thinking' && l.endAt === null) return [...items.slice(0, -1), { ...l, endAt: at }];
+  if (l.kind === 'assistant' && l.streaming) {
+    return l.text.trim() ? [...items.slice(0, -1), { ...l, streaming: false }] : items.slice(0, -1);
+  }
+  return items;
 }
 
-export function reduce(state: State, e: AgentEvent): State {
+const append = (s: State, item: Item, at: number): Item[] => [...closeOpen(s.items, at), item];
+
+export function reduce(s: State, e: AgentEvent): State {
+  const at = e.at ?? 0;
   switch (e.type) {
     case 'turn_start':
       return {
-        ...state, running: true, error: null,
-        items: [...state.items, { kind: 'user', key: `u${e.seq}`, text: e.text, notes: e.notes ?? [] }],
+        ...s, running: true, error: null, stopped: false, turnStart: at, outChars: 0, activity: { phase: 'waiting' },
+        items: append(s, { kind: 'user', key: `u${e.seq}`, text: e.text, notes: e.notes ?? [], at }, at),
       };
-    case 'text_delta':
+    case 'request_start':
+      return { ...s, activity: { phase: 'waiting' } };
     case 'thinking_delta': {
-      const [rest, block] = streamingBlock(state.items, e.seq);
-      const next = e.type === 'text_delta' ? { ...block, text: block.text + e.text } : { ...block, thinking: block.thinking + e.text };
-      return { ...state, items: [...rest, next] };
+      const l = s.items[s.items.length - 1];
+      const items = l?.kind === 'thinking' && l.endAt === null
+        ? [...s.items.slice(0, -1), { ...l, text: l.text + e.text }]
+        : append(s, { kind: 'thinking', key: `k${e.seq}`, text: e.text, startAt: at, endAt: null }, at);
+      return { ...s, items, outChars: s.outChars + e.text.length, activity: { phase: 'thinking' } };
     }
-    case 'reply_end': {
-      const l = last(state.items);
-      if (l?.kind !== 'assistant' || !l.streaming) return state;
-      // An empty reply (it only called tools) leaves no block behind.
-      const done = { ...l, streaming: false };
-      return { ...state, items: [...state.items.slice(0, -1), ...(done.text || done.thinking ? [done] : [])] };
+    case 'text_delta': {
+      const l = s.items[s.items.length - 1];
+      const items = l?.kind === 'assistant' && l.streaming
+        ? [...s.items.slice(0, -1), { ...l, text: l.text + e.text }]
+        : append(s, { kind: 'assistant', key: `a${e.seq}`, text: e.text, streaming: true }, at);
+      return { ...s, items, outChars: s.outChars + e.text.length, activity: { phase: 'writing' } };
     }
+    case 'tool_delta':
+      return { ...s, activity: { phase: 'preparing', tool: e.name, path: e.path ?? null } };
+    case 'reply_end':
+      return { ...s, items: closeOpen(s.items, at), activity: { phase: 'waiting' } };
     case 'tool_use':
-      return { ...state, items: [...state.items, { kind: 'tool', key: `t${e.id}`, id: e.id, name: e.name, input: e.input ?? {}, summary: null, isError: false }] };
-    case 'tool_result':
       return {
-        ...state,
-        items: state.items.map((it) => (it.kind === 'tool' && it.id === e.id ? { ...it, summary: e.summary, isError: !!e.isError } : it)),
+        ...s, activity: { phase: 'tool', tool: e.name, input: e.input ?? {} },
+        items: append(s, {
+          kind: 'tool', key: `t${e.id}`, id: e.id, name: e.name, input: e.input ?? {},
+          summary: null, isError: false, content: null, display: null, startAt: at, endAt: null,
+        }, at),
       };
+    case 'tool_result': {
+      const todos = e.display?.kind === 'todos' ? e.display.todos : s.todos;
+      return {
+        ...s, todos, activity: { phase: 'waiting' },
+        items: s.items.map((it) => (it.kind === 'tool' && it.id === e.id
+          ? { ...it, summary: e.summary, isError: !!e.isError, content: e.content ?? null, display: e.display ?? null, endAt: at }
+          : it)),
+      };
+    }
     case 'notice':
-      return { ...state, items: [...state.items, { kind: 'notice', key: `n${e.seq}`, level: e.level, text: e.text }] };
+      return { ...s, items: append(s, { kind: 'notice', key: `n${e.seq}`, level: e.level, text: e.text }, at) };
     case 'retry':
-      return { ...state, items: [...state.items, { kind: 'notice', key: `n${e.seq}`, level: 'warn', text: `${e.reason} · retrying in ${e.seconds}s` }] };
+      return { ...s, activity: { phase: 'retrying', until: at + e.seconds * 1000, reason: e.reason } };
     case 'compacted':
-      return { ...state, items: [...state.items, { kind: 'notice', key: `n${e.seq}`, level: 'info', text: 'Older messages were summarised to make room.' }] };
+      return { ...s, items: append(s, { kind: 'compacted', key: `c${e.seq}`, before: e.before, after: e.after }, at) };
     case 'permission_request':
     case 'plan_request':
-      return { ...state, pending: [...state.pending.filter((p) => p.id !== e.id), e] };
+      return { ...s, pending: [...s.pending.filter((p) => p.id !== e.id), e] };
     case 'request_closed':
-      return { ...state, pending: state.pending.filter((p) => p.id !== e.id) };
+      return { ...s, pending: s.pending.filter((p) => p.id !== e.id) };
     case 'mode':
-      return { ...state, mode: e.mode };
+      return { ...s, mode: e.mode };
     case 'model':
-      return { ...state, model: e.model };
-    case 'turn_end':
-      return { ...state, running: false, pending: [], items: closeStreaming(state.items, e.stats?.interrupted ? 'Stopped.' : null, e.seq) };
+      return { ...s, model: e.model };
+    case 'turn_end': {
+      const items = closeOpen(s.items, at).map((it) => (it.kind === 'tool' && it.endAt === null ? { ...it, endAt: at, summary: it.summary ?? 'Stopped' } : it));
+      const stopped = !!e.stats?.interrupted;
+      return {
+        ...s, running: false, pending: [], activity: { phase: 'idle' }, stopped,
+        items: [...items, { kind: 'footer', key: `f${e.seq}`, stats: e.stats ?? {} }],
+      };
+    }
     case 'turn_error':
-      return { ...state, running: false, pending: [], error: e.message, items: closeStreaming(state.items, null, e.seq) };
+      return { ...s, running: false, pending: [], activity: { phase: 'idle' }, error: e.message, items: closeOpen(s.items, at) };
     default:
-      return state;
+      return s;
   }
-}
-
-function closeStreaming(items: Item[], note: string | null, seq: number): Item[] {
-  const out = items.map((it) => (it.kind === 'assistant' && it.streaming ? { ...it, streaming: false } : it));
-  return note ? [...out, { kind: 'notice', key: `n${seq}`, level: 'info', text: note }] : out;
 }
