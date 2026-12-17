@@ -1,0 +1,345 @@
+<!DOCTYPE html><html lang="en" class="scroll-smooth"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Permission modes (Mobile) — HeireisCode Docs</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#FBF9F4',
+        'surface-alt': '#F5F1E6',
+        'surface': '#FFFFFF',
+        'on-surface': '#14213D',
+        'text-muted': '#5B6478',
+        'text-faint': '#8A93A8',
+        'border': '#E6E0D0',
+        'primary': '#14213D',
+        'on-primary': '#F5F1E6',
+        'secondary': '#FFFFFF',
+        'on-secondary': '#14213D',
+        'gold': '#B8963E',
+        'gold-text': '#83661E',
+        'gold-tint': '#FBF3DC',
+        'halo-gold': '#E8C468',
+        'code-bg': '#F7F4EC',
+        'success': '#3E7A2A',
+        'danger': '#B03030',
+        'plan-teal': '#1F6F6F',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section-y': '120px',
+        'section-y-mobile': '64px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Space Grotesk"', 'sans-serif'],
+        'headline': ['"Space Grotesk"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'code': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['64px', { lineHeight: '67px', letterSpacing: '-1.28px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '35px', letterSpacing: '-0.64px', fontWeight: '700' }],
+        'headline-lg': ['44px', { lineHeight: '48px', letterSpacing: '-0.44px', fontWeight: '700' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '32px', letterSpacing: '-0.28px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '29px', letterSpacing: '-0.22px', fontWeight: '600' }],
+        'body-lg': ['18px', { lineHeight: '29px', fontWeight: '400' }],
+        'body-md': ['16px', { lineHeight: '26px', fontWeight: '400' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-eyebrow': ['13px', { lineHeight: '18px', letterSpacing: '1.0px', fontWeight: '600' }],
+        'code-md': ['14px', { lineHeight: '22px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '300ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet">
+  <style>[hidden] { display: none !important; }</style>
+</head>
+<body id="top" class="min-h-[884px] bg-background text-on-surface font-body antialiased selection:bg-gold-tint selection:text-on-surface" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+  <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:rounded focus:bg-primary focus:text-on-primary focus:font-label focus:text-label-md focus:ring-2 focus:ring-gold focus:outline-none">
+    Skip to content
+  </a>
+
+  <!-- Sticky Navigation Bar (72 px tall) -->
+  <header id="site-header" class="sticky top-0 z-40 w-full h-[72px] bg-background border-b border-border">
+    <div class="max-w-[1200px] mx-auto h-full px-page-margin flex items-center justify-between gap-gutter-lg">
+      <a href="../home-mobile/HomeMobile.html" class="inline-flex items-center gap-2.5 shrink-0 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold" aria-label="HeireisCode home">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect x="4" y="4" width="5" height="20" rx="2.5" fill="#14213D"></rect>
+          <rect x="19" y="4" width="5" height="20" rx="2.5" fill="#14213D"></rect>
+          <ellipse cx="14" cy="14" rx="11.5" ry="4.25" stroke="#B8963E" stroke-width="2.2"></ellipse>
+          <rect x="4" y="12.5" width="5" height="4" fill="#14213D"></rect>
+        </svg>
+        <span class="font-display text-headline-md font-bold tracking-tight whitespace-nowrap">
+          <span class="text-on-surface">Heireis</span><span class="text-gold-text">Code</span>
+        </span>
+      </a>
+
+      <button id="mobile-menu-toggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="mobile-nav-drawer" class="inline-flex items-center justify-center w-10 h-10 rounded bg-surface border border-border text-on-surface">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="4" x2="20" y1="7" y2="7"></line><line x1="4" x2="20" y1="12" y2="12"></line><line x1="4" x2="20" y1="17" y2="17"></line>
+        </svg>
+      </button>
+    </div>
+
+    <div id="mobile-nav-drawer" hidden class="bg-background border-b border-border px-page-margin py-gutter-lg">
+      <nav aria-label="Mobile navigation" class="flex flex-col gap-gutter-md">
+        <a href="../features-mobile/FeaturesMobile.html" class="font-body text-body-md text-on-surface py-1">Features</a>
+        <a href="../home-mobile/HomeMobile.html#how-it-works" class="font-body text-body-md text-on-surface py-1">How it works</a>
+        <a href="../docs-cli/DocsCli.html" class="font-body text-body-md text-on-surface py-1">CLI</a>
+        <a href="#top" class="font-body text-body-md text-on-surface py-1">Docs</a>
+        <a href="../home-mobile/HomeMobile.html#safety" class="font-body text-body-md text-on-surface py-1">Safety</a>
+        <a href="../home-mobile/HomeMobile.html#faq" class="font-body text-body-md text-on-surface py-1">FAQ</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="px-page-margin py-8 flex flex-col gap-6">
+    <!-- Left Sidebar collapsed into "Menu" drawer -->
+    <div>
+      <button id="docs-drawer-btn" type="button" aria-expanded="false" aria-controls="docs-drawer" class="inline-flex items-center gap-2 px-4 py-2 rounded bg-surface border border-border font-label text-label-md text-on-surface">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#B8963E" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" x2="21" y1="6" y2="6"></line><line x1="3" x2="21" y1="12" y2="12"></line><line x1="3" x2="21" y1="18" y2="18"></line></svg>
+        <span>Menu</span>
+      </button>
+
+      <aside id="docs-drawer" hidden class="mt-3 bg-surface-alt border border-border rounded-lg p-gutter-lg">
+        <div class="relative mb-5">
+          <label for="docs-search-mobile" class="sr-only">Search documentation</label>
+          <input id="docs-search-mobile" type="search" placeholder="Search docs..." class="w-full pl-3 pr-14 py-2 rounded bg-surface border border-border text-on-surface placeholder:text-text-muted font-body text-label-md focus:outline-none focus:border-gold focus:ring-2 focus:ring-gold">
+          <kbd class="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded-sm bg-surface-alt border border-border font-code text-label-md text-text-muted">Ctrl K</kbd>
+        </div>
+        <nav aria-label="Documentation sections" class="flex flex-col gap-4">
+          <div>
+            <h3 class="font-label text-label-eyebrow text-text-muted uppercase tracking-wider mb-1.5">Using HeireisChat</h3>
+            <ul class="flex flex-col gap-1 font-body text-label-md text-text-muted">
+              <li><a href="../docs-cli/DocsCli.html" class="block px-2.5 py-1.5">Commands</a></li>
+              <li><a href="../docs-cli/DocsCli.html#inside-a-session" class="block px-2.5 py-1.5">Inside a session</a></li>
+              <li><a href="#top" aria-current="page" class="block px-2.5 py-1.5 rounded-r bg-gold-tint text-on-surface border-l-2 border-gold">Permission modes</a></li>
+              <li><a href="../features-mobile/FeaturesMobile.html#plan-mode" class="block px-2.5 py-1.5">Plan mode</a></li>
+              <li><a href="../features-mobile/FeaturesMobile.html#undo" class="block px-2.5 py-1.5">Undo and rewind</a></li>
+            </ul>
+          </div>
+        </nav>
+      </aside>
+    </div>
+
+    <main id="main-content" class="flex flex-col gap-6">
+      <nav aria-label="Breadcrumb" class="font-label text-label-md text-text-muted flex flex-wrap items-center gap-1.5">
+        <a href="#top">Docs</a>
+        <span aria-hidden="true">/</span>
+        <a href="../docs-cli/DocsCli.html">Using HeireisChat</a>
+        <span aria-hidden="true">/</span>
+        <span class="text-on-surface">Permission modes</span>
+      </nav>
+
+      <div>
+        <h1 class="font-display text-headline-lg-mobile text-on-surface mb-3">Permission modes</h1>
+        <p class="font-body text-body-md text-text-muted text-pretty">
+          Permission modes decide which tools HeireisCode runs automatically, which ones wait for your approval, and which files stay off-limits.
+        </p>
+      </div>
+
+      <!-- "On this page" moved under H1 as a collapsible block -->
+      <div class="rounded-lg bg-surface-alt border border-border p-4">
+        <button id="otp-toggle" type="button" aria-expanded="false" aria-controls="otp-list" class="w-full flex items-center justify-between font-label text-label-md text-on-surface">
+          <span>On this page</span>
+          <svg id="otp-icon" class="w-4 h-4 text-gold-text transition-transform duration-state-change" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+        </button>
+        <ul id="otp-list" hidden class="mt-3 pt-3 border-t border-border flex flex-col gap-2 font-body text-label-md">
+          <li><a href="#mode-comparison" class="text-gold-text">Mode comparison</a></li>
+          <li><a href="#starting-in-a-mode" class="text-text-muted">Starting in a specific mode</a></li>
+          <li><a href="#switching-during-session" class="text-text-muted">Switching during a session</a></li>
+          <li><a href="#ultracode-warning" class="text-text-muted">UltraCode warning</a></li>
+        </ul>
+      </div>
+
+      <!-- Comparison Table -->
+      <section id="mode-comparison" class="flex flex-col gap-3">
+        <h2 class="font-headline text-headline-md text-on-surface">Mode comparison</h2>
+        <div class="w-full overflow-x-auto rounded-lg border border-border bg-surface">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-surface-alt border-b border-border font-label text-label-md text-on-surface">
+                <th class="py-2.5 px-3">Action</th>
+                <th class="py-2.5 px-3">Auto</th>
+                <th class="py-2.5 px-3">Manual</th>
+                <th class="py-2.5 px-3">Plan</th>
+                <th class="py-2.5 px-3">UltraCode</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-border font-body text-label-md text-on-surface">
+              <tr>
+                <td class="py-2.5 px-3">Read files</td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-success">runs</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-success">runs</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-success">runs</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-success">runs</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 px-3">Edit files</td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-success">runs</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-gold-text">asks</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-surface-alt text-danger">refused</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-success">runs</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 px-3">Safe commands</td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-success">runs</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-gold-text">asks</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-surface-alt text-danger">refused</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-success">runs</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 px-3">Risky commands</td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-gold-text">asks</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-gold-text">asks</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-surface-alt text-danger">refused</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-success">runs</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 px-3">Web search</td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-success">runs</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-gold-text">asks</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-success">runs</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-success">runs</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 px-3">.env files</td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-surface-alt text-danger">refused</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-surface-alt text-danger">refused</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-surface-alt text-danger">refused</span></td>
+                <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded-full bg-gold-tint text-gold-text">asks</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="starting-in-a-mode" class="flex flex-col gap-3">
+        <h2 class="font-headline text-headline-md text-on-surface">Starting in a specific mode</h2>
+        <div class="w-full rounded bg-code-bg border border-border overflow-hidden">
+          <div class="flex items-center justify-between px-3 py-2 border-b border-border bg-surface-alt">
+            <span class="font-code text-code-md text-text-muted">~/projects/my-app</span>
+            <button type="button" class="px-2.5 py-1 rounded-sm bg-surface border border-border text-on-surface font-label text-label-md">Copy</button>
+          </div>
+          <div class="px-3 py-3">
+            <code class="font-code text-code-md"><span class="text-gold-text">$ </span><span class="text-on-surface">h-chat --mode manual</span></code>
+          </div>
+        </div>
+      </section>
+
+      <aside id="switching-during-session" class="rounded-lg bg-gold-tint border border-border p-4 flex flex-col gap-1">
+        <span class="font-label text-label-md text-gold-text uppercase tracking-wider">Tip</span>
+        <p class="font-body text-body-md text-on-surface">
+          Use <code class="font-code text-code-md">/plan</code> inside any session to explore read-only and review a plan before editing files.
+        </p>
+      </aside>
+
+      <aside id="ultracode-warning" class="rounded-lg bg-surface-alt border border-danger p-4 flex flex-col gap-1">
+        <span class="font-label text-label-md text-danger uppercase tracking-wider">Warning</span>
+        <p class="font-body text-body-md text-on-surface">
+          UltraCode turns the safety guards off. Use it only in a folder you can afford to lose.
+        </p>
+      </aside>
+
+      <div class="pt-4 border-t border-border flex flex-col gap-4">
+        <a href="../docs-cli/DocsCli.html#inside-a-session" class="bg-surface border border-border rounded-lg p-4">
+          <span class="block font-label text-label-md text-text-muted mb-0.5">Previous</span>
+          <span class="font-headline text-headline-md text-on-surface">Inside a session</span>
+        </a>
+        <a href="../features-mobile/FeaturesMobile.html#plan-mode" class="bg-surface border border-border rounded-lg p-4">
+          <span class="block font-label text-label-md text-text-muted mb-0.5">Next</span>
+          <span class="font-headline text-headline-md text-on-surface">Plan mode</span>
+        </a>
+        <a href="https://github.com/Masood-zone" target="_blank" rel="noopener noreferrer" class="font-label text-label-md text-gold-text">
+          Edit this page on GitHub →
+        </a>
+      </div>
+    </main>
+  </div>
+
+  <!-- Footer -->
+  <footer class="w-full bg-surface-alt border-t border-border py-12 mt-8 px-page-margin">
+    <div class="flex flex-col gap-8">
+      <div>
+        <span class="font-display text-headline-md font-bold tracking-tight"><span class="text-on-surface">Heireis</span><span class="text-gold-text">Code</span></span>
+        <p class="font-body text-body-md text-text-muted mt-2">An AI coding agent that asks before it acts.</p>
+      </div>
+      <div class="pt-6 border-t border-border font-label text-label-md text-text-muted flex flex-col gap-2">
+        <p>© 2026 HeireisTech. No tracking, no cookies on this site.</p>
+        <p>Made with care in light mode.</p>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var menuBtn = document.getElementById('mobile-menu-toggle');
+      var drawer = document.getElementById('mobile-nav-drawer');
+      if (menuBtn && drawer) {
+        menuBtn.addEventListener('click', function () {
+          var expanded = menuBtn.getAttribute('aria-expanded') === 'true';
+          menuBtn.setAttribute('aria-expanded', String(!expanded));
+          drawer.hidden = expanded;
+        });
+      }
+      var docsBtn = document.getElementById('docs-drawer-btn');
+      var docsDrawer = document.getElementById('docs-drawer');
+      if (docsBtn && docsDrawer) {
+        docsBtn.addEventListener('click', function () {
+          var expanded = docsBtn.getAttribute('aria-expanded') === 'true';
+          docsBtn.setAttribute('aria-expanded', String(!expanded));
+          docsDrawer.hidden = expanded;
+        });
+      }
+      var otpBtn = document.getElementById('otp-toggle');
+      var otpList = document.getElementById('otp-list');
+      var otpIcon = document.getElementById('otp-icon');
+      if (otpBtn && otpList) {
+        otpBtn.addEventListener('click', function () {
+          var expanded = otpBtn.getAttribute('aria-expanded') === 'true';
+          otpBtn.setAttribute('aria-expanded', String(!expanded));
+          otpList.hidden = expanded;
+          if (otpIcon) otpIcon.classList.toggle('rotate-180');
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>
