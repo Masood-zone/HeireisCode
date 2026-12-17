@@ -19,6 +19,7 @@ import { selfUpdate, installedState, changedSince, checkForUpdate } from './src/
 import { addMemory, MEMORY_FILE } from './src/memory.js';
 import { HOOK_EVENTS } from './src/hooks.js';
 import { getProviders, pinnedContextWindow } from './src/providers.js';
+import { poolProviders, testKeys } from './src/keys.js';
 import { SKILL_TEMPLATE, loadSkills } from './src/skills.js';
 import { installSkills, removeSkill } from './src/skillinstall.js';
 import { attachSuggestions, inputRows } from './src/suggest.js';
@@ -48,6 +49,8 @@ Usage:
   h-chat -r [session-id]              resume a conversation (picker if no ID)
   h-chat sessions                     list saved conversations
   h-chat providers                    show providers and whether their API key is set
+  h-chat keys                         show the key pool Cavalry and Infantry share ("keyPool" in settings)
+  h-chat keys test <a> <b> [--yes]    check whether two NVIDIA keys have separate rate limits (uses ~42 requests)
   h-chat models [provider] [all] [q]  list a provider's pinned models (all: every model it offers)
   h-chat skills add "<list|npx line>" install skills from claude-code-templates (--bundle, --project, --force)
   h-chat skills list | remove <name>  show or remove installed skills
@@ -85,7 +88,7 @@ const VALUE_FLAGS = {
   '--max-turns': 'maxTurns', '--mode': 'mode', '--permission-mode': 'mode', '--file': 'file', '--lines': 'lines', '--append-system-prompt': 'appendSystemPrompt',
   '--token': 'token', '--port': 'port',
 };
-const COMMANDS = ['web', 'login', 'logout', 'whoami', 'resume', 'sessions', 'list', 'update', 'providers', 'models', 'skills', 'help', 'version'];
+const COMMANDS = ['web', 'login', 'logout', 'whoami', 'resume', 'sessions', 'list', 'update', 'providers', 'models', 'keys', 'skills', 'help', 'version'];
 const die = (msg) => { console.error(c.red(msg)); process.exit(1); };
 
 const opts = { positional: [] };
@@ -121,7 +124,8 @@ if (cmd === 'resume') { flags.add('resume'); if (!opts.session && opts.positiona
 const known = new Set(['-p', '--print', '-c', '--continue', 'resume', '--include-partial-messages', '--dangerously-skip-permissions', '--skip-permissions', '--no-thinking', '--thinking', '--verbose', '--inline']);
 const SKILL_FLAGS = ['--bundle', '--project', '--user', '--force'];
 const WEB_FLAGS = ['--no-open', '--dev'];
-for (const f of flags) if (!known.has(f) && !(cmd === 'skills' && SKILL_FLAGS.includes(f)) && !(cmd === 'web' && WEB_FLAGS.includes(f))) die(`Unknown option ${f}. Run "h-chat --help" for the list.`);
+const KEYS_FLAGS = ['--yes', '-y'];
+for (const f of flags) if (!known.has(f) && !(cmd === 'skills' && SKILL_FLAGS.includes(f)) && !(cmd === 'web' && WEB_FLAGS.includes(f)) && !(cmd === 'keys' && KEYS_FLAGS.includes(f))) die(`Unknown option ${f}. Run "h-chat --help" for the list.`);
 if (opts.mode && !normalizeMode(opts.mode)) die(`Unknown --mode "${opts.mode}". Modes: ${MODES.join(', ')}`);
 if (opts.outputFormat && !FORMATS.includes(opts.outputFormat)) die(`--output-format must be one of: ${FORMATS.join(', ')}`);
 
@@ -271,6 +275,46 @@ if (cmd === 'providers') {
   console.log(c.bold('Providers') + c.grey(' (log in with h-chat login <provider>; extra NVIDIA keys: h-chat login nvidia-<name>)\n'));
   for (const r of providerLines(getProviders(settings))) console.log(r);
   console.log(c.grey(`\nUse one with: h-chat -m <provider>:<model>   ·   list models: h-chat models <provider>`));
+  process.exit(0);
+}
+
+// `h-chat keys [test a b]`: the key pool Cavalry and Infantry spread their requests over.
+if (cmd === 'keys') {
+  const providers = getProviders(settings);
+  const nvidiaKeys = Object.values(providers).filter((p) => p.type === 'nvidia' && p.apiKey);
+  const pool = poolProviders(providers, settings);
+  if (opts.positional[0] !== 'test') {
+    console.log(c.bold('NVIDIA keys') + c.grey(' (add one with h-chat login nvidia-<name>)\n'));
+    if (!nvidiaKeys.length) console.log(c.grey('  none'));
+    for (const p of nvidiaKeys) {
+      const inPool = pool.some((x) => x.id === p.id);
+      console.log(`  ${c.bold(p.id.padEnd(18))} ${maskKey(p.apiKey)}  ${c.grey(`${requestsLastMinute(p)} of ${p.rpm ?? '?'} requests this minute`)}${inPool ? c.green('  · in the pool') : ''}`);
+    }
+    if (settings.keyPoolShared === true) console.log(c.light('\n  The pool is off: "h-chat keys test" found that these keys share one limit ("keyPoolShared" in settings).'));
+    else if (pool.length >= 2) console.log(c.grey(`\n  Cavalry and Infantry spread their requests over ${pool.length} keys; the main session keeps its own.`));
+    else console.log(c.grey('\n  No pool. To let Cavalry and Infantry use more keys, list them in .heireischat/settings.local.json:\n') +
+      c.light('    { "keyPool": ["nvidia", "nvidia-work"] }') + c.grey('\n  Then run "h-chat keys test nvidia nvidia-work" to check that they really have separate limits.'));
+    process.exit(0);
+  }
+  const [aId, bId] = opts.positional.slice(1);
+  const a = providers[aId];
+  const b = providers[bId];
+  if (!a || !b || a.type !== 'nvidia' || b.type !== 'nvidia' || !a.apiKey || !b.apiKey) die('Name two NVIDIA keys you are logged in to, e.g. h-chat keys test nvidia nvidia-work');
+  if (a.apiKey === b.apiKey) die(`${aId} and ${bId} are the same key.`);
+  console.log(`This sends about ${(a.rpm ?? 40) + 2} tiny requests (1 output token each) to fill ${aId}'s minute, then one on ${bId}.`);
+  console.log(c.grey(`${aId} can't be used for about a minute afterwards.`));
+  if (!has('--yes', '-y')) {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    const answer = (await rl.question('Run the test? [y/N] ')).trim().toLowerCase();
+    rl.close();
+    if (answer !== 'y' && answer !== 'yes') process.exit(0);
+  }
+  const r = await testKeys(a, b, { onProgress: (n, total) => process.stdout.write(`\r  ${n}/${total} requests on ${aId}`) });
+  process.stdout.write('\n');
+  const color = r.verdict === 'separate' ? c.green : r.verdict === 'shared' ? c.red : c.light;
+  console.log(color(`${r.verdict === 'separate' ? '✓ Separate limits' : r.verdict === 'shared' ? '✗ Shared limit' : '? Inconclusive'}: ${r.detail}`) + c.grey(` (${r.requests} requests)`));
+  if (r.verdict === 'shared') { saveUserSetting('keyPoolShared', true); console.log(c.grey('The key pool is now off ("keyPoolShared": true in your settings).')); }
+  if (r.verdict === 'separate' && settings.keyPoolShared === true) { saveUserSetting('keyPoolShared', false); console.log(c.grey('The key pool is back on.')); }
   process.exit(0);
 }
 
