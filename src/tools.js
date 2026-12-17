@@ -3,7 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import axios from 'axios';
-import { c, box, diffLines, truncate, line, cols, planRows } from './ui.js';
+import { c, box, truncate, line, cols, planRows } from './ui.js';
+import { previewRows, questionText } from './approval.js';
 import { renderSkill } from './skills.js';
 import { decide, READ_TOOLS, planModeBlock } from './permissions.js';
 import { HOME } from './config.js';
@@ -364,10 +365,13 @@ function ripgrep({ pattern, full, glob, cwd, any, signal }) {
  *   UltraCode allows everything; "don't ask again" answers and the allow list come next;
  *   the SDK's canUseTool callback is asked about anything that is not a plain read;
  *   then the mode (permissions.js) says allow or ask.
- * To ask, `ctx.ask(question)` reads one line from the terminal. With no ask (print mode,
- * SDK) the action is refused and the model is told how the user can allow it.
+ * `preview` and `question` are data (see approval.js), never pre-coloured strings.
+ * To ask, a front end that sets ctx.request gets a structured permission_request and answers
+ * { choice: 'yes' | 'always' | 'no', feedback }. Otherwise the terminal draws the request
+ * (ctx.select menu, or ctx.ask for one typed line). With neither (print mode, SDK) the action is
+ * refused and the model is told how the user can allow it.
  */
-async function permit(ctx, kind, title, previewRows, question) {
+async function permit(ctx, kind, title, preview, question) {
   const perms = ctx.permissions ?? {};
   const mode = perms.mode ?? (perms.skip ? 'ultracode' : 'auto');
   if (mode === 'ultracode') return { ok: true };
@@ -381,13 +385,21 @@ async function permit(ctx, kind, title, previewRows, question) {
     return { ok: false, feedback: r?.message ?? '', external: true };
   }
   if (decision === 'allow') return { ok: true };
+  if (ctx.request) {
+    const a = await ctx.request(permissionRequest(ctx.tool, kind, title, preview, question));
+    if (a?.choice === 'yes') return { ok: true };
+    if (a?.choice === 'always') { always.add(kind); return { ok: true }; }
+    return { ok: false, feedback: String(a?.feedback ?? '').trim() };
+  }
   if (!ctx.ask) return { ok: false, nonInteractive: true, mode };
+  const rows = previewRows(preview);
+  const asked = questionText(question);
   ctx.pauseSpinner?.();
   line();
   if (ctx.select) {
-    box([c.bold(c.warn('△ ' + title)), ...previewRows], c.warn); // MiMoCode's permission panel: a warning-coloured bar
+    box([c.bold(c.warn('△ ' + title)), ...rows], c.warn); // MiMoCode's permission panel: a warning-coloured bar
     const pick = await ctx.select({
-      question,
+      question: asked,
       options: ['Yes', `Yes, and don't ask again for ${kind} this session`, 'No, and tell HeireisChat what to do differently'],
       escHint: 2,
     });
@@ -397,7 +409,7 @@ async function permit(ctx, kind, title, previewRows, question) {
     line();
     return { ok: false, feedback };
   }
-  box([c.bold(c.warn('△ ' + title)), ...previewRows, '', question,
+  box([c.bold(c.warn('△ ' + title)), ...rows, '', asked,
     `${c.accent('❯')} ${c.bold('1.')} Yes`,
     `  ${c.bold('2.')} Yes, and don't ask again for ${kind} this session`,
     `  ${c.bold('3.')} No, and tell the model what to do instead`], c.warn);
@@ -413,6 +425,27 @@ async function permit(ctx, kind, title, previewRows, question) {
   }
 }
 
+let requestSeq = 0;
+const requestId = (prefix) => `${prefix}_${Date.now().toString(36)}_${(++requestSeq).toString(36)}`;
+
+/** The structured request a front end answers with { id, choice, feedback }. */
+export function permissionRequest(tool, kind, title, preview, question) {
+  return {
+    type: 'permission_request', id: requestId('perm'), tool, kind, title, preview,
+    question: question.text, subject: question.bold ?? null,
+    options: [
+      { id: 'yes', label: 'Yes' },
+      { id: 'always', label: `Yes, and don't ask again for ${kind} this session` },
+      { id: 'no', label: 'No, and say what to do instead', feedback: true },
+    ],
+  };
+}
+
+/** A question with an optional part to emphasise (the file name, the host). */
+const ask = (text, bold) => ({ text, bold });
+/** Lines for a preview: a web front end gets up to this many, the terminal shows fewer. */
+const PREVIEW_LINES = 400;
+
 // ── Implementations ─────────────────────────────────────────────────────────
 // Each returns { summary, result } — summary is shown to the user, result goes to the model.
 const impl = {
@@ -422,7 +455,8 @@ const impl = {
   async read_file({ path: p, offset = 1, limit = 2000 }, ctx) {
     const full = resolveSafe(ctx.cwd, p, ctx.readRoots, ultra(ctx));
     guardSecret(full, ultra(ctx));
-    const ok = await permit(ctx, 'file reads', 'Read file', [c.light(rel(ctx.cwd, full))], `Allow reading ${c.bold(path.basename(full))}?`);
+    const base = path.basename(full);
+    const ok = await permit(ctx, 'file reads', 'Read file', { kind: 'path', path: rel(ctx.cwd, full) }, ask(`Allow reading ${base}?`, base));
     if (!ok.ok) return denied(ok, ctx);
     const text = await fs.readFile(full, 'utf8');
     const all = text.split(/\r?\n/);
@@ -438,7 +472,7 @@ const impl = {
 
   async list_dir({ path: p = '.', depth = 1 }, ctx) {
     const full = resolveSafe(ctx.cwd, p, ctx.readRoots, ultra(ctx));
-    const ok = await permit(ctx, 'file reads', 'List folder', [c.light(rel(ctx.cwd, full))], 'Allow listing this folder?');
+    const ok = await permit(ctx, 'file reads', 'List folder', { kind: 'path', path: rel(ctx.cwd, full) }, ask('Allow listing this folder?'));
     if (!ok.ok) return denied(ok, ctx);
     const levels = Math.max(1, Math.min(6, Number(depth) || 1));
     if (levels > 1) {
@@ -456,7 +490,7 @@ const impl = {
     let re;
     try { re = new RegExp(pattern); } catch (e) { throw new ToolError(`Invalid regex: ${e.message}`); }
     const full = resolveSafe(ctx.cwd, p, ctx.readRoots, ultra(ctx));
-    const ok = await permit(ctx, 'file reads', 'Search files', [c.light(`/${truncate(String(pattern), 60)}/ in ${rel(ctx.cwd, full)}${glob ? ` (${glob})` : ''}`)], 'Allow this search?');
+    const ok = await permit(ctx, 'file reads', 'Search files', { kind: 'search', pattern: String(pattern), path: rel(ctx.cwd, full), glob: glob ?? null }, ask('Allow this search?'));
     if (!ok.ok) return denied(ok, ctx);
     const fast = await ripgrep({ pattern, full, glob, cwd: ctx.cwd, any: ultra(ctx), signal: ctx.signal });
     if (fast) return { summary: `Found ${fast.length}${fast.length >= 200 ? '+' : ''} matches`, result: fast.join('\n') || 'No matches.' };
@@ -489,10 +523,9 @@ const impl = {
     guardSecret(full, ultra(ctx));
     const exists = await fs.stat(full).then(() => true, () => false);
     const lines = content.split('\n');
-    const w = Math.min(cols() - 2, 76) - 4;
-    const preview = lines.slice(0, 12).map((l, i) => c.grey(String(i + 1).padStart(4)) + ' ' + c.green(truncate(l, w - 6)));
-    if (lines.length > 12) preview.push(c.grey(`     … ${lines.length - 12} more lines`));
-    const ok = await permit(ctx, 'file writes', `${exists ? 'Overwrite' : 'Create'} file`, [c.light(rel(ctx.cwd, full)), '', ...preview], `Do you want to ${exists ? 'overwrite' : 'create'} ${c.bold(path.basename(full))}?`);
+    const base = path.basename(full);
+    const preview = { kind: 'write', path: rel(ctx.cwd, full), exists, startLine: 1, lines: lines.slice(0, PREVIEW_LINES), total: lines.length };
+    const ok = await permit(ctx, 'file writes', `${exists ? 'Overwrite' : 'Create'} file`, preview, ask(`Do you want to ${exists ? 'overwrite' : 'create'} ${base}?`, base));
     if (!ok.ok) return denied(ok, ctx);
     recordBefore(ctx.session, full);
     await fs.mkdir(path.dirname(full), { recursive: true });
@@ -507,10 +540,9 @@ const impl = {
     const before = await fs.readFile(full, 'utf8').catch(() => { throw new ToolError(`${p} does not exist yet. Create it with write_file first.`); });
     const startLine = before.split('\n').length + (before.endsWith('\n') ? 0 : 1);
     const lines = content.split('\n');
-    const w = Math.min(cols() - 2, 76) - 4;
-    const preview = lines.slice(0, 8).map((l, i) => c.grey(String(startLine + i).padStart(4)) + ' ' + c.green('+ ' + truncate(l, w - 8)));
-    if (lines.length > 8) preview.push(c.grey(`     … ${lines.length - 8} more lines`));
-    const ok = await permit(ctx, 'file writes', 'Append to file', [c.light(rel(ctx.cwd, full)), '', ...preview], `Add ${lines.length} lines to ${c.bold(path.basename(full))}?`);
+    const base = path.basename(full);
+    const preview = { kind: 'append', path: rel(ctx.cwd, full), startLine, lines: lines.slice(0, PREVIEW_LINES), total: lines.length };
+    const ok = await permit(ctx, 'file writes', 'Append to file', preview, ask(`Add ${lines.length} lines to ${base}?`, base));
     if (!ok.ok) return denied(ok, ctx);
     const sep = before && !before.endsWith('\n') && !content.startsWith('\n') ? '\n' : '';
     recordBefore(ctx.session, full);
@@ -537,9 +569,9 @@ const impl = {
       applied.push(r);
       updated = r.text;
     }
-    const w = Math.min(cols() - 2, 76) - 4;
-    const preview = applied.flatMap((r, i) => [...(i ? [''] : []), ...diffLines(r.startLine, r.oldShown, r.newShown, w)]);
-    const ok = await permit(ctx, 'file edits', 'Edit file', [c.light(rel(ctx.cwd, full)), '', ...preview], `Do you want to make ${list.length > 1 ? 'these edits' : 'this edit'} to ${c.bold(path.basename(full))}?`);
+    const base = path.basename(full);
+    const preview = { kind: 'edit', path: rel(ctx.cwd, full), hunks: applied.map((r) => ({ startLine: r.startLine, old: r.oldShown, new: r.newShown })) };
+    const ok = await permit(ctx, 'file edits', 'Edit file', preview, ask(`Do you want to make ${list.length > 1 ? 'these edits' : 'this edit'} to ${base}?`, base));
     if (!ok.ok) return denied(ok, ctx);
     recordBefore(ctx.session, full);
     await fs.writeFile(full, crlf ? updated.replace(/\n/g, '\r\n') : updated, 'utf8');
@@ -560,7 +592,8 @@ const impl = {
     const st = await fs.stat(src).catch(() => { throw new ToolError(`${from} does not exist.`); });
     if (await fs.stat(dest).then(() => true, () => false)) throw new ToolError(`${to} already exists. Choose another path or merge the files with edit_file.`);
     if (inside(src, dest)) throw new ToolError('Cannot move a folder into itself.');
-    const ok = await permit(ctx, 'file writes', `Move ${st.isDirectory() ? 'folder' : 'file'}`, [c.light(rel(ctx.cwd, src)), c.grey('  → ') + c.light(rel(ctx.cwd, dest))], `Move ${c.bold(path.basename(src))}?`);
+    const base = path.basename(src);
+    const ok = await permit(ctx, 'file writes', `Move ${st.isDirectory() ? 'folder' : 'file'}`, { kind: 'move', from: rel(ctx.cwd, src), to: rel(ctx.cwd, dest) }, ask(`Move ${base}?`, base));
     if (!ok.ok) return denied(ok, ctx);
     await fs.mkdir(path.dirname(dest), { recursive: true });
     await fs.rename(src, dest);
@@ -575,10 +608,8 @@ const impl = {
   },
 
   async run_command({ command }, ctx) {
-    const w = Math.min(cols() - 2, 76) - 4;
-    const shown = command.split('\n').slice(0, 10).map((l) => c.light(truncate(l, w)));
-    if ((ctx.permissions?.mode ?? 'auto') === 'auto') shown.push('', c.grey('Auto mode asks: this command is not on the safe list or could be destructive.'));
-    const ok = await permit(ctx, 'commands', 'Run command', shown, 'Do you want to run this command?');
+    const note = (ctx.permissions?.mode ?? 'auto') === 'auto' ? 'Auto mode asks: this command is not on the safe list or could be destructive.' : null;
+    const ok = await permit(ctx, 'commands', 'Run command', { kind: 'command', command: String(command), note }, ask('Do you want to run this command?'));
     if (!ok.ok) return denied(ok, ctx);
     ctx.resumeSpinner?.('Running');
     const { code, output } = await runShell(command, ctx.cwd, ctx.signal);
@@ -596,8 +627,7 @@ const impl = {
     let u;
     try { u = new URL(String(url)); } catch { throw new ToolError(`Invalid URL: ${url}`); }
     if (!/^https?:$/.test(u.protocol)) throw new ToolError('Only http(s) URLs can be fetched.');
-    const w = Math.min(cols() - 2, 76) - 4;
-    const ok = await permit(ctx, `fetches from ${u.hostname}`, 'Fetch web page', [c.light(truncate(u.href, w))], `Allow fetching from ${c.bold(u.hostname)}?`);
+    const ok = await permit(ctx, `fetches from ${u.hostname}`, 'Fetch web page', { kind: 'url', url: u.href }, ask(`Allow fetching from ${u.hostname}?`, u.hostname));
     if (!ok.ok) return denied(ok, ctx);
     ctx.resumeSpinner?.('Fetching');
     let r;
@@ -626,7 +656,7 @@ const impl = {
   async web_search({ query, max_results = 8 }, ctx) {
     if (!String(query ?? '').trim()) throw new ToolError('query is empty.');
     const n = Math.max(1, Math.min(10, Number(max_results) || 8));
-    const ok = await permit(ctx, 'web searches', 'Search the web', [c.light(`"${truncate(String(query), 70)}"`)], 'Allow this web search?');
+    const ok = await permit(ctx, 'web searches', 'Search the web', { kind: 'query', query: String(query) }, ask('Allow this web search?'));
     if (!ok.ok) return denied(ok, ctx);
     ctx.resumeSpinner?.('Searching the web');
     let results, engine;
@@ -667,6 +697,12 @@ const impl = {
     if (ctx.session) ctx.session.plan = { text, file };
     const where = file ? ` · saved to ${file}` : '';
 
+    if (ctx.request) {
+      const a = await ctx.request(planRequest(text, file));
+      if (a?.choice === 'auto' || a?.choice === 'manual') return approved(a.choice, where);
+      return keepPlanning(String(a?.feedback ?? '').trim());
+    }
+
     if (!ctx.select && !ctx.ask) {
       // SDK / print mode: let canUseTool approve it, otherwise hand the plan back and stop.
       const r = ctx.permissions?.canUseTool ? await ctx.permissions.canUseTool('exit_plan_mode', { plan: text }) : null;
@@ -697,18 +733,34 @@ const impl = {
     if (pick === 0 || pick === 1) { line(); return approved(pick === 0 ? 'auto' : 'manual', where); }
     const feedback = pick === 2 ? (await ctx.ask(c.grey('  what should change in the plan? (Enter to just stop) ❯ '))).trim() : '';
     line();
-    if (feedback) {
-      return {
-        summary: `Keep planning: ${truncate(feedback, 80)}`,
-        result: `The user did not approve the plan yet and wants these changes: "${feedback}". Stay in plan mode, revise the plan, and call exit_plan_mode again.`,
-      };
-    }
-    return {
-      summary: 'Plan not approved · still in plan mode', stopTurn: true,
-      result: 'The user did not approve the plan. Stay in plan mode and wait for their next message.',
-    };
+    return keepPlanning(feedback);
   },
 };
+
+/** The structured plan approval a front end answers with { id, choice: 'auto' | 'manual' | 'keep', feedback }. */
+export function planRequest(planMarkdown, file) {
+  return {
+    type: 'plan_request', id: requestId('plan'), planMarkdown, file: file ?? null,
+    options: [
+      { id: 'auto', label: 'Yes, and auto-accept edits' },
+      { id: 'manual', label: 'Yes, and manually approve edits' },
+      { id: 'keep', label: 'No, keep planning', feedback: true },
+    ],
+  };
+}
+
+function keepPlanning(feedback) {
+  if (feedback) {
+    return {
+      summary: `Keep planning: ${truncate(feedback, 80)}`,
+      result: `The user did not approve the plan yet and wants these changes: "${feedback}". Stay in plan mode, revise the plan, and call exit_plan_mode again.`,
+    };
+  }
+  return {
+    summary: 'Plan not approved · still in plan mode', stopTurn: true,
+    result: 'The user did not approve the plan. Stay in plan mode and wait for their next message.',
+  };
+}
 
 function approved(mode, where = '') {
   const how = mode === 'auto' ? 'Auto, so edits and safe commands run without asking' : 'Manual, so the user approves each action';

@@ -127,7 +127,9 @@ const PARALLEL_TOOLS = new Set(['read_file', 'list_dir', 'search', 'web_fetch', 
 
 /**
  * Run one user turn. Mutates `session.messages`.
- * io: { emit(event), ask(question) → Promise<string> (interactive only), pause(), resume(label) }
+ * io: { emit(event), ask(question) → Promise<string> (interactive only), pause(), resume(label),
+ *       request(req) → Promise<{ choice, feedback }> (a front end that answers permission_request /
+ *       plan_request itself; see tools.js permissionRequest and planRequest) }
  * Returns stats { requests, inTokens, outTokens, cachedTokens, retries, fallback, ms, interrupted, blocked, result }.
  */
 export async function runTurn(session, userInput, io = {}, signal = new AbortController().signal) {
@@ -185,6 +187,7 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
     signal,
     ask: io.ask,
     select: io.select,
+    request: io.request,
     session,
     permissions: session.permissions,
     readRoots: session.readRoots ?? [],
