@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>HeireisCode — Rate limiting for login</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "error": "#ba1a1a",
+            "tertiary-fixed-dim": "#8ad3d2",
+            "surface-variant": "#e4e2dd",
+            "on-secondary-fixed-variant": "#594400",
+            "on-primary-container": "#7c89aa",
+            "on-primary-fixed-variant": "#3a4664",
+            "inverse-surface": "#30312e",
+            "on-tertiary": "#ffffff",
+            "primary-fixed": "#d9e2ff",
+            "background": "#fbf9f4",
+            "inverse-on-surface": "#f2f1ec",
+            "on-primary": "#ffffff",
+            "surface-container": "#f0eee9",
+            "inverse-primary": "#b9c6ea",
+            "surface-container-lowest": "#ffffff",
+            "on-surface": "#1b1c19",
+            "tertiary": "#000e0e",
+            "surface-dim": "#dbdad5",
+            "surface-container-low": "#f5f3ee",
+            "on-tertiary-fixed": "#002020",
+            "primary": "#000a24",
+            "on-secondary": "#ffffff",
+            "on-error": "#ffffff",
+            "surface-tint": "#525e7d",
+            "surface-bright": "#fbf9f4",
+            "primary-container": "#14213d",
+            "surface-container-high": "#eae8e3",
+            "surface": "#fbf9f4",
+            "on-error-container": "#93000a",
+            "on-secondary-fixed": "#251a00",
+            "on-background": "#1b1c19",
+            "outline-variant": "#c5c6ce",
+            "on-tertiary-fixed-variant": "#004f50",
+            "secondary-fixed": "#ffdf96",
+            "tertiary-container": "#002727",
+            "on-surface-variant": "#45464d",
+            "secondary-fixed-dim": "#e8c265",
+            "on-tertiary-container": "#4b9595",
+            "secondary": "#765a00",
+            "on-secondary-container": "#775b00",
+            "primary-fixed-dim": "#b9c6ea",
+            "outline": "#75777e",
+            "error-container": "#ffdad6",
+            "tertiary-fixed": "#a6efef",
+            "on-primary-fixed": "#0d1b36",
+            "surface-container-highest": "#e4e2dd",
+            "secondary-container": "#fdd676"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "margin": "1.5rem",
+            "space-md": "1rem",
+            "gutter": "1rem",
+            "space-xl": "2rem",
+            "space-sm": "0.5rem",
+            "space-lg": "1.5rem",
+            "space-xs": "0.25rem"
+          },
+          "fontFamily": {
+            "body-lg": ["Inter"],
+            "headline-lg": ["Space Grotesk"],
+            "headline-md": ["Space Grotesk"],
+            "code-md": ["JetBrains Mono"],
+            "body-sm": ["Inter"],
+            "headline-lg-mobile": ["Space Grotesk"],
+            "label-md": ["Inter"],
+            "headline-sm": ["Space Grotesk"],
+            "label-lg": ["Inter"],
+            "body-md": ["Inter"],
+            "label-sm": ["Inter"]
+          },
+          "fontSize": {
+            "body-lg": ["15px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "code-md": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-sm": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-sm": ["16px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "label-lg": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "body-md": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+      vertical-align: middle;
+    }
+    .composer-shadow {
+      box-shadow: 0 4px 24px rgba(20, 33, 61, 0.06);
+    }
+    @keyframes spin-slow {
+      to { transform: rotate(360deg); }
+    }
+    .animate-spin-slow {
+      animation: spin-slow 1.2s linear infinite;
+    }
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    .animate-pulse-dot {
+      animation: pulse-dot 1.6s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body-md text-body-md antialiased selection:bg-secondary-fixed selection:text-on-secondary-fixed overflow-hidden h-screen flex">
+<!-- Left Sidebar (SideNavBar) -->
+<aside class="fixed inset-y-0 left-0 w-64 bg-surface-container-low border-r border-outline-variant flex flex-col justify-between p-space-md z-40">
+<div class="flex flex-col gap-space-md">
+<!-- Brand Header -->
+<div class="flex items-center gap-2.5 px-2 py-1">
+<div class="w-7 h-7 rounded-lg bg-primary-container flex items-center justify-center shrink-0 border border-outline-variant">
+<span class="font-headline-sm text-headline-sm text-secondary-fixed font-bold leading-none">H</span>
+</div>
+<div class="flex items-baseline tracking-tight">
+<span class="font-headline-md text-headline-md font-bold text-primary-container">Heireis</span>
+<span class="font-headline-md text-headline-md font-bold text-secondary">Code</span>
+</div>
+</div>
+<!-- New session CTA -->
+<button class="w-full flex items-center justify-center gap-2 bg-primary-container text-on-primary font-label-lg text-label-lg py-2 px-3 rounded-lg hover:opacity-95 active:scale-95 transition-all duration-150" type="button">
+<span class="material-symbols-outlined">add</span>
+<span>New session</span>
+</button>
+<!-- Navigation Tabs -->
+<nav aria-label="Session history" class="flex flex-col gap-1 mt-1">
+<a class="flex items-center gap-2.5 px-2.5 py-2 bg-secondary-fixed text-primary font-medium rounded-lg transition-all duration-150" href="#">
+<span class="material-symbols-outlined text-secondary" data-icon="chat_bubble_outline">chat_bubble_outline</span>
+<span class="font-label-lg text-label-lg truncate">Today</span>
+</a>
+<div class="pl-8 pr-2 py-1 flex flex-col gap-1">
+<div class="text-label-md font-label-md text-primary-container font-medium truncate py-1 px-2 rounded bg-surface-container-lowest border border-outline-variant">
+            Rate limiting for login
+          </div>
+<div class="text-label-md font-label-md text-on-surface-variant truncate py-1 px-2 rounded hover:bg-surface-container cursor-pointer">
+            Refactor JWT refresh
+          </div>
+</div>
+<a class="flex items-center gap-2.5 px-2.5 py-2 text-on-surface-variant rounded-lg hover:bg-surface-container hover:text-on-surface transition-all duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="history">history</span>
+<span class="font-label-lg text-label-lg truncate">Yesterday</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 text-on-surface-variant rounded-lg hover:bg-surface-container hover:text-on-surface transition-all duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="inventory_2">inventory_2</span>
+<span class="font-label-lg text-label-lg truncate">Earlier</span>
+</a>
+</nav>
+</div>
+<!-- Footer Settings -->
+<div class="pt-space-sm border-t border-outline-variant">
+<a class="flex items-center gap-2.5 px-2.5 py-2 text-on-surface-variant rounded-lg hover:bg-surface-container hover:text-on-surface transition-all duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+<span class="font-label-lg text-label-lg">Settings</span>
+</a>
+</div>
+</aside>
+<!-- Main Workspace + Right Inspector -->
+<div class="flex-1 ml-64 flex flex-col h-screen min-w-0">
+<!-- Slim TopNavBar -->
+<header class="bg-surface border-b border-outline-variant flex justify-between items-center w-full px-space-lg py-space-sm shrink-0">
+<div class="flex items-center gap-3 min-w-0">
+<h1 class="font-headline-sm text-headline-sm font-semibold text-on-surface truncate">Rate limiting for login</h1>
+<span class="text-outline-variant select-none">/</span>
+<span class="font-code-md text-code-md text-on-surface-variant truncate">~/projects/acme-api</span>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-code-md text-label-sm border border-outline-variant">
+<span class="material-symbols-outlined" style="font-size: 14px;">call_split</span>
+          feature/rate-limit
+        </span>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button class="p-1.5 rounded-lg text-primary-container bg-surface-container-low border border-outline-variant hover:bg-surface-container transition-all duration-150" id="toggle-inspector" title="Toggle right panel" type="button">
+<span class="material-symbols-outlined" data-icon="dock_to_right">dock_to_right</span>
+</button>
+</div>
+</header>
+<!-- Workspace Body -->
+<div class="flex-1 flex min-h-0 overflow-hidden">
+<!-- Conversation Column (Screen 03: Agent at Work) -->
+<main class="flex-1 flex flex-col min-w-0 bg-background relative">
+<div class="flex-1 overflow-y-auto px-space-lg py-space-lg">
+<div class="max-w-3xl mx-auto flex flex-col gap-space-lg pb-32">
+<!-- User Message -->
+<div class="flex justify-end">
+<div class="max-w-xl bg-surface-container-lowest border border-outline-variant rounded-xl px-4 py-3 text-body-md font-body-md text-on-surface">
+                Add IP-based rate limiting to the <code class="font-code-md text-code-md bg-surface-container-low px-1.5 py-0.5 rounded">POST /auth/login</code> endpoint. Cap it at 10 attempts per 15 minutes and return a 429 with a <code class="font-code-md text-code-md bg-surface-container-low px-1.5 py-0.5 rounded">Retry-After</code> header.
+              </div>
+</div>
+<!-- Agent Turn (Mid-turn) -->
+<div class="flex flex-col gap-3">
+<div class="flex items-center gap-2">
+<div class="w-5 h-5 rounded-full bg-primary-container flex items-center justify-center">
+<span class="font-label-sm text-label-sm text-secondary-fixed font-bold">H</span>
+</div>
+<span class="font-label-lg text-label-lg text-primary-container font-semibold">HeireisCode</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Auto · Kimi K3.1 Pro</span>
+</div>
+<!-- Completed Step -->
+<div class="flex items-center gap-2 text-body-sm font-body-sm text-on-surface-variant pl-7">
+<span class="material-symbols-outlined text-on-tertiary-fixed-variant" style="font-size: 16px;">check_circle</span>
+<span>Read <code class="font-code-md text-code-md text-on-surface">src/routes/auth.ts</code> (142 lines)</span>
+</div>
+<!-- Active Tool Call -->
+<div class="ml-7 bg-surface-container-lowest border border-outline-variant rounded-xl p-3.5 flex flex-col gap-2.5">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-secondary animate-pulse-dot"></span>
+<span class="font-code-md text-code-md text-on-surface font-medium">Reading src/middleware/index.ts</span>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface-variant">in progress</span>
+</div>
+<!-- Pondering status & Esc to stop -->
+<div class="flex items-center justify-between pt-2 border-t border-outline-variant">
+<div class="flex items-center gap-2 text-label-md font-label-md text-on-surface-variant">
+<span class="material-symbols-outlined animate-spin-slow text-secondary" style="font-size: 15px;">progress_activity</span>
+<span>Pondering… 18s · 640 tokens</span>
+</div>
+<button class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-low border border-outline-variant text-label-md font-label-md text-primary-container hover:bg-surface-container transition-colors" type="button">
+<kbd class="font-code-md text-label-sm px-1 bg-surface-container-lowest border border-outline-variant rounded">Esc</kbd>
+<span>to stop</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Floating Prompt Composer -->
+<div class="absolute bottom-0 inset-x-0 px-space-lg pb-space-lg pt-4 bg-gradient-to-t from-background via-background to-transparent pointer-events-none">
+<div class="max-w-3xl mx-auto pointer-events-auto">
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl composer-shadow p-3 flex flex-col gap-2.5 focus-within:ring-2 focus-within:ring-secondary">
+<textarea class="w-full resize-none border-0 bg-transparent p-1 text-body-md font-body-md text-on-surface placeholder:text-on-surface-variant focus:ring-0" placeholder="Follow up or queue next instruction…" rows="1"></textarea>
+<div class="flex items-center justify-between pt-1">
+<div class="flex items-center gap-2">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed-variant font-label-md text-label-md">
+<span class="w-1.5 h-1.5 rounded-full bg-on-tertiary-fixed-variant"></span>
+                    Auto
+                  </span>
+<span class="text-label-md font-label-md text-on-surface-variant">Kimi K3.1 Pro</span>
+</div>
+<div class="flex items-center gap-2">
+<button class="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-low" title="Attach file" type="button">
+<span class="material-symbols-outlined">attach_file</span>
+</button>
+<button class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary-container text-on-primary font-label-lg text-label-lg opacity-60 cursor-not-allowed" disabled="" type="button">
+<span class="material-symbols-outlined" style="font-size: 16px;">arrow_upward</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+<!-- Right Inspector Panel (w-96, open on the right) -->
+<aside class="w-96 shrink-0 bg-surface-container-low border-l border-outline-variant flex flex-col h-full" id="right-panel">
+<!-- 4 Tabs -->
+<div class="flex items-center border-b border-outline-variant px-space-md bg-surface shrink-0" role="tablist">
+<button class="tab-btn px-3 py-2.5 font-label-lg text-label-lg text-primary font-semibold border-b-2 border-primary transition-colors" data-tab="session" type="button">
+            Session
+          </button>
+<button class="tab-btn px-3 py-2.5 font-label-lg text-label-lg text-on-surface-variant hover:text-on-surface border-b-2 border-transparent transition-colors" data-tab="changes" type="button">
+            Changes
+          </button>
+<button class="tab-btn px-3 py-2.5 font-label-lg text-label-lg text-on-surface-variant hover:text-on-surface border-b-2 border-transparent transition-colors" data-tab="plan" type="button">
+            Plan
+          </button>
+<button class="tab-btn px-3 py-2.5 font-label-lg text-label-lg text-on-surface-variant hover:text-on-surface border-b-2 border-transparent transition-colors" data-tab="files" type="button">
+            Files
+          </button>
+</div>
+<!-- Tab Content: Session (Active) -->
+<div class="tab-panel flex-1 overflow-y-auto p-space-md flex flex-col gap-5" id="tab-session">
+<!-- 1. Context -->
+<section class="flex flex-col gap-2 pb-4 border-b border-outline-variant">
+<div class="flex items-center justify-between">
+<h2 class="font-headline-sm text-headline-sm text-primary-container">Context</h2>
+<button class="font-label-md text-label-md text-secondary hover:underline" type="button">Compact now</button>
+</div>
+<div class="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 23%;"></div>
+</div>
+<div class="flex items-center justify-between text-label-md font-label-md text-on-surface-variant">
+<span>59k of 256k tokens</span>
+<span>23%</span>
+</div>
+<p class="text-label-sm font-label-sm text-on-surface-variant opacity-80">
+              Older messages are summarised automatically at 80%.
+            </p>
+</section>
+<!-- 2. Mode and model -->
+<section class="flex flex-col gap-2 pb-4 border-b border-outline-variant">
+<h2 class="font-headline-sm text-headline-sm text-primary-container">Mode and model</h2>
+<div class="flex items-center justify-between bg-surface-container-lowest border border-outline-variant rounded-lg px-3 py-2">
+<div class="flex items-center gap-2">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed-variant font-label-md text-label-md">
+<span class="w-1.5 h-1.5 rounded-full bg-on-tertiary-fixed-variant"></span>
+                  Auto
+                </span>
+<span class="font-label-lg text-label-lg text-on-surface">Kimi K3.1 Pro · NVIDIA</span>
+</div>
+</div>
+<div class="text-label-md font-label-md text-on-surface-variant">
+              Effort: <span class="text-primary-container font-medium">Medium</span>
+</div>
+</section>
+<!-- 3. Tasks -->
+<section class="flex flex-col gap-2.5 pb-4 border-b border-outline-variant">
+<h2 class="font-headline-sm text-headline-sm text-primary-container">Tasks</h2>
+<ul class="flex flex-col gap-2">
+<li class="flex items-center gap-2.5 text-body-sm font-body-sm text-on-surface-variant">
+<span class="material-symbols-outlined text-on-tertiary-fixed-variant" style="font-size: 16px;">check_box</span>
+<span class="line-through">Read the auth routes</span>
+</li>
+<li class="flex items-center gap-2.5 text-body-sm font-body-sm text-primary-container font-medium">
+<span class="material-symbols-outlined animate-spin-slow text-secondary" style="font-size: 16px;">progress_activity</span>
+<span>Add limiter middleware</span>
+</li>
+<li class="flex items-center gap-2.5 text-body-sm font-body-sm text-on-surface-variant">
+<span class="material-symbols-outlined text-outline" style="font-size: 16px;">check_box_outline_blank</span>
+<span>Write the test</span>
+</li>
+</ul>
+</section>
+<!-- 4. Changed files -->
+<section class="flex flex-col gap-2 pb-4 border-b border-outline-variant">
+<h2 class="font-headline-sm text-headline-sm text-primary-container">Changed files</h2>
+<div class="flex flex-col gap-1">
+<button class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-surface-container text-left transition-colors" onclick="switchTab('changes')" type="button">
+<span class="font-code-md text-code-md text-on-surface truncate">src/middleware/rateLimit.ts</span>
+<span class="font-code-md text-label-md shrink-0 ml-2">
+<span class="text-on-tertiary-fixed-variant">+42</span>
+<span class="text-error ml-1">-0</span>
+</span>
+</button>
+<button class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-surface-container text-left transition-colors" onclick="switchTab('changes')" type="button">
+<span class="font-code-md text-code-md text-on-surface truncate">src/routes/auth.ts</span>
+<span class="font-code-md text-label-md shrink-0 ml-2">
+<span class="text-on-tertiary-fixed-variant">+8</span>
+<span class="text-error ml-1">-2</span>
+</span>
+</button>
+<button class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-surface-container text-left transition-colors" onclick="switchTab('changes')" type="button">
+<span class="font-code-md text-code-md text-on-surface truncate">tests/auth.rateLimit.test.ts</span>
+<span class="font-code-md text-label-md shrink-0 ml-2">
+<span class="text-on-tertiary-fixed-variant">+31</span>
+<span class="text-error ml-1">-0</span>
+</span>
+</button>
+</div>
+</section>
+<!-- 5. This session -->
+<section class="flex flex-col gap-3">
+<h2 class="font-headline-sm text-headline-sm text-primary-container">This session</h2>
+<div class="grid grid-cols-2 gap-x-4 gap-y-2.5 text-label-md font-label-md">
+<div class="flex flex-col">
+<span class="text-on-surface-variant">Requests</span>
+<span class="text-primary-container font-semibold">23</span>
+</div>
+<div class="flex flex-col">
+<span class="text-on-surface-variant">Input</span>
+<span class="text-primary-container font-semibold">184k <span class="font-normal text-on-surface-variant">(61% from cache)</span></span>
+</div>
+<div class="flex flex-col">
+<span class="text-on-surface-variant">Output</span>
+<span class="text-primary-container font-semibold">12.4k</span>
+</div>
+<div class="flex flex-col">
+<span class="text-on-surface-variant">First token</span>
+<span class="text-primary-container font-semibold">0.9s</span>
+</div>
+<div class="flex flex-col">
+<span class="text-on-surface-variant">Speed</span>
+<span class="text-primary-container font-semibold">74 tok/s</span>
+</div>
+<div class="flex flex-col">
+<span class="text-on-surface-variant">Retries</span>
+<span class="text-primary-container font-semibold">1</span>
+</div>
+<div class="flex flex-col">
+<span class="text-on-surface-variant">Fallbacks</span>
+<span class="text-primary-container font-semibold">0</span>
+</div>
+</div>
+<div class="pt-2 flex flex-col gap-1.5">
+<div class="flex items-center justify-between text-label-sm font-label-sm text-on-surface-variant">
+<span>Requests this minute: 7 of 40</span>
+</div>
+<div class="w-full h-1 bg-surface-container-highest rounded-full overflow-hidden">
+<div class="h-full bg-secondary rounded-full" style="width: 17.5%;"></div>
+</div>
+</div>
+</section>
+</div>
+<!-- Secondary Tab Panels (Hidden by default) -->
+<div class="tab-panel hidden flex-1 overflow-y-auto p-space-md" id="tab-changes">
+<p class="font-body-sm text-body-sm text-on-surface-variant">Diff inspector for <code class="font-code-md text-code-md text-primary-container">src/middleware/rateLimit.ts</code> and 2 other files.</p>
+</div>
+<div class="tab-panel hidden flex-1 overflow-y-auto p-space-md" id="tab-plan">
+<p class="font-body-sm text-body-sm text-on-surface-variant">Implementation plan for IP-based login rate limiting.</p>
+</div>
+<div class="tab-panel hidden flex-1 overflow-y-auto p-space-md" id="tab-files">
+<p class="font-body-sm text-body-sm text-on-surface-variant">Workspace files in <code class="font-code-md text-code-md text-primary-container">~/projects/acme-api</code>.</p>
+</div>
+</aside>
+</div>
+</div>
+<script>
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const isActive = btn.dataset.tab === tabName;
+        btn.classList.toggle('text-primary', isActive);
+        btn.classList.toggle('font-semibold', isActive);
+        btn.classList.toggle('border-primary', isActive);
+        btn.classList.toggle('text-on-surface-variant', !isActive);
+        btn.classList.toggle('border-transparent', !isActive);
+      });
+      document.querySelectorAll('.tab-panel').forEach(panel => {
+        panel.classList.toggle('hidden', panel.id !== 'tab-' + tabName);
+      });
+    }
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById('toggle-inspector').addEventListener('click', () => {
+      document.getElementById('right-panel').classList.toggle('hidden');
+    });
+  </script>
+</body></html>

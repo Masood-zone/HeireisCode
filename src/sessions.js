@@ -20,7 +20,12 @@ export function newSessionId() {
 /** A short title: the first thing the user asked. */
 function titleOf(messages) {
   const first = messages.find((m) => m.role === 'user');
-  return first ? String(first.content).replace(/\s+/g, ' ').trim().slice(0, 80) : '(empty)';
+  if (!first) return '(empty)';
+  const c = first.content;
+  const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => p?.text ?? '').join(' ') : String(c?.text ?? c ?? '');
+  // Leave out the mode note and attached file blocks the message carries for the model.
+  return text.replace(/<system-note>[\s\S]*?<\/system-note>/g, '').replace(/<(file|folder)\b[\s\S]*?<\/\1>/g, '')
+    .replace(/\s+/g, ' ').trim().slice(0, 80) || '(empty)';
 }
 
 /** Write the session to disk. Safe to call often; writes via a temp file so a crash can't corrupt it. */
@@ -100,6 +105,29 @@ export function findSession(query, cwd) {
 export function loadSession(cwd, id) {
   const d = JSON.parse(fs.readFileSync(path.join(dirFor(cwd), `${id}.json`), 'utf8'));
   return d;
+}
+
+/**
+ * Project folders that have saved sessions, newest first: [{ cwd, name, updated, sessions }].
+ * Reads only the newest file of each folder.
+ */
+export function listProjects() {
+  let dirs;
+  try { dirs = fs.readdirSync(ROOT, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(ROOT, d.name)); } catch { return []; }
+  const out = [];
+  for (const dir of dirs) {
+    let files;
+    try {
+      files = fs.readdirSync(dir).filter((n) => n.endsWith('.json'))
+        .map((n) => ({ n, t: fs.statSync(path.join(dir, n)).mtimeMs })).sort((a, b) => b.t - a.t);
+    } catch { continue; }
+    if (!files.length) continue;
+    try {
+      const d = JSON.parse(fs.readFileSync(path.join(dir, files[0].n), 'utf8'));
+      if (d.cwd) out.push({ cwd: d.cwd, name: path.basename(d.cwd), updated: d.updated ?? new Date(files[0].t).toISOString(), sessions: files.length });
+    } catch { /* skip unreadable file */ }
+  }
+  return out.sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
 }
 
 /** "5 min ago", "yesterday", … */

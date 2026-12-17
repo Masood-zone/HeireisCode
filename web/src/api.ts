@@ -1,0 +1,251 @@
+// The one module that talks to the server. Components never call fetch themselves: the desktop
+// shell will swap this module's transport out later, so everything the app needs from the engine
+// goes through here.
+//
+// The token arrives once, in the URL fragment that `h-chat web` opens (#token=…). It is read at
+// start-up, removed from the address bar, kept in memory only and sent as a header.
+
+export const TOKEN_HEADER = 'x-heireis-token';
+
+// ── Types (mirror src/server.js and the event list at the top of src/agent.js) ──
+export type Mode = 'auto' | 'manual' | 'plan' | 'ultracode';
+
+export interface SessionInfo {
+  id: string;
+  cwd: string;
+  cwdShort: string;
+  folder: string;
+  branch: string | null;
+  title: string | null;
+  model: string;
+  mode: Mode;
+  running: boolean;
+  provider: { id: string; name: string; available: boolean } | null;
+  pending: ApprovalRequest[];
+  todos: Todo[];
+  empty: boolean;
+  busy: string | null;
+  usage: Usage;
+  effort: string | null;
+  effortLevels: string[];
+  thinking: boolean;
+  autoThinking: boolean;
+}
+
+export interface Usage {
+  contextTokens: number; contextWindow: number; contextWindowKnown: boolean; compactAt: number; autoCompact: boolean;
+  requests: number; inTokens: number; outTokens: number; cachedTokens: number; retries: number; fallbacks: number; turns: number;
+  ttftMs: number | null; tokensPerSec: number | null; requestsLastMinute: number; rpm: number | null;
+}
+export interface RewindTurn { id: number; label: string; at: number; files: string[]; moves: string[]; added: number; removed: number; conflicts: string[] }
+export interface UserSettings { model: string | null; fallbackModel: string | null; mode: Mode; autoThinking: boolean; thinking: boolean; autoCompact: boolean; file: string }
+export interface SkillInfo { name: string; description: string; scope: string; file: string }
+
+export interface Project { cwd: string; cwdShort: string; name: string; updated: string | null; sessions: number }
+export interface ModelInfo { spec: string; id: string; provider: string; context: number | null; vision: boolean; tools: boolean }
+export interface ModelGroup { id: string; name: string; local: boolean; models: ModelInfo[] }
+/** What a message carries besides its text. Images are base64 without the data: prefix. */
+export interface Attachments { images?: { name: string; mime: string; data: string }[]; files?: { name: string; text: string }[] }
+
+export interface SavedSession { id: string; title: string; updated: string; model: string; messageCount: number }
+
+export type Preview =
+  | { kind: 'path'; path: string }
+  | { kind: 'search'; pattern: string; path: string; glob: string | null }
+  | { kind: 'write'; path: string; exists: boolean; startLine: number; lines: string[]; total: number }
+  | { kind: 'append'; path: string; startLine: number; lines: string[]; total: number }
+  | { kind: 'edit'; path: string; hunks: { startLine: number; old: string; new: string }[] }
+  | { kind: 'move'; from: string; to: string }
+  | { kind: 'command'; command: string; note: string | null; reason?: string | null }
+  | { kind: 'url'; url: string }
+  | { kind: 'query'; query: string };
+
+export interface Option { id: string; label: string; feedback?: boolean }
+
+export interface PermissionRequest {
+  type: 'permission_request'; id: string; tool: string; kind: string; title: string;
+  preview: Preview | null; question: string; subject: string | null; options: Option[];
+}
+export interface PlanRequest { type: 'plan_request'; id: string; planMarkdown: string; file: string | null; options: Option[] }
+export type ApprovalRequest = PermissionRequest | PlanRequest;
+
+export interface Todo { content: string; status: 'pending' | 'in_progress' | 'completed' }
+
+/** Structured data some tools add to their result, for display (see src/tools.js). */
+export type ToolDisplay =
+  | { kind: 'edit'; path: string; added: number; removed: number; hunks: { startLine: number; old: string; new: string }[] }
+  | { kind: 'write'; path: string; created: boolean; lines: number; preview: string[] }
+  | { kind: 'append'; path: string; startLine: number; lines: number; preview: string[] }
+  | { kind: 'move'; from: string; to: string; references: number }
+  | { kind: 'command'; command: string; exitCode: number }
+  | { kind: 'check'; command: string; exitCode: number; attempt: number; maxAttempts: number }
+  | { kind: 'todos'; todos: Todo[] };
+
+export interface TurnStats { requests?: number; inTokens?: number; outTokens?: number; cachedTokens?: number; ms?: number; interrupted?: boolean; abandoned?: boolean; retries?: number }
+
+/** Every event carries seq (order) and at (server time, ms). */
+export type AgentEvent = { seq: number; at: number } & (
+  | { type: 'turn_start'; text: string; notes: string[]; expanded: string | null }
+  | { type: 'turn_end'; stats: TurnStats }
+  | { type: 'turn_error'; message: string }
+  | { type: 'request_start'; step: number }
+  | { type: 'thinking_delta'; text: string }
+  | { type: 'text_delta'; text: string }
+  | { type: 'tool_delta'; name: string; path?: string; chars: number }
+  | { type: 'reply_end' }
+  | { type: 'assistant'; content: string; tool_calls?: unknown[]; usage?: unknown; finishReason?: string }
+  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
+  | { type: 'tool_result'; id: string; name: string; summary: string; isError?: boolean; content?: string; display?: ToolDisplay }
+  | { type: 'retry'; seconds: number; reason: string }
+  | { type: 'notice'; level: 'info' | 'warn' | 'error'; text: string }
+  | { type: 'compacted'; before: number; after: number }
+  | { type: 'mode'; mode: Mode }
+  | { type: 'model'; model: string }
+  | { type: 'request_closed'; id: string; choice: string }
+  | { type: 'rewound'; label: string; turns: number; files: string[]; moved: number; skipped: string[] }
+  | { type: 'busy'; what: string | null }
+  | { type: 'btw_start'; id: string; question: string }
+  | { type: 'btw_delta'; id: string; text: string }
+  | { type: 'btw_end'; id: string; error?: string | null; stopped?: boolean }
+  | PermissionRequest
+  | PlanRequest
+);
+
+export interface ProviderInfo {
+  id: string; name: string; local: boolean; needsKey: boolean; site: string | null;
+  hasKey: boolean; maskedKey: string | null; saved: boolean; fromEnvironment: boolean; search: boolean;
+}
+export interface CommandInfo { name: string; description: string; kind: 'builtin' | 'command' | 'skill'; scope: string | null }
+export interface FileSuggestion { name: string; dir: boolean; lines: number | null }
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+// ── Token ───────────────────────────────────────────────────────────────────
+let token: string | null = null;
+
+/** Read the token from the URL fragment once, then clear it from the address bar. */
+export function takeTokenFromUrl(loc: Location = window.location, hist: History = window.history): boolean {
+  const params = new URLSearchParams(loc.hash.replace(/^#/, ''));
+  const t = params.get('token');
+  if (t) {
+    token = t;
+    hist.replaceState(null, '', loc.pathname + loc.search);
+  }
+  return !!token;
+}
+export const hasToken = () => !!token;
+/** For tests and the desktop shell, which hands the token over directly. */
+export function setToken(t: string | null) { token = t; }
+
+// ── Requests ────────────────────────────────────────────────────────────────
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (!token) throw new ApiError(401, 'No token. Open HeireisCode from the link that "h-chat web" printed.');
+  const headers: Record<string, string> = { [TOKEN_HEADER]: token };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  let res: Response;
+  try {
+    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
+  } catch {
+    throw new ApiError(0, 'Lost the connection to h-chat web. Is it still running?');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? `Request failed (${res.status}).`);
+  return data as T;
+}
+
+const enc = encodeURIComponent;
+
+export const api = {
+  health: () => call<{ ok: boolean; cwd: string }>('GET', '/api/health'),
+  listSessions: (cwd?: string | null) => call<{ cwd: string; open: SessionInfo[]; saved: SavedSession[] }>('GET', `/api/sessions${cwd ? `?cwd=${enc(cwd)}` : ''}`),
+  createSession: (opts: { resume?: string; model?: string; mode?: Mode; cwd?: string | null } = {}) => call<SessionInfo>('POST', '/api/sessions', opts),
+  projects: () => call<{ projects: Project[] }>('GET', '/api/projects'),
+  models: (sessionId: string) => call<{ current: string | null; groups: ModelGroup[] }>('GET', `/api/models?session=${enc(sessionId)}`),
+  providerModels: (providerId: string) => call<{ models: ModelInfo[] }>('GET', `/api/providers/${enc(providerId)}/models`),
+  compact: (id: string, instructions = '') => call<{ before: number | null; after: number | null; summary: SessionInfo }>('POST', `/api/sessions/${enc(id)}/compact`, { instructions }),
+  turns: (id: string) => call<{ turns: RewindTurn[] }>('GET', `/api/sessions/${enc(id)}/turns`),
+  rewind: (id: string, turn: number, force = false) => call<{ files: string[]; deleted: string[]; skipped: string[]; turns: number }>('POST', `/api/sessions/${enc(id)}/rewind`, { turn, force }),
+  btw: (id: string, question: string) => call<{ id: string }>('POST', `/api/sessions/${enc(id)}/btw`, { question }),
+  btwStop: (id: string) => call<{ ok: true }>('POST', `/api/sessions/${enc(id)}/btw/stop`, {}),
+  settings: () => call<UserSettings>('GET', '/api/settings'),
+  saveSettings: (patch: Partial<Omit<UserSettings, 'file'>>) => call<UserSettings>('PUT', '/api/settings', patch),
+  skills: (sessionId?: string) => call<{ skills: SkillInfo[] }>('GET', `/api/skills${sessionId ? `?session=${enc(sessionId)}` : ''}`),
+  update: () => call<{ available: boolean | null; version: string | null }>('GET', '/api/update'),
+  setSettings: (id: string, settings: { effort?: string | null; thinking?: boolean }) => call<SessionInfo>('POST', `/api/sessions/${enc(id)}/settings`, settings),
+  getSession: (id: string) => call<SessionInfo>('GET', `/api/sessions/${enc(id)}`),
+  prompt: (id: string, text: string, attachments: Attachments = {}) => call<{ ok: true }>('POST', `/api/sessions/${enc(id)}/prompt`, { text, ...attachments }),
+  answer: (id: string, requestId: string, choice: string, feedback = '') =>
+    call<{ ok: true }>('POST', `/api/sessions/${enc(id)}/answer`, { id: requestId, choice, feedback }),
+  interrupt: (id: string, force = false) => call<{ ok: true; stopped: boolean }>('POST', `/api/sessions/${enc(id)}/interrupt`, { force }),
+  setMode: (id: string, mode: Mode) => call<SessionInfo>('POST', `/api/sessions/${enc(id)}/mode`, { mode }),
+  setModel: (id: string, model: string) => call<SessionInfo>('POST', `/api/sessions/${enc(id)}/model`, { model }),
+  files: (q: string, sessionId?: string) => call<{ files: FileSuggestion[] }>('GET', `/api/files?q=${enc(q)}${sessionId ? `&session=${enc(sessionId)}` : ''}`),
+  commands: (sessionId?: string) => call<{ commands: CommandInfo[] }>('GET', `/api/commands${sessionId ? `?session=${enc(sessionId)}` : ''}`),
+  providers: () => call<{ providers: ProviderInfo[] }>('GET', '/api/providers'),
+  /** Sends the key once. The caller must not keep it afterwards; the reply only has the masked form. */
+  putKey: (providerId: string, key: string) =>
+    call<{ id: string; name: string; hasKey: boolean; maskedKey: string; saved: boolean }>('PUT', `/api/providers/${enc(providerId)}/key`, { key }),
+  deleteKey: (providerId: string) =>
+    call<{ id: string; removed: boolean; hasKey: boolean; maskedKey: string | null }>('DELETE', `/api/providers/${enc(providerId)}/key`),
+};
+
+// ── Event stream ────────────────────────────────────────────────────────────
+export type StreamStatus = 'connecting' | 'open' | 'reconnecting' | 'closed';
+
+/**
+ * Follow a session's events. Reconnects on its own and asks only for events it hasn't seen, so a
+ * dropped connection loses nothing. Returns a function that stops it.
+ */
+export function subscribe(sessionId: string, onEvent: (e: AgentEvent) => void, onStatus: (s: StreamStatus) => void = () => {}): () => void {
+  const ctl = new AbortController();
+  let lastSeq = 0;
+  let delay = 500;
+
+  const run = async () => {
+    while (!ctl.signal.aborted) {
+      onStatus(lastSeq ? 'reconnecting' : 'connecting');
+      try {
+        const res = await fetch(`/api/events?session=${enc(sessionId)}`, {
+          headers: { [TOKEN_HEADER]: token ?? '', ...(lastSeq ? { 'Last-Event-ID': String(lastSeq) } : {}) },
+          signal: ctl.signal,
+          cache: 'no-store',
+        });
+        if (res.status === 401 || res.status === 403 || res.status === 404) { onStatus('closed'); return; }
+        if (!res.ok || !res.body) throw new Error(`events ${res.status}`);
+        onStatus('open');
+        delay = 500;
+        await readEvents(res.body, (e) => { if (e.seq > lastSeq) { lastSeq = e.seq; onEvent(e); } });
+      } catch {
+        if (ctl.signal.aborted) break;
+      }
+      if (ctl.signal.aborted) break;
+      await new Promise((r) => setTimeout(r, delay));
+      delay = Math.min(delay * 2, 5000);
+    }
+    onStatus('closed');
+  };
+  void run();
+  return () => ctl.abort();
+}
+
+/** Parse a Server-Sent Events body. Exported for tests. */
+export async function readEvents(body: ReadableStream<Uint8Array>, onEvent: (e: AgentEvent) => void): Promise<void> {
+  const reader = body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buf += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+    let i: number;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const block = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      const data = block.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).replace(/^ /, '')).join('\n');
+      if (!data) continue;
+      try { onEvent(JSON.parse(data) as AgentEvent); } catch { /* skip a malformed event */ }
+    }
+  }
+}

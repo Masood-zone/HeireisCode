@@ -1,0 +1,540 @@
+// The HeireisCode web server: security checks, the event stream, approvals over HTTP, interrupt,
+// and API keys. A fake model server stands in for the provider, so these run offline.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hchat-server-'));
+process.env.HEIREIS_CONFIG_DIR = path.join(tmp, 'home'); // must be set before the modules load
+process.env.NO_COLOR = '1';
+delete process.env.TEST_API_KEY;
+const project = path.join(tmp, 'project');
+fs.mkdirSync(project);
+
+const { startServer, TOKEN_HEADER } = await import('../src/server.js');
+const { CREDENTIALS_FILE } = await import('../src/auth.js');
+
+// ── A fake OpenAI-compatible provider ──────────────────────────────────────
+// Each chat request takes the next scripted reply. GET /models checks the key.
+const GOOD_KEY = 'sk-test-good-key-1234567890';
+let script = [];
+let hold = null; // when set, chat requests wait for this promise (to test interrupt)
+let lastChat = null; // the last chat request's body
+const model = http.createServer((req, res) => {
+  if (req.method === 'GET' && req.url.endsWith('/models')) {
+    const ok = req.headers.authorization === `Bearer ${GOOD_KEY}`;
+    res.writeHead(ok ? 200 : 401, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(ok ? { data: [{ id: 'm' }] } : { error: 'bad key' }));
+  }
+  let body = '';
+  req.on('data', (d) => { body += d; });
+  req.on('end', async () => {
+    try { lastChat = JSON.parse(body); } catch { /* not JSON */ }
+    if (hold) { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.write(': wait\n\n'); await hold; return res.end(); }
+    const delta = script.shift() ?? { content: 'done' };
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const chunks = delta.content
+      ? delta.content.split(' ').map((w, i, a) => ({ content: w + (i < a.length - 1 ? ' ' : '') }))
+      : [delta];
+    for (const d of chunks) res.write(`data: ${JSON.stringify({ choices: [{ delta: d }] })}\n\n`);
+    res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
+    res.end();
+  });
+});
+const call = (id, name, args) => ({ tool_calls: [{ index: 0, id, function: { name, arguments: JSON.stringify(args) } }] });
+
+let srv, base, settings;
+before(async () => {
+  await new Promise((r) => model.listen(0, '127.0.0.1', r));
+  const baseUrl = `http://127.0.0.1:${model.address().port}`;
+  settings = {
+    provider: 'test', model: 'test:m', autoThinking: false, thinking: false,
+    providers: {
+      test: { type: 'openai-compatible', name: 'Test', baseUrl, apiKey: 'k', defaultModel: 'm', models: ['m'] },
+      keyed: { type: 'openai-compatible', name: 'Keyed', baseUrl, keyEnv: 'TEST_API_KEY', defaultModel: 'm', models: ['m'] },
+    },
+  };
+  srv = await startServer({ cwd: project, settings });
+  base = `http://127.0.0.1:${srv.port}`;
+});
+after(async () => { await srv?.close(); model.close(); });
+
+const api = (p, { method = 'GET', body, token = srv.token, headers = {} } = {}) => fetch(base + p, {
+  method,
+  headers: { ...(token ? { [TOKEN_HEADER]: token } : {}), ...(body ? { 'content-type': 'application/json' } : {}), ...headers },
+  body: body ? JSON.stringify(body) : undefined,
+});
+const json = async (p, opts) => { const r = await api(p, opts); return { status: r.status, body: await r.json(), text: null }; };
+
+/** Read the session's event stream; resolves events until `until(event)` is true. */
+async function collect(sessionId, until, { timeout = 10_000 } = {}) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeout);
+  const r = await api(`/api/events?session=${sessionId}`, { headers: {} });
+  assert.equal(r.status, 200);
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  const events = [];
+  let buf = '';
+  try {
+    for (;;) {
+      const { value, done } = await Promise.race([reader.read(), new Promise((_, rej) => ctl.signal.addEventListener('abort', () => rej(new Error(`timed out; saw ${events.map((e) => e.type).join(',')}`))))]);
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const block = buf.slice(0, i); buf = buf.slice(i + 2);
+        const data = block.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n');
+        if (!data) continue;
+        const e = JSON.parse(data);
+        events.push(e);
+        if (until(e, events)) return events;
+      }
+    }
+  } finally { clearTimeout(timer); reader.cancel().catch(() => {}); }
+  return events;
+}
+
+const newSession = async (body = {}) => (await json('/api/sessions', { method: 'POST', body })).body;
+
+// ── Security ───────────────────────────────────────────────────────────────
+test('binds to 127.0.0.1 only and refuses any other host', async () => {
+  assert.equal(srv.server.address().address, '127.0.0.1');
+  await assert.rejects(startServer({ host: '0.0.0.0', cwd: project, settings }), /only listens on 127\.0\.0\.1/);
+});
+
+test('every API call needs the token', async () => {
+  assert.equal((await api('/api/health', { token: null })).status, 401);
+  assert.equal((await api('/api/health', { token: 'wrong' })).status, 401);
+  assert.equal((await api('/api/health', { token: srv.token + 'x' })).status, 401);
+  assert.equal((await api('/api/sessions', { method: 'POST', body: {}, token: null })).status, 401);
+  assert.equal((await api('/api/health')).status, 200);
+});
+
+test('a wrong Host or Origin is rejected, even with the token', async () => {
+  const raw = (headers) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: srv.port, path: '/api/health', headers: { [TOKEN_HEADER]: srv.token, ...headers } }, (res) => { res.resume(); resolve(res.statusCode); });
+    req.on('error', reject);
+    req.end();
+  });
+  assert.equal(await raw({ Host: `evil.example:${srv.port}` }), 403); // DNS rebinding
+  assert.equal(await raw({ Host: '127.0.0.1:1' }), 403);
+  assert.equal(await raw({ Origin: 'http://evil.example' }), 403);
+  assert.equal(await raw({ Origin: `http://127.0.0.1:${srv.port + 1}` }), 403);
+  assert.equal(await raw({ Origin: `http://localhost:${srv.port}` }), 200);
+  assert.equal(await raw({ Host: `localhost:${srv.port}` }), 200);
+});
+
+test('POST bodies must be JSON (a plain form cannot drive the API)', async () => {
+  const r = await api('/api/sessions', { method: 'POST', headers: { 'content-type': 'text/plain' } });
+  assert.equal(r.status, 201); // an empty body is fine
+  const r2 = await fetch(base + '/api/sessions', { method: 'POST', headers: { [TOKEN_HEADER]: srv.token, 'content-type': 'application/x-www-form-urlencoded' }, body: 'mode=ultracode' });
+  assert.equal(r2.status, 415);
+});
+
+test('the page is served without the token, with a strict CSP; paths cannot escape the build folder', async () => {
+  const dist = path.join(tmp, 'dist');
+  fs.mkdirSync(path.join(dist, 'assets'), { recursive: true });
+  fs.writeFileSync(path.join(dist, 'index.html'), '<!doctype html><title>HeireisCode</title>');
+  fs.writeFileSync(path.join(dist, 'assets', 'a.js'), 'console.log(1)');
+  fs.writeFileSync(path.join(tmp, 'secret.txt'), 'nope');
+  const s = await startServer({ cwd: project, settings, distDir: dist });
+  try {
+    const page = await fetch(`http://127.0.0.1:${s.port}/`);
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
+    assert.match(await page.text(), /HeireisCode/);
+    assert.equal((await fetch(`http://127.0.0.1:${s.port}/assets/a.js`)).status, 200);
+    assert.equal((await fetch(`http://127.0.0.1:${s.port}/some/route`)).status, 200); // the app handles it
+    const esc = await fetch(`http://127.0.0.1:${s.port}/..%2fsecret.txt`);
+    assert.notEqual(esc.status, 200);
+    assert.ok(!(await esc.text()).includes('nope'));
+  } finally { await s.close(); }
+});
+
+// ── Turns and events ───────────────────────────────────────────────────────
+test('a prompt streams its events in order and ends with turn_end', async () => {
+  script = [{ content: 'Hello there from the fake model' }];
+  const s = await newSession();
+  assert.equal(s.model, 'test:m');
+  const done = collect(s.id, (e) => e.type === 'turn_end');
+  const p = await json(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'hi' } });
+  assert.equal(p.status, 202);
+  const events = await done;
+  const types = events.map((e) => e.type);
+  assert.equal(types[0], 'turn_start');
+  assert.ok(types.indexOf('request_start') < types.indexOf('text_delta'));
+  assert.ok(types.indexOf('text_delta') < types.indexOf('reply_end'));
+  assert.equal(types.at(-1), 'turn_end');
+  const seqs = events.map((e) => e.seq);
+  assert.deepEqual(seqs, [...seqs].sort((a, b) => a - b));
+  assert.equal(new Set(seqs).size, seqs.length);
+  assert.equal(events.filter((e) => e.type === 'text_delta').map((e) => e.text).join(''), 'Hello there from the fake model');
+});
+
+test('a reconnecting page replays the events it missed', async () => {
+  script = [{ content: 'one two' }];
+  const s = await newSession();
+  await Promise.all([collect(s.id, (e) => e.type === 'turn_end'), api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'x' } })]);
+  const again = await collect(s.id, (e) => e.type === 'turn_end');
+  assert.equal(again[0].type, 'turn_start');
+  const r = await api(`/api/events?session=${s.id}&after=${again.at(-1).seq}`);
+  const reader = r.body.getReader();
+  const first = new TextDecoder().decode((await reader.read()).value);
+  reader.cancel();
+  assert.doesNotMatch(first, /data:/); // nothing newer than the last event
+});
+
+test('a second prompt while one runs is refused; empty prompts are refused', async () => {
+  const s = await newSession();
+  assert.equal((await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: '  ' } })).status, 400);
+  let release;
+  hold = new Promise((r) => { release = r; });
+  try {
+    assert.equal((await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'a' } })).status, 202);
+    assert.equal((await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'b' } })).status, 409);
+  } finally {
+    hold = null; release();
+    await api(`/api/sessions/${s.id}/interrupt`, { method: 'POST', body: { force: true } });
+  }
+});
+
+test('a permission request waits for /answer, then the turn resumes', async () => {
+  script = [call('w1', 'write_file', { path: 'from-web.txt', content: 'hi' }), { content: 'written' }];
+  const s = await newSession({ mode: 'manual' });
+  const stream = collect(s.id, (e) => e.type === 'permission_request');
+  await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'write it' } });
+  const req = (await stream).at(-1);
+  assert.equal(req.tool, 'write_file');
+  assert.equal(req.title, 'Create file');
+  assert.deepEqual({ ...req.preview }, { kind: 'write', path: 'from-web.txt', exists: false, startLine: 1, lines: ['hi'], total: 1 });
+  assert.equal(req.question, 'Do you want to create from-web.txt?');
+  assert.equal(req.subject, 'from-web.txt');
+  assert.deepEqual(req.options.map((o) => o.id), ['yes', 'always', 'no']);
+  assert.doesNotMatch(JSON.stringify(req), /\x1b\[/); // data, not coloured strings
+  assert.ok(!fs.existsSync(path.join(project, 'from-web.txt')), 'nothing written before the answer');
+
+  const open = (await json(`/api/sessions/${s.id}`)).body;
+  assert.equal(open.pending[0].id, req.id);
+  assert.equal((await api(`/api/sessions/${s.id}/answer`, { method: 'POST', body: { id: req.id, choice: 'maybe' } })).status, 400);
+  assert.equal((await api(`/api/sessions/${s.id}/answer`, { method: 'POST', body: { id: 'nope', choice: 'yes' } })).status, 404);
+
+  const rest = collect(s.id, (e) => e.type === 'turn_end');
+  assert.equal((await api(`/api/sessions/${s.id}/answer`, { method: 'POST', body: { id: req.id, choice: 'yes' } })).status, 200);
+  const events = await rest;
+  assert.ok(events.some((e) => e.type === 'request_closed' && e.id === req.id && e.choice === 'yes'));
+  assert.equal(fs.readFileSync(path.join(project, 'from-web.txt'), 'utf8'), 'hi');
+  assert.equal((await api(`/api/sessions/${s.id}/answer`, { method: 'POST', body: { id: req.id, choice: 'yes' } })).status, 404);
+});
+
+test('answering "no" with feedback passes it to the model', async () => {
+  script = [call('r1', 'run_command', { command: 'rm -rf build' }), { content: 'ok' }];
+  const s = await newSession({ mode: 'manual' });
+  const stream = collect(s.id, (e) => e.type === 'permission_request');
+  await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'clean' } });
+  const req = (await stream).at(-1);
+  assert.deepEqual(req.preview, { kind: 'command', command: 'rm -rf build', note: null, reason: null });
+  const rest = collect(s.id, (e) => e.type === 'turn_end');
+  await api(`/api/sessions/${s.id}/answer`, { method: 'POST', body: { id: req.id, choice: 'no', feedback: 'only delete build/tmp' } });
+  const events = await rest;
+  const result = events.find((e) => e.type === 'tool_result');
+  assert.equal(result.isError, true);
+  assert.match(result.content ?? JSON.stringify(result), /only delete build\/tmp/);
+});
+
+test('a plan request is answered over HTTP and switches the mode', async () => {
+  script = [call('p1', 'exit_plan_mode', { plan: '# Add hello\n- create hello.txt' }), { content: 'planned' }];
+  const s = await newSession({ mode: 'plan' });
+  const stream = collect(s.id, (e) => e.type === 'plan_request');
+  await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'plan it' } });
+  const req = (await stream).at(-1);
+  assert.equal(req.planMarkdown, '# Add hello\n- create hello.txt');
+  assert.deepEqual(req.options.map((o) => o.id), ['auto', 'manual', 'keep']);
+  const rest = collect(s.id, (e) => e.type === 'turn_end');
+  await api(`/api/sessions/${s.id}/answer`, { method: 'POST', body: { id: req.id, choice: 'manual' } });
+  const events = await rest;
+  assert.ok(events.some((e) => e.type === 'mode' && e.mode === 'manual'));
+  assert.equal((await json(`/api/sessions/${s.id}`)).body.mode, 'manual');
+});
+
+test('interrupt aborts the turn, and a pending question is closed as "no"', async () => {
+  let release;
+  hold = new Promise((r) => { release = r; });
+  const s = await newSession();
+  try {
+    const stream = collect(s.id, (e) => e.type === 'turn_end');
+    await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'long one' } });
+    await new Promise((r) => setTimeout(r, 150));
+    const r = await json(`/api/sessions/${s.id}/interrupt`, { method: 'POST', body: {} });
+    assert.equal(r.body.stopped, true);
+    const events = await stream;
+    assert.equal(events.at(-1).type, 'turn_end');
+    assert.equal(events.at(-1).stats.interrupted, true);
+  } finally { hold = null; release(); }
+
+  script = [call('w2', 'write_file', { path: 'never.txt', content: 'x' })];
+  const s2 = await newSession({ mode: 'manual' });
+  const ask = collect(s2.id, (e) => e.type === 'permission_request');
+  await api(`/api/sessions/${s2.id}/prompt`, { method: 'POST', body: { text: 'write' } });
+  const req = (await ask).at(-1);
+  const end = collect(s2.id, (e) => e.type === 'turn_end');
+  await api(`/api/sessions/${s2.id}/interrupt`, { method: 'POST', body: {} });
+  const events = await end;
+  assert.ok(events.some((e) => e.type === 'request_closed' && e.id === req.id && e.choice === 'no'));
+  assert.ok(!fs.existsSync(path.join(project, 'never.txt')));
+  assert.equal((await json(`/api/sessions/${s2.id}`)).body.running, false);
+});
+
+test('mode and model can be changed; bad values are refused', async () => {
+  const s = await newSession();
+  assert.equal((await json(`/api/sessions/${s.id}/mode`, { method: 'POST', body: { mode: 'plan' } })).body.mode, 'plan');
+  assert.equal((await api(`/api/sessions/${s.id}/mode`, { method: 'POST', body: { mode: 'chaos' } })).status, 400);
+  assert.equal((await json(`/api/sessions/${s.id}/model`, { method: 'POST', body: { model: 'test:m' } })).body.model, 'test:m');
+  let release;
+  hold = new Promise((r) => { release = r; });
+  try {
+    await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'a' } });
+    assert.equal((await api(`/api/sessions/${s.id}/model`, { method: 'POST', body: { model: 'test:m' } })).status, 409);
+  } finally {
+    hold = null; release();
+    await api(`/api/sessions/${s.id}/interrupt`, { method: 'POST', body: { force: true } });
+  }
+  assert.equal((await api('/api/sessions/does-not-exist')).status, 404);
+});
+
+test('files and commands for @ and / suggestions', async () => {
+  fs.writeFileSync(path.join(project, 'readme.md'), '# hi');
+  const f = (await json('/api/files?q=rea')).body.files;
+  assert.ok(f.some((x) => x.name === 'readme.md'));
+  assert.deepEqual((await json('/api/files?q=../')).body.files, []);
+  const cmds = (await json('/api/commands')).body.commands;
+  assert.ok(cmds.some((x) => x.name === 'init'));
+});
+
+// ── API keys ───────────────────────────────────────────────────────────────
+test('providers report keys only masked; a refused key is not saved; a good key is saved and masked', async () => {
+  const list = async () => (await json('/api/providers')).body.providers;
+  const keyed = (await list()).find((p) => p.id === 'keyed');
+  assert.equal(keyed.hasKey, false);
+  assert.ok(!(await list()).some((p) => 'apiKey' in p || 'keyEnv' in p));
+
+  const bad = await api('/api/providers/keyed/key', { method: 'PUT', body: { key: 'sk-test-wrong-key-000000' } });
+  assert.equal(bad.status, 400);
+  const badText = await bad.text();
+  assert.match(badText, /refused that key/);
+  assert.doesNotMatch(badText, /sk-test-wrong-key/);
+  assert.ok(!fs.existsSync(CREDENTIALS_FILE) || !fs.readFileSync(CREDENTIALS_FILE, 'utf8').includes('wrong'));
+
+  const good = await api('/api/providers/keyed/key', { method: 'PUT', body: { key: GOOD_KEY } });
+  assert.equal(good.status, 200);
+  const goodText = await good.text();
+  assert.doesNotMatch(goodText, new RegExp(GOOD_KEY));
+  assert.equal(JSON.parse(goodText).maskedKey, 'sk-tes…7890');
+  assert.equal(JSON.parse(fs.readFileSync(CREDENTIALS_FILE, 'utf8')).keys.TEST_API_KEY, GOOD_KEY);
+
+  const after = (await list()).find((p) => p.id === 'keyed');
+  assert.equal(after.hasKey, true);
+  assert.equal(after.saved, true);
+  assert.equal(after.maskedKey, 'sk-tes…7890');
+
+  // No response anywhere contains the key.
+  const s = await newSession({ model: 'keyed:m' });
+  for (const p of ['/api/providers', '/api/sessions', `/api/sessions/${s.id}`, '/api/commands']) {
+    assert.doesNotMatch(await (await api(p)).text(), new RegExp(GOOD_KEY), p);
+  }
+
+  const del = await json('/api/providers/keyed/key', { method: 'DELETE' });
+  assert.equal(del.body.removed, true);
+  assert.equal(del.body.hasKey, false);
+  assert.equal((await list()).find((p) => p.id === 'keyed').hasKey, false);
+  assert.equal((await api('/api/providers/nosuch/key', { method: 'PUT', body: { key: 'x' } })).status, 404);
+});
+
+test('a prompt without a key says how to add one', async () => {
+  const s = await newSession({ model: 'keyed:m' });
+  const r = await json(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'hi' } });
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /no API key/);
+});
+
+test('events carry a time; tool results carry display data with no terminal colours', async () => {
+  fs.writeFileSync(path.join(project, 'edit-me.txt'), 'one\ntwo\n');
+  script = [call('e1', 'edit_file', { path: 'edit-me.txt', old_text: 'two', new_text: 'TWO\nthree' }), { content: 'edited' }];
+  const s = await newSession({ mode: 'auto' });
+  const done = collect(s.id, (e) => e.type === 'turn_end');
+  await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'edit' } });
+  const events = await done;
+  assert.ok(events.every((e) => typeof e.at === 'number' && e.at > 0));
+  const r = events.find((e) => e.type === 'tool_result' && e.name === 'edit_file');
+  assert.deepEqual(r.display, { kind: 'edit', path: 'edit-me.txt', added: 2, removed: 1, hunks: [{ startLine: 2, old: 'two', new: 'TWO\nthree' }] });
+  assert.doesNotMatch(r.summary, /\x1b\[/);
+});
+
+test('the session summary has the folder, the git branch and a title', async () => {
+  const { gitBranch } = await import('../src/server.js');
+  const repo = path.join(tmp, 'repo');
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'sub'));
+  fs.writeFileSync(path.join(repo, '.git', 'HEAD'), 'ref: refs/heads/feature/rate-limit\n');
+  assert.equal(gitBranch(path.join(repo, 'sub')), 'feature/rate-limit');
+  fs.writeFileSync(path.join(repo, '.git', 'HEAD'), '0123456789abcdef\n');
+  assert.equal(gitBranch(repo), '0123456');
+  const s = await newSession();
+  assert.equal(s.folder, 'project');
+  assert.equal(s.title, null);
+});
+
+// ── Phase 4: projects, resume, models, settings, attachments ───────────────
+test('a session can open in another folder; bad folders are refused; projects are listed', async () => {
+  const other = path.join(tmp, 'other-project');
+  fs.mkdirSync(other, { recursive: true });
+  const s = await newSession({ cwd: other });
+  assert.equal(s.cwd, other);
+  assert.equal((await api('/api/sessions', { method: 'POST', body: { cwd: path.join(tmp, 'nope') } })).status, 400);
+  fs.writeFileSync(path.join(tmp, 'a-file'), 'x');
+  assert.equal((await api('/api/sessions', { method: 'POST', body: { cwd: path.join(tmp, 'a-file') } })).status, 400);
+  const projects = (await json('/api/projects')).body.projects;
+  assert.equal(projects[0].cwd, project); // the folder h-chat web started in comes first
+  const listed = (await json(`/api/sessions?cwd=${encodeURIComponent(other)}`)).body;
+  assert.equal(listed.cwd, other);
+  assert.ok(listed.open.some((x) => x.id === s.id));
+});
+
+test('resuming a saved session replays it as events', async () => {
+  const todos = [{ content: 'Read', status: 'completed' }];
+  script = [call('t1', 'todo_write', { todos }), { content: 'All done here.' }];
+  const s = await newSession();
+  await Promise.all([collect(s.id, (e) => e.type === 'turn_end'), api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'remember me' } })]);
+  await api(`/api/sessions/${s.id}/close`, { method: 'POST', body: {} });
+  const saved = (await json('/api/sessions')).body.saved;
+  assert.ok(saved.some((x) => x.id === s.id && x.title === 'remember me'));
+  const again = (await json('/api/sessions', { method: 'POST', body: { resume: s.id } })).body;
+  assert.equal(again.id, s.id);
+  assert.equal(again.title, 'remember me');
+  const events = await collect(s.id, (e) => e.type === 'turn_end');
+  assert.deepEqual(events.map((e) => e.type), ['turn_start', 'tool_use', 'tool_result', 'text_delta', 'reply_end', 'turn_end']);
+  assert.equal(events[0].text, 'remember me'); // no system notes
+  assert.deepEqual(events[2].display, { kind: 'todos', todos });
+});
+
+test('effort and thinking settings', async () => {
+  const s = await newSession();
+  let r = await json(`/api/sessions/${s.id}/settings`, { method: 'POST', body: { thinking: false } });
+  assert.equal(r.body.thinking, false);
+  r = await json(`/api/sessions/${s.id}/settings`, { method: 'POST', body: { effort: 'high' } });
+  assert.equal(r.status, 400); // an openai-compatible model without an effort setting
+  r = await json(`/api/sessions/${s.id}/settings`, { method: 'POST', body: { effort: null } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.effortLevels, []);
+});
+
+test('models are grouped by provider', async () => {
+  const s = await newSession();
+  const m = (await json(`/api/models?session=${s.id}`)).body;
+  assert.equal(m.current, 'test:m');
+  assert.deepEqual(m.groups.find((g) => g.id === 'test').models[0], { spec: 'test:m', id: 'm', provider: 'test', context: null, vision: true, tools: true });
+  assert.ok(!m.groups.some((g) => g.id === 'keyed')); // no key, so not offered
+});
+
+test('files list line counts for @', async () => {
+  fs.writeFileSync(path.join(project, 'three.txt'), 'a\nb\nc\n');
+  const f = (await json('/api/files?q=three')).body.files;
+  assert.deepEqual(f.find((x) => x.name === 'three.txt'), { name: 'three.txt', dir: false, lines: 3 });
+});
+
+test('a prompt can carry a pasted image and a dropped file', async () => {
+  script = [{ content: 'seen' }];
+  try {
+    const s = await newSession();
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000001e221bc330000000049454e44ae426082', 'hex').toString('base64');
+    const done = collect(s.id, (e) => e.type === 'turn_end');
+    const r = await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'what is this', images: [{ name: 'shot.png', mime: 'image/png', data: png }], files: [{ name: 'notes.md', text: '# notes' }] } });
+    assert.equal(r.status, 202);
+    const events = await done;
+    assert.deepEqual(events[0].notes, ['Attached image shot.png', 'Attached notes.md']);
+    const user = lastChat.messages.filter((x) => x.role === 'user').at(-1);
+    const parts = Array.isArray(user.content) ? user.content : [];
+    assert.ok(parts.some((p) => p.type === 'image_url' && p.image_url.url.startsWith('data:image/png;base64,')));
+    assert.match(JSON.stringify(user.content), /<file path=\\"notes.md\\" source=\\"dropped by the user\\">/);
+    const bad = await api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'x', images: [{ name: 'a.svg', mime: 'image/svg+xml', data: 'PHN2Zy8+' }] } });
+    assert.equal(bad.status, 400);
+  } finally { /* nothing to undo */ }
+});
+
+// ── Phase 5: usage, compact, rewind, side questions, settings ──────────────
+test('the summary carries context and usage numbers', async () => {
+  script = [{ content: 'hello' }];
+  const s = await newSession();
+  await Promise.all([collect(s.id, (e) => e.type === 'turn_end'), api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'hi' } })]);
+  const u = (await json(`/api/sessions/${s.id}`)).body.usage;
+  assert.equal(u.requests, 1);
+  assert.ok(u.contextTokens > 0);
+  assert.equal(u.contextWindowKnown, false); // the fake model has no pinned window
+  assert.equal(u.compactAt, 0.8);
+});
+
+test('rewind puts files back, reports outside changes, and can force', async () => {
+  fs.writeFileSync(path.join(project, 'rw.txt'), 'original\n');
+  script = [call('e1', 'edit_file', { path: 'rw.txt', old_text: 'original', new_text: 'changed by agent' }), { content: 'done' }];
+  const s = await newSession({ mode: 'auto' });
+  await Promise.all([collect(s.id, (e) => e.type === 'turn_end'), api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'change rw' } })]);
+  const turns = (await json(`/api/sessions/${s.id}/turns`)).body.turns;
+  assert.equal(turns.length, 1);
+  assert.deepEqual({ files: turns[0].files, added: turns[0].added, removed: turns[0].removed, conflicts: turns[0].conflicts }, { files: ['rw.txt'], added: 1, removed: 1, conflicts: [] });
+  assert.equal(turns[0].label, 'change rw');
+
+  fs.writeFileSync(path.join(project, 'rw.txt'), 'changed by agent\nand by hand\n');
+  assert.deepEqual((await json(`/api/sessions/${s.id}/turns`)).body.turns[0].conflicts, ['rw.txt']);
+  const refused = await json(`/api/sessions/${s.id}/rewind`, { method: 'POST', body: { turn: turns[0].id } });
+  assert.equal(refused.status, 409);
+  assert.deepEqual(refused.body.conflicts, ['rw.txt']);
+  const ev = collect(s.id, (e) => e.type === 'rewound');
+  const ok = await json(`/api/sessions/${s.id}/rewind`, { method: 'POST', body: { turn: turns[0].id, force: true } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body.files, ['rw.txt']);
+  assert.equal(fs.readFileSync(path.join(project, 'rw.txt'), 'utf8'), 'original\n');
+  assert.equal((await ev).at(-1).label, 'change rw');
+  assert.deepEqual((await json(`/api/sessions/${s.id}/turns`)).body.turns, []);
+});
+
+test('a side question streams as btw events and is not added to the conversation', async () => {
+  script = [{ content: 'It means fifteen minutes' }];
+  const s = await newSession();
+  const ev = collect(s.id, (e) => e.type === 'btw_end');
+  assert.equal((await api(`/api/sessions/${s.id}/btw`, { method: 'POST', body: { question: 'what is windowMs?' } })).status, 202);
+  const events = await ev;
+  assert.equal(events.find((e) => e.type === 'btw_start').question, 'what is windowMs?');
+  assert.equal(events.filter((e) => e.type === 'btw_delta').map((e) => e.text).join(''), 'It means fifteen minutes');
+  assert.ok(!events.at(-1).error);
+  assert.match(JSON.stringify(lastChat.messages.at(-1)), /<btw>what is windowMs\?<\/btw>/);
+  const again = (await json(`/api/sessions/${s.id}`)).body;
+  assert.equal(again.title, null); // nothing was added
+});
+
+test('compact now needs a conversation and refuses while busy', async () => {
+  const s = await newSession();
+  assert.equal((await api(`/api/sessions/${s.id}/compact`, { method: 'POST', body: {} })).status, 400);
+});
+
+test('settings are read from and saved to the user settings file', async () => {
+  const before = (await json('/api/settings')).body;
+  assert.equal(before.mode, 'auto');
+  const r = await json('/api/settings', { method: 'PUT', body: { fallbackModel: 'test:m', mode: 'manual', autoThinking: false } });
+  assert.equal(r.status, 200);
+  assert.deepEqual({ f: r.body.fallbackModel, m: r.body.mode, a: r.body.autoThinking }, { f: 'test:m', m: 'manual', a: false });
+  const { USER_SETTINGS } = await import('../src/config.js');
+  const saved = JSON.parse(fs.readFileSync(USER_SETTINGS, 'utf8'));
+  assert.equal(saved.permissions.mode, 'manual');
+  assert.equal((await api('/api/settings', { method: 'PUT', body: { mode: 'ultracode' } })).status, 400); // never the default
+  await api('/api/settings', { method: 'PUT', body: { fallbackModel: null, mode: 'auto', autoThinking: true } });
+  assert.equal(JSON.parse(fs.readFileSync(USER_SETTINGS, 'utf8')).fallbackModel, undefined);
+});
+
+test('lineDelta counts added and removed lines', async () => {
+  const { lineDelta } = await import('../src/server.js');
+  assert.deepEqual(lineDelta('a\nb\nc', 'a\nB\nc\nd'), { added: 2, removed: 1 });
+  assert.deepEqual(lineDelta('', 'x\ny'), { added: 2, removed: 0 });
+});

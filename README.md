@@ -121,6 +121,17 @@ The prompt grows with what you type: long lines wrap, the frame and status line 
 
 **Undo.** Every file the agent writes, edits, appends to or moves is recorded per reply. `/undo` puts back the last reply's changes; `/rewind` (or `Esc` `Esc`) lets you pick how far back. If you changed one of those files yourself since, it asks before overwriting your changes. The model is told what was undone. Checkpoints last for the running session (not after `/resume` in a new process), and changes made by shell commands are not undone.
 
+## Use it in the browser
+
+```bash
+cd your-project
+h-chat web
+```
+
+This starts HeireisCode on your own computer and opens it in your browser: the same agent, keys, settings and saved conversations as the terminal, in a window with a side panel for changes, plan and files. The link carries a one-time token and only this computer can reach it, so open the tab it launches. Press Ctrl+C in the terminal to stop it.
+
+Options: `--port 5000` (default 4517; any free port if busy) and `--no-open` (print the link instead of opening the browser).
+
 ## What it can do
 
 It reads, lists and searches files; creates, overwrites, appends to, edits and moves files; runs shell commands (PowerShell on Windows, bash elsewhere); fetches web pages and searches the web. Whether it asks first depends on the permission mode.

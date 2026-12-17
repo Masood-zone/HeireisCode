@@ -1,0 +1,2 @@
+# Used instead of .gitignore when packing: web/dist must ship in the npm package.
+node_modules/

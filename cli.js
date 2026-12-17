@@ -37,6 +37,7 @@ const VERSION = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf
 const HELP_TEXT = `HeireisChat CLI ${VERSION}
 
 Usage:
+  h-chat web [--port n] [--no-open]   open HeireisCode, the web app, for this folder (local only)
   h-chat login [provider] [--token KEY]  log in: paste your API key (default provider: nvidia)
   h-chat logout [provider]            forget saved keys (all of them if no provider is named)
   h-chat whoami                       show which providers you are logged in to
@@ -82,9 +83,9 @@ const VALUE_FLAGS = {
   '-m': 'model', '--model': 'model', '--output-format': 'outputFormat', '--theme': 'theme',
   '--allowedtools': 'allowedTools', '--allowed-tools': 'allowedTools', '--disallowedtools': 'disallowedTools', '--disallowed-tools': 'disallowedTools',
   '--max-turns': 'maxTurns', '--mode': 'mode', '--permission-mode': 'mode', '--file': 'file', '--lines': 'lines', '--append-system-prompt': 'appendSystemPrompt',
-  '--token': 'token',
+  '--token': 'token', '--port': 'port',
 };
-const COMMANDS = ['login', 'logout', 'whoami', 'resume', 'sessions', 'list', 'update', 'providers', 'models', 'skills', 'help', 'version'];
+const COMMANDS = ['web', 'login', 'logout', 'whoami', 'resume', 'sessions', 'list', 'update', 'providers', 'models', 'skills', 'help', 'version'];
 const die = (msg) => { console.error(c.red(msg)); process.exit(1); };
 
 const opts = { positional: [] };
@@ -119,7 +120,8 @@ if (cmd === 'update') process.exit(selfUpdate(here));
 if (cmd === 'resume') { flags.add('resume'); if (!opts.session && opts.positional[0]) opts.session = opts.positional.shift(); cmd = null; }
 const known = new Set(['-p', '--print', '-c', '--continue', 'resume', '--include-partial-messages', '--dangerously-skip-permissions', '--skip-permissions', '--no-thinking', '--thinking', '--verbose', '--inline']);
 const SKILL_FLAGS = ['--bundle', '--project', '--user', '--force'];
-for (const f of flags) if (!known.has(f) && !(cmd === 'skills' && SKILL_FLAGS.includes(f))) die(`Unknown option ${f}. Run "h-chat --help" for the list.`);
+const WEB_FLAGS = ['--no-open', '--dev'];
+for (const f of flags) if (!known.has(f) && !(cmd === 'skills' && SKILL_FLAGS.includes(f)) && !(cmd === 'web' && WEB_FLAGS.includes(f))) die(`Unknown option ${f}. Run "h-chat --help" for the list.`);
 if (opts.mode && !normalizeMode(opts.mode)) die(`Unknown --mode "${opts.mode}". Modes: ${MODES.join(', ')}`);
 if (opts.outputFormat && !FORMATS.includes(opts.outputFormat)) die(`--output-format must be one of: ${FORMATS.join(', ')}`);
 
@@ -134,6 +136,41 @@ if (DEV) loadEnv([process.cwd(), here, HOME]);
 applyCredentials();
 const settings = loadSettings(process.cwd());
 const loginHint = (id) => `Run "h-chat login${id && id !== 'nvidia' ? ' ' + id : ''}" and paste your API key.`;
+
+// `h-chat web`: serve HeireisCode on 127.0.0.1 and open it in the browser.
+if (cmd === 'web') {
+  const { startServer } = await import('./src/server.js');
+  const wanted = opts.port != null ? Number(opts.port) : 4517;
+  if (!Number.isInteger(wanted) || wanted < 0 || wanted > 65535) die('--port must be a number from 0 to 65535.');
+  const dev = has('--dev');
+  const origins = dev ? ['http://localhost:5173', 'http://127.0.0.1:5173'] : [];
+  const log = (m) => console.error(c.grey(m));
+  let srv;
+  try { srv = await startServer({ cwd: process.cwd(), port: wanted, origins, log }); }
+  catch (e) {
+    if (e.code !== 'EADDRINUSE' || opts.port != null) die(`Could not start the server: ${e.message}`);
+    srv = await startServer({ cwd: process.cwd(), port: 0, origins, log }); // the usual port is taken: use any free one
+  }
+  console.log(c.bold('HeireisCode') + c.grey(` is running for ${process.cwd()}`));
+  console.log(`  ${srv.url}`);
+  if (dev) console.log(c.grey(`  dev: run "pnpm --dir web dev" and open http://localhost:5173/#token=${srv.token}&port=${srv.port}`));
+  console.log(c.grey('  Only this computer can reach it. Keep the link private: it can run commands here. Ctrl+C stops it.'));
+  if (!has('--no-open') && !dev) openBrowser(srv.url);
+  const stop = async () => { await srv.close(); process.exit(0); };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  await new Promise(() => {}); // run until stopped
+}
+
+/** Open a URL in the default browser; if that fails, the printed link still works. */
+function openBrowser(url) {
+  const [bin, args] = process.platform === 'darwin' ? ['open', [url]]
+    : process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url.replace(/&/g, '^&')]]
+    : ['xdg-open', [url]];
+  import('node:child_process').then(({ spawn }) => {
+    try { spawn(bin, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch { /* no browser */ }
+  });
+}
 
 // `h-chat login | logout | whoami`
 if (cmd === 'login') {
