@@ -11,10 +11,11 @@ export function PlanBanner() {
   );
 }
 
-/** Shown under the top bar in UltraCode mode. */
+/** Shown under the top bar in UltraCode mode. A brief notice: App.tsx unmounts it after 2 s,
+    and banner-fade brings it to opacity 0 just before that so it doesn't pop out. */
 export function UltraBanner() {
   return (
-    <div role="status" className="flex shrink-0 items-center justify-center gap-2 border-b border-danger/20 bg-danger-tint px-6 py-2 text-[13px] text-danger">
+    <div role="status" className="banner-fade flex shrink-0 items-center justify-center gap-2 border-b border-danger/20 bg-danger-tint px-6 py-2 text-[13px] text-danger">
       <span className="h-2 w-2 rounded-full bg-danger" />
       UltraCode: nothing asks for approval. HeireisCode can run any command and change files outside this project.
     </div>
