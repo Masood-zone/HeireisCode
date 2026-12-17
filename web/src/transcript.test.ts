@@ -92,6 +92,27 @@ describe('plans', () => {
   });
 });
 
+describe('message editing (21)', () => {
+  it('rewinds the conversation to just before the edited message and notes the files put back', () => {
+    const s = run([
+      start, // user 0
+      { type: 'text_delta', text: 'one' }, { type: 'turn_end', stats: {} },
+      { type: 'turn_start', text: 'two', notes: [], expanded: null }, // user 1
+      { type: 'text_delta', text: 'two reply' },
+      { type: 'edited', userIndex: 1, turns: 1, files: ['a.ts'], skipped: [] },
+    ]);
+    expect(s.items.map((i) => i.kind)).toEqual(['user', 'assistant', 'footer', 'rewound']);
+    expect(s.items[0]).toMatchObject({ kind: 'user', text: 'hi' });
+    expect(s.items[3]).toMatchObject({ kind: 'rewound', label: 'Message edited', files: ['a.ts'], turns: 1 });
+    expect(s.running).toBe(false);
+  });
+
+  it('leaves the conversation alone when the message is not there', () => {
+    const s = run([start, { type: 'edited', userIndex: 5, turns: 0, files: [], skipped: [] }]);
+    expect(s.items.map((i) => i.kind)).toEqual(['user']);
+  });
+});
+
 describe('phase 5 events', () => {
   it('records rewinds, busy states and side questions', async () => {
     const { DISMISS_ASIDE } = await import('./transcript');

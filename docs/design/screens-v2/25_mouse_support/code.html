@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>HeireisChat Code — 25 Mouse Support</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-tertiary": "#ffffff",
+            "on-tertiary-fixed-variant": "#004f50",
+            "secondary-container": "#fdd676",
+            "outline": "#75777e",
+            "on-primary": "#ffffff",
+            "on-primary-fixed": "#0d1b36",
+            "primary": "#000a24",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-low": "#f5f3ee",
+            "on-error": "#ffffff",
+            "on-tertiary-fixed": "#002020",
+            "surface-variant": "#e4e2dd",
+            "on-tertiary-container": "#4b9595",
+            "on-surface": "#1b1c19",
+            "on-primary-fixed-variant": "#3a4664",
+            "primary-fixed-dim": "#b9c6ea",
+            "on-secondary": "#ffffff",
+            "primary-fixed": "#d9e2ff",
+            "surface-tint": "#525e7d",
+            "surface-container-high": "#eae8e3",
+            "error-container": "#ffdad6",
+            "surface": "#fbf9f4",
+            "on-background": "#1b1c19",
+            "primary-container": "#14213d",
+            "surface-container": "#f0eee9",
+            "secondary-fixed": "#ffdf96",
+            "secondary": "#765a00",
+            "inverse-on-surface": "#f2f1ec",
+            "outline-variant": "#c5c6ce",
+            "on-primary-container": "#7c89aa",
+            "background": "#fbf9f4",
+            "on-surface-variant": "#45464d",
+            "on-secondary-fixed-variant": "#594400",
+            "inverse-surface": "#30312e",
+            "tertiary-container": "#002727",
+            "error": "#ba1a1a",
+            "on-secondary-container": "#775b00",
+            "tertiary": "#000e0e",
+            "inverse-primary": "#b9c6ea",
+            "surface-container-highest": "#e4e2dd",
+            "tertiary-fixed-dim": "#8ad3d2",
+            "surface-dim": "#dbdad5",
+            "tertiary-fixed": "#a6efef",
+            "on-error-container": "#93000a",
+            "surface-bright": "#fbf9f4",
+            "secondary-fixed-dim": "#e8c265",
+            "on-secondary-fixed": "#251a00"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "margin": "1.5rem",
+            "space-md": "1rem",
+            "space-lg": "1.5rem",
+            "space-sm": "0.5rem",
+            "space-xs": "0.25rem",
+            "space-xl": "2rem",
+            "gutter": "1rem"
+          },
+          "fontFamily": {
+            "code-md": ["JetBrains Mono"],
+            "label-md": ["Inter"],
+            "body-md": ["Inter"],
+            "headline-sm": ["Space Grotesk"],
+            "headline-lg-mobile": ["Space Grotesk"],
+            "body-sm": ["Inter"],
+            "body-lg": ["Inter"],
+            "headline-md": ["Space Grotesk"],
+            "label-sm": ["Inter"],
+            "headline-lg": ["Space Grotesk"],
+            "label-lg": ["Inter"]
+          },
+          "fontSize": {
+            "code-md": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "body-md": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "headline-sm": ["16px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "body-sm": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-lg": ["15px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "label-lg": ["13px", { "lineHeight": "18px", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 350, 'GRAD' 0, 'opsz' 20;
+      vertical-align: middle;
+    }
+    .composer-shadow {
+      box-shadow: 0 4px 24px rgba(20, 33, 61, 0.06);
+    }
+    .floating-toolbar-shadow {
+      box-shadow: 0 6px 20px rgba(20, 33, 61, 0.08);
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md text-body-md antialiased selection:bg-primary-fixed selection:text-primary">
+<div class="min-h-screen flex">
+<!-- SideNavBar (Persistent Sidebar) -->
+<aside class="fixed inset-y-0 left-0 w-64 flex flex-col justify-between p-space-md z-40 bg-surface-container-low border-r border-outline-variant">
+<div class="flex flex-col gap-space-lg">
+<!-- Brand Header -->
+<div class="flex items-center gap-space-sm px-space-xs pt-space-xs">
+<div aria-label="HeireisChat Halo H Logo" class="w-8 h-8 rounded-lg bg-primary-container flex items-center justify-center border border-secondary/40 shrink-0">
+<span class="font-headline-sm text-headline-sm text-secondary-container font-bold">H</span>
+</div>
+<div class="flex items-baseline gap-1">
+<span class="font-headline-md text-headline-md font-bold text-primary">HeireisChat</span>
+<span class="font-headline-sm text-headline-sm font-semibold text-secondary">Code</span>
+</div>
+</div>
+<!-- Primary CTA -->
+<button class="w-full flex items-center justify-center gap-space-sm py-2.5 px-space-md rounded-lg bg-primary-container text-on-primary font-label-lg text-label-lg hover:bg-primary transition-all duration-150 active:scale-[0.98]" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="add">add</span>
+<span>New session</span>
+</button>
+<!-- Navigation Tabs -->
+<nav aria-label="Session History" class="flex flex-col gap-1">
+<a class="flex items-center gap-space-sm px-space-sm py-2 bg-secondary-fixed text-primary font-medium rounded-lg font-label-lg text-label-lg transition-all duration-150 active:scale-[0.98]" href="#">
+<span class="material-symbols-outlined text-[18px] text-secondary" data-icon="chat_bubble_outline">chat_bubble_outline</span>
+<span>Today</span>
+</a>
+<a class="flex items-center gap-space-sm px-space-sm py-2 text-on-surface-variant rounded-lg font-label-lg text-label-lg hover:bg-surface-container hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="history">history</span>
+<span>Yesterday</span>
+</a>
+<a class="flex items-center gap-space-sm px-space-sm py-2 text-on-surface-variant rounded-lg font-label-lg text-label-lg hover:bg-surface-container hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="inventory_2">inventory_2</span>
+<span>Earlier</span>
+</a>
+</nav>
+<!-- Recent Sessions List -->
+<div class="flex flex-col gap-1 pt-space-sm border-t border-outline-variant/60">
+<span class="px-space-sm pb-1 font-label-sm text-label-sm text-on-surface-variant">Active workspace</span>
+<div class="px-space-sm py-2 rounded-lg bg-surface-container-lowest border border-outline-variant/80">
+<p class="font-label-md text-label-md text-on-surface truncate">Rate limiting for login</p>
+<p class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">src/routes/auth.ts</p>
+</div>
+</div>
+</div>
+<!-- Footer Tab -->
+<div class="pt-space-sm border-t border-outline-variant/60">
+<a class="flex items-center gap-space-sm px-space-sm py-2 text-on-surface-variant rounded-lg font-label-lg text-label-lg hover:bg-surface-container hover:text-on-surface transition-all duration-150 active:scale-[0.98]" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="settings">settings</span>
+<span>Settings</span>
+</a>
+</div>
+</aside>
+<!-- Main Workspace -->
+<div class="flex-1 ml-64 flex flex-col min-h-screen bg-surface">
+<!-- TopNavBar -->
+<header class="sticky top-0 z-30 bg-surface border-b border-outline-variant flex justify-between items-center w-full px-space-lg py-space-sm">
+<div class="flex items-center gap-space-md">
+<h1 class="font-headline-sm text-headline-sm font-semibold text-on-surface">Rate limiting for login</h1>
+<span class="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm border border-outline-variant/70">HeireisChat Code</span>
+</div>
+<div class="flex items-center gap-space-lg">
+<nav aria-label="Workspace Views" class="flex items-center gap-space-md">
+<a class="font-label-md text-label-md text-on-surface-variant hover:text-on-surface px-1 py-1 transition-all duration-150" href="#">Changes</a>
+<a class="font-label-md text-label-md text-on-surface-variant hover:text-on-surface px-1 py-1 transition-all duration-150" href="#">Plan</a>
+<a class="font-label-md text-label-md text-on-surface-variant hover:text-on-surface px-1 py-1 transition-all duration-150" href="#">Files</a>
+</nav>
+<button aria-label="Dock to right" class="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-all duration-150 active:scale-[0.98]" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="dock_to_right">dock_to_right</span>
+</button>
+</div>
+</header>
+<!-- Conversation Canvas -->
+<main class="flex-1 flex flex-col items-center px-space-lg pt-space-xl pb-40">
+<div class="w-full max-w-[780px] flex flex-col gap-space-lg">
+<!-- User Prompt -->
+<div class="flex justify-end">
+<div class="max-w-[85%] bg-surface-container-lowest border border-outline-variant rounded-xl px-space-md py-3">
+<p class="font-body-md text-body-md text-on-surface">Add sliding-window rate limiting to the login endpoint and return a clear retry header when exceeded.</p>
+</div>
+</div>
+<!-- Agent Response with State (a) Selected Prose + Floating Toolbar & State (b) Hovered Tool-Call Row -->
+<article class="flex flex-col gap-space-md">
+<!-- Agent Header -->
+<div class="flex items-center gap-space-sm">
+<div class="w-6 h-6 rounded-full bg-primary-container flex items-center justify-center">
+<span class="font-label-sm text-label-sm text-secondary-container font-bold">H</span>
+</div>
+<span class="font-label-md text-label-md text-on-surface">HeireisChat Code</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">· 2s ago</span>
+</div>
+<!-- (b) Tool-Call Row in HOVER State -->
+<div class="group flex items-center justify-between px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant transition-colors">
+<div class="flex items-center gap-space-sm">
+<span class="material-symbols-outlined text-[16px] text-secondary" data-icon="edit_document">edit_document</span>
+<span class="font-body-sm text-body-sm text-on-surface">Edited <code class="font-code-md text-code-md text-primary">src/routes/auth.ts</code></span>
+</div>
+<div class="flex items-center gap-space-sm">
+<div class="flex items-center gap-1.5 font-code-md text-code-md">
+<span class="px-1.5 py-0.5 rounded bg-tertiary-fixed/50 text-on-tertiary-fixed-variant">+6</span>
+<span class="px-1.5 py-0.5 rounded bg-error-container/70 text-on-error-container">−1</span>
+</div>
+<!-- Hover Action Buttons -->
+<div class="flex items-center gap-1 pl-1 border-l border-outline-variant">
+<button class="flex items-center gap-1 px-2 py-1 rounded bg-surface-container-lowest border border-outline-variant text-on-surface-variant hover:text-on-surface font-label-sm text-label-sm transition-all duration-150" title="Copy path" type="button">
+<span class="material-symbols-outlined text-[14px]" data-icon="content_copy">content_copy</span>
+<span>Copy path</span>
+</button>
+<button class="flex items-center gap-1 px-2 py-1 rounded bg-surface-container-lowest border border-outline-variant text-on-surface-variant hover:text-on-surface font-label-sm text-label-sm transition-all duration-150" title="Open file" type="button">
+<span class="material-symbols-outlined text-[14px]" data-icon="open_in_new">open_in_new</span>
+<span>Open file</span>
+</button>
+</div>
+</div>
+</div>
+<!-- (a) Selected Prose Block + Floating Toolbar Above Selection -->
+<div class="relative pt-10">
+<!-- Floating Selection Toolbar -->
+<div class="absolute top-0 left-6 z-20 inline-flex items-center gap-1 p-1 bg-surface-container-lowest rounded-lg border border-outline-variant floating-toolbar-shadow">
+<button class="flex items-center gap-1.5 px-2.5 py-1 rounded text-on-surface hover:bg-surface-container-low font-label-md text-label-md transition-colors" type="button">
+<span class="material-symbols-outlined text-[15px] text-on-surface-variant" data-icon="content_copy">content_copy</span>
+<span>Copy</span>
+</button>
+<div class="w-px h-4 bg-outline-variant"></div>
+<button class="flex items-center gap-1.5 px-2.5 py-1 rounded text-on-surface hover:bg-surface-container-low font-label-md text-label-md transition-colors" type="button">
+<span class="material-symbols-outlined text-[15px] text-on-surface-variant" data-icon="format_quote">format_quote</span>
+<span>Quote</span>
+</button>
+<div class="w-px h-4 bg-outline-variant"></div>
+<button class="flex items-center gap-1.5 px-2.5 py-1 rounded text-on-surface hover:bg-surface-container-low font-label-md text-label-md transition-colors" type="button">
+<span class="material-symbols-outlined text-[15px] text-on-surface-variant" data-icon="edit">edit</span>
+<span>Edit</span>
+</button>
+</div>
+<!-- Selected Two Paragraphs -->
+<div class="flex flex-col gap-3 font-body-lg text-body-lg text-on-surface leading-relaxed">
+<p>
+<span class="bg-primary-fixed/85 text-primary px-0.5 rounded-sm">I added a Redis-backed sliding window limiter to <code class="font-code-md text-code-md">POST /login</code> keyed by client IP and normalized email. Requests exceeding 5 attempts within 60 seconds now short-circuit with HTTP <code class="font-code-md text-code-md">429 Too Many Requests</code>.</span>
+</p>
+<p>
+<span class="bg-primary-fixed/85 text-primary px-0.5 rounded-sm">The middleware also attaches a standard <code class="font-code-md text-code-md">Retry-After</code> header calculated from the oldest timestamp in the active window, so clients know the exact cooldown duration before retrying.</span>
+</p>
+</div>
+</div>
+</article>
+</div>
+</main>
+<!-- Floating Prompt Composer with State (c) Hover States & Tooltip -->
+<div class="fixed bottom-6 left-64 right-0 flex justify-center px-space-lg pointer-events-none z-30">
+<div class="w-full max-w-[780px] pointer-events-auto">
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-3 composer-shadow flex flex-col gap-3">
+<textarea class="w-full resize-none border-0 bg-transparent p-1 font-body-md text-body-md text-on-surface placeholder:text-on-surface-variant focus:ring-0" placeholder="Ask a follow-up or @ to reference files..." rows="2"></textarea>
+<div class="flex items-center justify-between pt-1">
+<!-- Left Controls: (c) @ attach button & Auto permission-mode pill in HOVER state -->
+<div class="flex items-center gap-space-sm relative">
+<!-- @ Attach Button (Hover State: slightly darker ivory background) -->
+<button class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container-high border border-outline-variant text-on-surface font-label-md text-label-md transition-colors" type="button">
+<span class="font-code-md text-code-md font-medium">@</span>
+<span>Attach</span>
+</button>
+<!-- Permission-Mode Pill "Auto" (Hover State + Tooltip below) -->
+<div class="relative">
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high border border-outline-variant text-on-surface font-label-md text-label-md transition-colors" type="button">
+<span class="material-symbols-outlined text-[15px] text-secondary" data-icon="shield">shield</span>
+<span>Auto</span>
+<span class="material-symbols-outlined text-[14px] text-on-surface-variant" data-icon="expand_more">expand_more</span>
+</button>
+<!-- Tooltip visible under the mode pill -->
+<div class="absolute top-full left-0 mt-2 whitespace-nowrap px-2.5 py-1 rounded-lg bg-primary-container text-on-primary font-label-sm text-label-sm shadow-sm z-40">
+                    Permission mode · Shift+Tab to cycle
+                  </div>
+</div>
+</div>
+<!-- Send Button -->
+<button class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary-container text-on-primary font-label-md text-label-md hover:bg-primary transition-all duration-150 active:scale-[0.98]" type="button">
+<span>Send</span>
+<span class="material-symbols-outlined text-[16px]" data-icon="arrow_upward">arrow_upward</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</body></html>

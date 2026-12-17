@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>21 — Message Editing | HeireisChat Code</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-tertiary": "#ffffff",
+            "on-tertiary-fixed-variant": "#004f50",
+            "secondary-container": "#fdd676",
+            "outline": "#75777e",
+            "on-primary": "#ffffff",
+            "on-primary-fixed": "#0d1b36",
+            "primary": "#000a24",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-low": "#f5f3ee",
+            "on-error": "#ffffff",
+            "on-tertiary-fixed": "#002020",
+            "surface-variant": "#e4e2dd",
+            "on-tertiary-container": "#4b9595",
+            "on-surface": "#1b1c19",
+            "on-primary-fixed-variant": "#3a4664",
+            "primary-fixed-dim": "#b9c6ea",
+            "on-secondary": "#ffffff",
+            "primary-fixed": "#d9e2ff",
+            "surface-tint": "#525e7d",
+            "surface-container-high": "#eae8e3",
+            "error-container": "#ffdad6",
+            "surface": "#fbf9f4",
+            "on-background": "#1b1c19",
+            "primary-container": "#14213d",
+            "surface-container": "#f0eee9",
+            "secondary-fixed": "#ffdf96",
+            "secondary": "#765a00",
+            "inverse-on-surface": "#f2f1ec",
+            "outline-variant": "#c5c6ce",
+            "on-primary-container": "#7c89aa",
+            "background": "#fbf9f4",
+            "on-surface-variant": "#45464d",
+            "on-secondary-fixed-variant": "#594400",
+            "inverse-surface": "#30312e",
+            "tertiary-container": "#002727",
+            "error": "#ba1a1a",
+            "on-secondary-container": "#775b00",
+            "tertiary": "#000e0e",
+            "inverse-primary": "#b9c6ea",
+            "surface-container-highest": "#e4e2dd",
+            "tertiary-fixed-dim": "#8ad3d2",
+            "surface-dim": "#dbdad5",
+            "tertiary-fixed": "#a6efef",
+            "on-error-container": "#93000a",
+            "surface-bright": "#fbf9f4",
+            "secondary-fixed-dim": "#e8c265",
+            "on-secondary-fixed": "#251a00"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "margin": "1.5rem",
+            "space-md": "1rem",
+            "space-lg": "1.5rem",
+            "space-sm": "0.5rem",
+            "space-xs": "0.25rem",
+            "space-xl": "2rem",
+            "gutter": "1rem"
+          },
+          "fontFamily": {
+            "code-md": ["JetBrains Mono"],
+            "label-md": ["Inter"],
+            "body-md": ["Inter"],
+            "headline-sm": ["Space Grotesk"],
+            "headline-lg-mobile": ["Space Grotesk"],
+            "body-sm": ["Inter"],
+            "body-lg": ["Inter"],
+            "headline-md": ["Space Grotesk"],
+            "label-sm": ["Inter"],
+            "headline-lg": ["Space Grotesk"],
+            "label-lg": ["Inter"]
+          },
+          "fontSize": {
+            "code-md": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "body-md": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "headline-sm": ["16px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "body-sm": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-lg": ["15px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "label-lg": ["13px", { "lineHeight": "18px", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+    }
+    @keyframes blink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+    .cursor-blink {
+      animation: blink 1.05s infinite;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md antialiased selection:bg-secondary-fixed selection:text-on-secondary-fixed">
+<!-- SideNavBar (Persistent Sidebar) -->
+<aside class="fixed inset-y-0 left-0 w-64 flex flex-col justify-between p-space-md z-40 bg-surface-container-low dark:bg-surface-container border-r border-outline-variant dark:border-outline">
+<div class="flex flex-col gap-space-md">
+<!-- Brand Header -->
+<div class="flex items-center gap-2.5 px-2 py-1">
+<div class="w-8 h-8 rounded-full bg-primary-container flex items-center justify-center ring-2 ring-secondary-fixed-dim/60">
+<span class="font-headline-sm text-headline-sm text-surface-container-low font-bold">H</span>
+</div>
+<div class="flex items-baseline gap-1">
+<span class="text-headline-md font-headline-md font-bold text-primary dark:text-inverse-primary">HeireisChat</span>
+<span class="text-headline-sm font-headline-sm text-secondary font-semibold">Code</span>
+</div>
+</div>
+<!-- New session CTA -->
+<button class="w-full flex items-center justify-center gap-2 bg-primary-container text-surface-container-low font-label-lg text-label-lg py-2 px-3 rounded-lg hover:opacity-95 active:scale-[0.98] transition-all duration-150" type="button">
+<span class="material-symbols-outlined">add</span>
+<span>New session</span>
+</button>
+<!-- Navigation Tabs -->
+<nav aria-label="Session history" class="flex flex-col gap-1 mt-1">
+<a class="flex items-center gap-2.5 px-3 py-2 bg-secondary-fixed dark:bg-secondary-container text-primary dark:text-on-secondary-container font-medium rounded-lg text-body-sm font-body-sm active:scale-[0.98] transition-all duration-150" href="#">
+<span class="material-symbols-outlined text-secondary">chat_bubble_outline</span>
+<span>Today</span>
+</a>
+<div class="pl-8 pr-2 py-1.5 flex flex-col gap-1">
+<div class="px-2 py-1.5 rounded-lg bg-surface-container text-on-surface font-label-md text-label-md truncate">
+            Rate limiting for login
+          </div>
+<div class="px-2 py-1 rounded-lg text-on-surface-variant font-label-md text-label-md truncate hover:bg-surface-container cursor-pointer">
+            Refactor auth middleware
+          </div>
+</div>
+<a class="flex items-center gap-2.5 px-3 py-2 text-on-surface-variant dark:text-on-surface-variant rounded-lg text-body-sm font-body-sm hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface active:scale-[0.98] transition-all duration-150" href="#">
+<span class="material-symbols-outlined">history</span>
+<span>Yesterday</span>
+</a>
+<a class="flex items-center gap-2.5 px-3 py-2 text-on-surface-variant dark:text-on-surface-variant rounded-lg text-body-sm font-body-sm hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface active:scale-[0.98] transition-all duration-150" href="#">
+<span class="material-symbols-outlined">inventory_2</span>
+<span>Earlier</span>
+</a>
+</nav>
+</div>
+<!-- Footer Tab -->
+<div class="pt-space-sm border-t border-outline-variant/60">
+<a class="flex items-center gap-2.5 px-3 py-2 text-on-surface-variant dark:text-on-surface-variant rounded-lg text-body-sm font-body-sm hover:bg-surface-container dark:hover:bg-surface-container-high hover:text-on-surface dark:hover:text-on-surface active:scale-[0.98] transition-all duration-150" href="#">
+<span class="material-symbols-outlined">settings</span>
+<span>Settings</span>
+</a>
+</div>
+</aside>
+<!-- Main Workspace -->
+<div class="pl-64 min-h-screen flex flex-col bg-surface">
+<!-- TopNavBar -->
+<header class="sticky top-0 z-30 flex justify-between items-center w-full px-space-lg py-space-sm bg-surface dark:bg-surface border-b border-outline-variant dark:border-outline">
+<div class="flex items-center gap-3 min-w-0">
+<span class="text-headline-sm font-headline-sm font-semibold text-on-surface dark:text-on-surface truncate">Rate limiting for login</span>
+<span class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-code-md text-code-md">
+          ~/projects/acme-api
+        </span>
+<span class="hidden md:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-secondary-fixed/70 text-on-secondary-fixed-variant font-label-md text-label-md">
+<span class="material-symbols-outlined" style="font-size: 14px;">call_split</span>
+          feature/rate-limit
+        </span>
+</div>
+<div class="flex items-center gap-5">
+<nav aria-label="Workspace views" class="hidden md:flex items-center gap-5">
+<a class="text-primary dark:text-inverse-primary font-semibold border-b-2 border-primary dark:border-inverse-primary pb-1 text-label-md font-label-md" href="#">Changes</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant text-label-md font-label-md pb-1 hover:text-on-surface transition-colors" href="#">Plan</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant text-label-md font-label-md pb-1 hover:text-on-surface transition-colors" href="#">Files</a>
+</nav>
+<button aria-label="Toggle right inspector" class="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface active:scale-[0.98] transition-all duration-150" type="button">
+<span class="material-symbols-outlined">dock_to_right</span>
+</button>
+</div>
+</header>
+<!-- Conversation Stream -->
+<main class="flex-1 w-full max-w-[800px] mx-auto px-space-lg pt-space-xl pb-40 flex flex-col gap-space-lg">
+<!-- FIRST USER MESSAGE IN EDIT MODE -->
+<section aria-label="Editing user message" class="w-full">
+<div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-space-md shadow-[0_4px_24px_rgba(20,33,61,0.06)] focus-within:ring-2 focus-within:ring-secondary-fixed-dim">
+<div class="flex items-center justify-between mb-2">
+<span class="font-label-sm text-label-sm text-secondary uppercase tracking-wider">Editing message</span>
+</div>
+<!-- Editable text area -->
+<div aria-label="Edit prompt" class="min-h-[56px] text-body-lg font-body-lg text-on-surface leading-relaxed outline-none" contenteditable="true">Add rate limiting to the /login route and write a test for it.<span class="inline-block w-[2px] h-[18px] bg-primary-container align-middle ml-0.5 cursor-blink"></span></div>
+<!-- Rewind notice + Actions -->
+<div class="mt-space-md pt-space-sm border-t border-outline-variant/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+<p class="font-body-sm text-body-sm text-on-surface-variant/80">
+              Sending an edit will rewind the conversation to this point and continue from here.
+            </p>
+<div class="flex items-center justify-end gap-2 shrink-0">
+<button class="px-3.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest text-primary-container font-label-lg text-label-lg hover:bg-surface-container-low active:scale-[0.98] transition-all duration-150" type="button">
+                Cancel
+              </button>
+<button class="px-4 py-1.5 rounded-lg bg-primary-container text-surface-container-low font-label-lg text-label-lg hover:opacity-95 active:scale-[0.98] transition-all duration-150" type="button">
+                Send edit
+              </button>
+</div>
+</div>
+</div>
+</section>
+<!-- DIMMED CONVERSATION BELOW (40% OPACITY) -->
+<div aria-hidden="true" class="opacity-40 pointer-events-none select-none flex flex-col gap-space-lg">
+<!-- Agent Response -->
+<article class="flex flex-col gap-3">
+<div class="flex items-center gap-2">
+<div class="w-6 h-6 rounded-full bg-primary-container text-surface-container-low flex items-center justify-center font-label-sm text-label-sm font-bold">H</div>
+<span class="font-label-lg text-label-lg text-on-surface">HeireisChat Code</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">2m ago</span>
+</div>
+<p class="font-body-md text-body-md text-on-surface">
+            I'll add a sliding-window rate limiter to <code class="font-code-md text-code-md bg-surface-container px-1.5 py-0.5 rounded">src/routes/auth.ts</code> for the <code class="font-code-md text-code-md bg-surface-container px-1.5 py-0.5 rounded">/login</code> endpoint, then add an integration test in <code class="font-code-md text-code-md bg-surface-container px-1.5 py-0.5 rounded">tests/auth.rate-limit.test.ts</code>.
+          </p>
+<!-- Tool Rows -->
+<div class="flex flex-col gap-1.5">
+<div class="flex items-center justify-between px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/70">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-on-surface-variant">description</span>
+<span class="font-code-md text-code-md text-on-surface">Read src/routes/auth.ts</span>
+</div>
+<span class="font-label-sm text-label-sm text-on-surface-variant">142 lines</span>
+</div>
+<div class="flex items-center justify-between px-3 py-2 rounded-lg bg-surface-container-low border border-outline-variant/70">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-on-surface-variant">edit_note</span>
+<span class="font-code-md text-code-md text-on-surface">Edit src/routes/auth.ts</span>
+</div>
+<span class="font-label-sm text-label-sm text-on-tertiary-fixed-variant">+14 -2</span>
+</div>
+</div>
+<!-- Diff Card -->
+<div class="rounded-xl border border-outline-variant bg-surface-container-lowest overflow-hidden">
+<div class="flex items-center justify-between px-3 py-2 bg-surface-container-low border-b border-outline-variant">
+<span class="font-code-md text-code-md text-on-surface">src/routes/auth.ts</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">TypeScript</span>
+</div>
+<div class="p-3 font-code-md text-code-md overflow-x-auto bg-surface-container-low/50 space-y-0.5">
+<div class="text-on-surface-variant px-2">  import { Router } from 'express';</div>
+<div class="bg-tertiary-fixed/40 text-on-tertiary-fixed-variant px-2 rounded">+ import { rateLimit } from '../middleware/rateLimit';</div>
+<div class="text-on-surface-variant px-2"> </div>
+<div class="bg-error-container/50 text-on-error-container px-2 rounded">- router.post('/login', loginController);</div>
+<div class="bg-tertiary-fixed/40 text-on-tertiary-fixed-variant px-2 rounded">+ const loginLimiter = rateLimit({ windowMs: 60_000, max: 5 });</div>
+<div class="bg-tertiary-fixed/40 text-on-tertiary-fixed-variant px-2 rounded">+ router.post('/login', loginLimiter, loginController);</div>
+</div>
+</div>
+<!-- Test Summary -->
+<div class="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-outline-variant bg-surface-container-lowest">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-on-tertiary-fixed-variant">check_circle</span>
+<span class="font-body-sm text-body-sm text-on-surface font-medium">All 4 tests passed in tests/auth.rate-limit.test.ts</span>
+</div>
+<span class="font-code-md text-code-md text-on-surface-variant">420ms</span>
+</div>
+</article>
+</div>
+</main>
+<!-- Bottom Composer (Disabled & Dimmed) -->
+<div class="fixed bottom-0 left-64 right-0 p-space-lg bg-gradient-to-t from-surface via-surface to-transparent pointer-events-none">
+<div class="max-w-[800px] mx-auto opacity-40">
+<div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-3 shadow-[0_4px_24px_rgba(20,33,61,0.06)] flex items-center justify-between gap-3">
+<div class="flex items-center gap-2 text-on-surface-variant pl-1">
+<span class="material-symbols-outlined">attach_file</span>
+<span class="font-body-md text-body-md">Ask a follow-up or describe a change...</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant font-label-md text-label-md">Agent</span>
+<button class="w-8 h-8 rounded-lg bg-primary-container text-surface-container-low flex items-center justify-center" disabled="" type="button">
+<span class="material-symbols-outlined">arrow_upward</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</body></html>

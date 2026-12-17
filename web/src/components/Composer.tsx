@@ -2,14 +2,18 @@
 // switches mode. "/" at the start lists commands and skills; "/" later names a skill in place;
 // "@" attaches project files and folders. Long pastes, pasted or dropped images and files become
 // chips. While a reply runs, Enter queues the message; Backspace in an empty box takes the last
-// queued one back.
+// queued one back. v2: ↑ recalls earlier messages (22), the box keeps a per-session draft (27),
+// and Preview renders the markdown being written (28).
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
-import { ArrowUp, AtSign, Clock, Paperclip, Pencil, Square, X } from 'lucide-react';
+import { ArrowUp, AtSign, Clock, Eye, History, Paperclip, Pencil, Square, X } from 'lucide-react';
 import { api, uploadFile, type Attachments, type CommandInfo, type FileSuggestion, type Mode } from '../api';
 import { buildMessage, fmtSize, MAX_UPLOAD, rank, shouldChipPaste, triggerAt, uploadChip, type Chip, type Trigger } from '../attach';
+import { clearDraft, loadDraft, saveDraft, type Draft } from '../drafts';
 import { ModePill, nextMode } from './ModePill';
 import { ChipRow } from './Chips';
+import { Markdown } from './Markdown';
 import { Popover, type PopoverItem } from './Popover';
+import { shortAgo } from './Sidebar';
 
 /** Commands the web app handles itself; the server adds /init, custom commands and skills. */
 export const BUILTIN_COMMANDS: CommandInfo[] = [
@@ -22,7 +26,7 @@ export const BUILTIN_COMMANDS: CommandInfo[] = [
   { name: 'compact', description: 'Summarise older messages to free up context', kind: 'builtin', scope: null },
 ];
 
-export interface ComposerHandle { addFiles: (files: FileList | File[]) => void; setText: (t: string) => void; focus: () => void }
+export interface ComposerHandle { addFiles: (files: FileList | File[]) => void; setText: (t: string) => void; focus: () => void; quote: (text: string) => void }
 
 export interface ComposerProps {
   running: boolean;
@@ -34,6 +38,8 @@ export interface ComposerProps {
   disabled?: string | null;
   placeholder?: string;
   big?: boolean;
+  /** The session's user messages, newest first: ↑ in an empty box recalls them (screen 22). */
+  history?: string[];
   onModeChange?: (mode: Mode) => void;
   onOpenModel?: () => void;
   onNewSession?: () => void;
@@ -50,7 +56,7 @@ export interface ComposerProps {
 }
 
 export function Composer(props: ComposerProps) {
-  const { running, busy, queue, mode, model, sessionId, disabled, placeholder, big, onModeChange, onOpenModel, onNewSession, onBtw, onRewind, onCompact, onSend, onQueue, onUnqueue, onStop, ref } = props;
+  const { running, busy, queue, mode, model, sessionId, disabled, placeholder, big, history = [], onModeChange, onOpenModel, onNewSession, onBtw, onRewind, onCompact, onSend, onQueue, onUnqueue, onStop, ref } = props;
   const [text, setText] = useState('');
   const [chips, setChips] = useState<Chip[]>([]);
   const [cursor, setCursor] = useState(0);
@@ -66,6 +72,10 @@ export function Composer(props: ComposerProps) {
   const picker = useRef<HTMLInputElement>(null);
   const nextId = useRef(1);
   const lastEsc = useRef(0);
+  const [recall, setRecall] = useState<number | null>(null); // history recall (22): position in history, newest first
+  const [preview, setPreview] = useState(false); // the composer's markdown preview (28)
+  const [restored, setRestored] = useState<Draft | null>(null); // the draft restored for this session (27)
+  const lastSaved = useRef<string | null>(null);
 
   const addChip = useCallback((c: Chip) => setChips((cs) => [...cs, c]), []);
   // Uploads in flight, by chip id: sending waits for them, removing a chip cancels its upload.
@@ -96,11 +106,48 @@ export function Composer(props: ComposerProps) {
     }
     return false;
   }));
-  useImperativeHandle(ref, () => ({ addFiles, setText: (t) => { setText(t); setCursor(t.length); box.current?.focus(); setTimeout(() => box.current?.setSelectionRange(t.length, t.length)); }, focus: () => box.current?.focus() }), [addFiles]);
+  useImperativeHandle(ref, () => ({
+    addFiles,
+    setText: (t) => { setText(t); setCursor(t.length); box.current?.focus(); setTimeout(() => box.current?.setSelectionRange(t.length, t.length)); },
+    focus: () => box.current?.focus(),
+    /** Quote selected prose (screen 25): append it as markdown blockquote lines. */
+    quote: (t: string) => {
+      const q = t.split('\n').map((l) => `> ${l}`).join('\n');
+      setText((cur) => (cur ? `${cur}\n\n${q}` : q));
+      setTimeout(() => {
+        const el = box.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+        setCursor(el.value.length);
+      });
+    },
+  }), [addFiles]);
 
   useEffect(() => {
     api.commands(sessionId ?? undefined).then((r) => setCommands([...BUILTIN_COMMANDS, ...r.commands.filter((c) => !BUILTIN_COMMANDS.some((b) => b.name === c.name))])).catch(() => {});
   }, [sessionId]);
+
+  // Drafts (27): bring back what was left in this session's box, and keep what is typed from then on.
+  useEffect(() => {
+    if (!sessionId) return;
+    const d = loadDraft(sessionId);
+    if (d) { setText(d.text); setCursor(d.text.length); setRestored(d); lastSaved.current = d.text; }
+  }, [sessionId]);
+  useEffect(() => {
+    if (!sessionId || text === lastSaved.current) return;
+    const t = setTimeout(() => { saveDraft(sessionId, text); lastSaved.current = text; }, 400);
+    return () => clearTimeout(t);
+  }, [text, sessionId]);
+
+  /** History recall (22): put one of the session's earlier messages back in the box. */
+  const recallTo = (i: number) => {
+    const at = Math.min(Math.max(i, 0), history.length - 1);
+    const t = history[at];
+    if (t === undefined) return;
+    setText(t); setCursor(t.length); setRecall(at);
+    setTimeout(() => { box.current?.focus(); box.current?.setSelectionRange(t.length, t.length); });
+  };
 
   // Grow with the text, up to a limit.
   useEffect(() => {
@@ -200,7 +247,8 @@ export function Composer(props: ComposerProps) {
     if (running) { onQueue(msg.text); setText(''); setChips([]); return; }
     if (busy) return;
     if (await onSend(msg.text, msg.attachments)) {
-      setText(''); setNotice(null);
+      setText(''); setNotice(null); setRecall(null); setRestored(null); setPreview(false);
+      if (sessionId) { clearDraft(sessionId); lastSaved.current = ''; }
       for (const c of uploads) if (c.url) URL.revokeObjectURL(c.url);
       setChips([]);
     }
@@ -218,6 +266,13 @@ export function Composer(props: ComposerProps) {
 
   return (
     <div className="relative">
+      {/* History recall (22): a slim hint while an earlier message is back in the box. */}
+      {recall !== null && (
+        <div className="mb-2 flex items-center justify-between gap-3 rounded-control border border-border bg-surface px-3 py-1.5 text-[12px] text-muted">
+          <span className="inline-flex min-w-0 items-center gap-2"><History size={14} className="shrink-0 text-gold-text" /><span className="truncate">Editing your last message · ↑ for older</span></span>
+          <span className="shrink-0">Esc to clear</span>
+        </div>
+      )}
       {shown && items.length > 0 && (
         <Popover below={big} title={shown.kind === 'mention' ? 'Attach file or folder' : shown.kind === 'inline' ? 'Skills and commands' : 'Commands and skills'}
           items={items} active={active} onHover={setSel} onPick={(it) => pick(it, true)}
@@ -247,7 +302,7 @@ export function Composer(props: ComposerProps) {
           <textarea
             id="prompt" ref={box} rows={big ? 3 : 2} value={text} disabled={!!disabled}
             role="combobox" aria-expanded={!!shown && items.length > 0} aria-autocomplete="list"
-            onChange={(e) => { setText(e.target.value); setCursor(e.target.selectionStart); setDismissed(null); }}
+            onChange={(e) => { setText(e.target.value); setCursor(e.target.selectionStart); setDismissed(null); setRecall(null); }}
             onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
             onPaste={(e) => {
               const fileList = Array.from(e.clipboardData.files);
@@ -263,6 +318,13 @@ export function Composer(props: ComposerProps) {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); pick(items[active], true); return; }
                 if (e.key === 'Escape') { e.preventDefault(); setDismissed(trigKey); return; }
               }
+              // History recall (22): ↑ in an empty box brings back the last message; ↑ again (while the
+              // recalled text is still untouched) steps to an older one.
+              const recalled = recall !== null && text === history[recall];
+              if (e.key === 'ArrowUp' && !shown && !e.shiftKey && !e.ctrlKey && !e.metaKey && history.length && (!text || recalled)) {
+                e.preventDefault(); recallTo((recall ?? -1) + 1); return;
+              }
+              if (e.key === 'Escape' && recall !== null) { e.preventDefault(); setRecall(null); setText(''); return; }
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit(); return; }
               // Esc twice in an empty box (no reply running) opens Rewind, as in the CLI.
               if (e.key === 'Escape' && !running && !text && !chips.length && onRewind) {
@@ -280,7 +342,14 @@ export function Composer(props: ComposerProps) {
             placeholder={disabled ?? placeholder ?? (running ? 'Ask a follow-up while HieriesCode works…' : 'Ask HieriesCode to build, fix or explain…')}
             className="block max-h-60 w-full resize-none bg-transparent text-[15px] leading-[1.55] outline-none placeholder:text-faint disabled:cursor-not-allowed"
           />
+          {/* Markdown preview (28): the same box, rendered instead of raw while it is on. */}
+          {preview && text.trim() && (
+            <div aria-label="Markdown preview" className="markdown max-h-60 overflow-y-auto text-[15px] leading-[1.55]"><Markdown text={text} /></div>
+          )}
           {notice && <p role="alert" className="mt-1.5 text-[13px] text-danger">{notice}</p>}
+          {restored && (
+            <p className="mt-1.5 inline-flex items-center gap-1.5 text-[12px] text-muted"><History size={13} className="text-gold-text" />Draft restored · saved {shortAgo(new Date(restored.at).toISOString())}</p>
+          )}
           <div className={`mt-3 flex items-center gap-2 ${big ? 'border-t border-border pt-3' : ''}`}>
             <button type="button" aria-label="Attach project files (@)" title="Attach project files (@)" disabled={!!disabled}
               onClick={() => { const t = text && !/\s$/.test(text) ? `${text} @` : `${text}@`; setText(t); setCursor(t.length); setDismissed(null); setTimeout(() => { box.current?.focus(); box.current?.setSelectionRange(t.length, t.length); }); }}
@@ -288,6 +357,12 @@ export function Composer(props: ComposerProps) {
             <button type="button" aria-label="Attach images or files" title="Attach images or files (or drop or paste them)" disabled={!!disabled}
               onClick={() => picker.current?.click()}
               className="flex h-8 w-8 items-center justify-center rounded-control text-muted hover:bg-sidebar hover:text-text disabled:opacity-40"><Paperclip size={16} /></button>
+            {/* Markdown preview (28): Write ⇄ Preview, for the message being composed. */}
+            <button type="button" onClick={() => setPreview((v) => !v)} disabled={!text.trim()} aria-pressed={preview}
+              title={preview ? 'Write (edit the markdown)' : 'Preview the markdown'}
+              className="flex h-8 items-center gap-1.5 rounded-control px-2 text-muted hover:bg-sidebar hover:text-text disabled:opacity-40">
+              {preview ? <Pencil size={15} /> : <Eye size={15} />}<span className="text-[13px]">{preview ? 'Write' : 'Preview'}</span>
+            </button>
             <input ref={picker} type="file" multiple hidden onChange={(e) => { if (e.target.files) void addFiles(e.target.files); e.target.value = ''; }} />
             {mode && onModeChange && <ModePill mode={mode} onChange={onModeChange} />}
             {model && (

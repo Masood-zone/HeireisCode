@@ -21,8 +21,8 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { loadSettings, saveUserSetting, addUserSettingItem } from './config.js';
 import { createSession, startSession, resumeInto, expandSlash, prepareInput, setModel, setPermissionMode } from './session.js';
-import { runTurn, abandonTurn, avgTtftMs, avgTokensPerSec } from './agent.js';
-import { compactHistory, currentTokens, FALLBACK_CONTEXT_WINDOW, DEFAULT_COMPACT_THRESHOLD } from './compact.js';
+import { runTurn, abandonTurn, avgTtftMs, avgTokensPerSec, fixDanglingToolCalls } from './agent.js';
+import { compactHistory, currentTokens, estimateTokens, FALLBACK_CONTEXT_WINDOW, DEFAULT_COMPACT_THRESHOLD } from './compact.js';
 import { listTurns, undoFrom, conflictsFrom, checkpoints } from './checkpoint.js';
 import { askAside } from './btw.js';
 import { checkForUpdate, installedState } from './update.js';
@@ -578,6 +578,57 @@ export async function startServer(opts = {}) {
         const files = [...r.restored, ...r.deleted].map(rel);
         emitTo(entry, { type: 'rewound', label: turn.label, turns: r.turns, files, moved: r.moved.length, skipped: r.skipped });
         return send(res, 200, { files, deleted: r.deleted.map(rel), skipped: r.skipped, turns: r.turns });
+      }
+      // Edit a user message (screen 21): the conversation rewinds to just before it, the files its
+      // turn and later turns changed go back, and the caller then sends the edited text as a new
+      // prompt. body: { index (the message's position among the shown user messages), text (the
+      // message's current text, to find it), force? }.
+      if (action === 'edit' && m === 'POST') {
+        if (entry.running || entry.busy) throw new HttpError(409, 'Stop the reply before editing a message.');
+        const s = entry.session;
+        const userIndex = Number(body?.index);
+        const raw = String(body?.text ?? '').replace(/\s+/g, ' ').trim();
+        if (!Number.isInteger(userIndex) || userIndex < 0) throw new HttpError(400, 'Bad message index.');
+        if (!raw) throw new HttpError(400, 'The message to find cannot be empty.');
+        // The page counts the user messages it shows; the conversation may also hold a compaction
+        // summary as a user message (or have folded one into a kept message), so match on the text.
+        const COMPACTED = 'This conversation was compacted to save context.';
+        const squash = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
+        let at = -1, ord = -1, seen = -1;
+        for (let i = 0; i < s.messages.length; i++) {
+          const msg = s.messages[i];
+          if (msg?.role !== 'user') continue;
+          ord++;
+          const content = typeof msg.content === 'string' ? msg.content : '';
+          const bodyText = content.startsWith(COMPACTED) ? content.split('\n\n---\n\n').pop() : content;
+          const flat = squash(bodyText);
+          if (flat === raw || flat.startsWith(raw)) {
+            seen++;
+            if (seen === userIndex) { at = i; break; }
+          }
+        }
+        if (at === -1) throw new HttpError(404, 'That message is no longer in this conversation (it may have been compacted away).');
+        // Put back the files the edited message's turn and every newer turn changed.
+        const doomed = checkpoints(s).turns.filter((t) => (t.userAt ?? -1) >= ord);
+        let files = [], skipped = [], turns = 0;
+        if (doomed.length) {
+          const r = undoFrom(s, doomed[0].id, { force: !!body?.force });
+          if (r.conflicts.length) {
+            const rel = (f) => path.relative(s.cwd, f) || f;
+            throw new HttpError(409, `Some files were changed outside HieriesCode since then (${r.conflicts.map(rel).join(', ')}).`);
+          }
+          const rel = (f) => path.relative(s.cwd, f) || f;
+          files = [...r.restored, ...r.deleted].map(rel);
+          skipped = r.skipped;
+          turns = r.turns;
+        }
+        s.messages = s.messages.slice(0, at);
+        fixDanglingToolCalls(s.messages);
+        s.contextTokens = estimateTokens(s.messages);
+        s.modeAnnounced = null; // the mode note went with the edited message: say it again next turn
+        try { s.persist?.(); } catch { /* saving must never break the edit */ }
+        emitTo(entry, { type: 'edited', userIndex, turns, files, skipped });
+        return send(res, 200, { ok: true, turns, files, skipped });
       }
       if (action === 'close' && m === 'POST') {
         interrupt(entry, true);

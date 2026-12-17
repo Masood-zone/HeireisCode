@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>27 — Draft Saved · HeireisChat Code</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-tertiary": "#ffffff",
+            "on-tertiary-fixed-variant": "#004f50",
+            "secondary-container": "#fdd676",
+            "outline": "#75777e",
+            "on-primary": "#ffffff",
+            "on-primary-fixed": "#0d1b36",
+            "primary": "#000a24",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-low": "#f5f3ee",
+            "on-error": "#ffffff",
+            "on-tertiary-fixed": "#002020",
+            "surface-variant": "#e4e2dd",
+            "on-tertiary-container": "#4b9595",
+            "on-surface": "#1b1c19",
+            "on-primary-fixed-variant": "#3a4664",
+            "primary-fixed-dim": "#b9c6ea",
+            "on-secondary": "#ffffff",
+            "primary-fixed": "#d9e2ff",
+            "surface-tint": "#525e7d",
+            "surface-container-high": "#eae8e3",
+            "error-container": "#ffdad6",
+            "surface": "#fbf9f4",
+            "on-background": "#1b1c19",
+            "primary-container": "#14213d",
+            "surface-container": "#f0eee9",
+            "secondary-fixed": "#ffdf96",
+            "secondary": "#765a00",
+            "inverse-on-surface": "#f2f1ec",
+            "outline-variant": "#c5c6ce",
+            "on-primary-container": "#7c89aa",
+            "background": "#fbf9f4",
+            "on-surface-variant": "#45464d",
+            "on-secondary-fixed-variant": "#594400",
+            "inverse-surface": "#30312e",
+            "tertiary-container": "#002727",
+            "error": "#ba1a1a",
+            "on-secondary-container": "#775b00",
+            "tertiary": "#000e0e",
+            "inverse-primary": "#b9c6ea",
+            "surface-container-highest": "#e4e2dd",
+            "tertiary-fixed-dim": "#8ad3d2",
+            "surface-dim": "#dbdad5",
+            "tertiary-fixed": "#a6efef",
+            "on-error-container": "#93000a",
+            "surface-bright": "#fbf9f4",
+            "secondary-fixed-dim": "#e8c265",
+            "on-secondary-fixed": "#251a00"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "margin": "1.5rem",
+            "space-md": "1rem",
+            "space-lg": "1.5rem",
+            "space-sm": "0.5rem",
+            "space-xs": "0.25rem",
+            "space-xl": "2rem",
+            "gutter": "1rem"
+          },
+          "fontFamily": {
+            "code-md": ["JetBrains Mono"],
+            "label-md": ["Inter"],
+            "body-md": ["Inter"],
+            "headline-sm": ["Space Grotesk"],
+            "headline-lg-mobile": ["Space Grotesk"],
+            "body-sm": ["Inter"],
+            "body-lg": ["Inter"],
+            "headline-md": ["Space Grotesk"],
+            "label-sm": ["Inter"],
+            "headline-lg": ["Space Grotesk"],
+            "label-lg": ["Inter"]
+          },
+          "fontSize": {
+            "code-md": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "body-md": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "headline-sm": ["16px", { "lineHeight": "24px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "body-sm": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-lg": ["15px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-md": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "headline-lg": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "label-lg": ["13px", { "lineHeight": "18px", "fontWeight": "500" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+    }
+    .icon-sm {
+      font-size: 14px;
+    }
+    @keyframes blink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+    .cursor-blink {
+      animation: blink 1.1s infinite;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md text-body-md antialiased selection:bg-secondary-fixed selection:text-on-secondary-fixed">
+<!-- Left Sidebar (SideNavBar) -->
+<aside class="fixed inset-y-0 left-0 w-64 flex flex-col justify-between p-space-md z-40 bg-surface-container-low border-r border-outline-variant">
+<div class="flex flex-col gap-space-md">
+<!-- Brand Header -->
+<div class="flex items-center justify-between px-space-xs pt-space-xs">
+<div class="flex items-center gap-space-sm">
+<!-- Halo H Logo -->
+<div class="w-8 h-8 rounded-full bg-primary-container flex items-center justify-center ring-2 ring-secondary-fixed-dim">
+<span class="font-headline-sm text-headline-sm text-surface font-bold">H</span>
+</div>
+<div class="flex items-baseline gap-1">
+<span class="text-headline-md font-headline-md font-bold text-primary">HeireisChat</span>
+<span class="text-headline-sm font-headline-sm font-semibold text-secondary">Code</span>
+</div>
+</div>
+</div>
+<!-- New session CTA -->
+<button class="w-full flex items-center justify-center gap-space-sm bg-primary-container text-surface font-label-lg text-label-lg py-space-sm px-space-md rounded-lg hover:opacity-95 active:scale-[0.98] transition-all duration-150" type="button">
+<span class="material-symbols-outlined">add</span>
+<span>New session</span>
+</button>
+<!-- Navigation Tabs / Session Groups -->
+<nav class="flex flex-col gap-space-md mt-space-xs">
+<!-- Today (Active group) -->
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-space-sm px-space-sm py-1 text-label-sm font-label-sm text-on-surface-variant uppercase tracking-wider">
+<span class="material-symbols-outlined icon-sm">chat_bubble_outline</span>
+<span>Today</span>
+</div>
+<!-- Active Session -->
+<a class="flex items-center justify-between px-space-sm py-space-sm rounded-lg bg-secondary-fixed text-primary font-medium transition-all duration-150" href="#">
+<span class="truncate font-body-sm text-body-sm font-medium">Rate limiting for login</span>
+</a>
+<!-- Draft Saved Session (Detail a) -->
+<a class="group flex flex-col gap-0.5 px-space-sm py-space-sm rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all duration-150" href="#">
+<div class="flex items-center justify-between gap-space-sm">
+<span class="truncate font-body-sm text-body-sm text-on-surface">Refactor auth middleware</span>
+<span class="w-2 h-2 rounded-full bg-secondary shrink-0" title="Draft saved"></span>
+</div>
+<p class="truncate italic font-label-sm text-label-sm text-on-surface-variant opacity-75">
+              Draft: can you also add a retry…
+            </p>
+</a>
+</div>
+<!-- Yesterday -->
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-space-sm px-space-sm py-1 text-label-sm font-label-sm text-on-surface-variant uppercase tracking-wider">
+<span class="material-symbols-outlined icon-sm">history</span>
+<span>Yesterday</span>
+</div>
+<a class="flex items-center px-space-sm py-space-sm rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all duration-150" href="#">
+<span class="truncate font-body-sm text-body-sm">Postgres connection pooler</span>
+</a>
+<a class="flex items-center px-space-sm py-space-sm rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all duration-150" href="#">
+<span class="truncate font-body-sm text-body-sm">Webhook signature verifier</span>
+</a>
+</div>
+<!-- Earlier -->
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-space-sm px-space-sm py-1 text-label-sm font-label-sm text-on-surface-variant uppercase tracking-wider">
+<span class="material-symbols-outlined icon-sm">inventory_2</span>
+<span>Earlier</span>
+</div>
+<a class="flex items-center px-space-sm py-space-sm rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all duration-150" href="#">
+<span class="truncate font-body-sm text-body-sm">Stripe idempotency keys</span>
+</a>
+</div>
+</nav>
+</div>
+<!-- Footer Settings -->
+<div class="pt-space-sm border-t border-outline-variant">
+<a class="flex items-center gap-space-sm px-space-sm py-space-sm rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all duration-150" href="#">
+<span class="material-symbols-outlined">settings</span>
+<span class="font-label-lg text-label-lg">Settings</span>
+</a>
+</div>
+</aside>
+<!-- Main Workspace -->
+<div class="pl-64 min-h-screen flex flex-col bg-surface">
+<!-- TopNavBar -->
+<header class="sticky top-0 z-30 bg-surface border-b border-outline-variant flex justify-between items-center w-full px-space-lg py-space-sm">
+<div class="flex items-center gap-space-md">
+<span class="text-headline-sm font-headline-sm font-semibold text-on-surface">Rate limiting for login</span>
+<span class="px-space-sm py-0.5 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm border border-outline-variant">main</span>
+</div>
+<div class="flex items-center gap-space-lg">
+<nav class="flex items-center gap-space-lg">
+<a class="text-primary font-semibold border-b-2 border-primary pb-1 font-label-md text-label-md transition-all duration-150" href="#">Changes</a>
+<a class="text-on-surface-variant hover:text-on-surface pb-1 font-label-md text-label-md transition-all duration-150" href="#">Plan</a>
+<a class="text-on-surface-variant hover:text-on-surface pb-1 font-label-md text-label-md transition-all duration-150" href="#">Files</a>
+</nav>
+<button class="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface active:scale-[0.98] transition-all duration-150" title="Toggle inspector" type="button">
+<span class="material-symbols-outlined">dock_to_right</span>
+</button>
+</div>
+</header>
+<!-- Conversation Stream -->
+<main class="flex-1 w-full max-w-[780px] mx-auto px-space-lg pt-space-xl pb-44 flex flex-col gap-space-lg">
+<!-- User Message -->
+<div class="flex justify-end">
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl px-space-md py-space-sm max-w-[85%]">
+<p class="font-body-md text-body-md text-on-surface">
+            Add sliding-window rate limiting to <code class="font-code-md text-code-md bg-surface-container-low px-1.5 py-0.5 rounded">POST /api/auth/login</code> — 5 attempts per 15 minutes per IP and email.
+          </p>
+</div>
+</div>
+<!-- Agent Response -->
+<div class="flex flex-col gap-space-md">
+<div class="flex items-center gap-space-sm">
+<div class="w-6 h-6 rounded-full bg-primary-container flex items-center justify-center">
+<span class="font-label-sm text-label-sm text-surface font-bold">H</span>
+</div>
+<span class="font-label-md text-label-md text-on-surface">HeireisChat Code</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">· 2h ago</span>
+</div>
+<p class="font-body-md text-body-md text-on-surface">
+          I've added a Redis-backed sliding window limiter in <code class="font-code-md text-code-md bg-surface-container-low px-1.5 py-0.5 rounded">src/middleware/rateLimit.ts</code> and wired it into the login route. Requests exceeding 5 attempts within 15 minutes now return <code class="font-code-md text-code-md bg-surface-container-low px-1.5 py-0.5 rounded">429 Too Many Requests</code> with a <code class="font-code-md text-code-md bg-surface-container-low px-1.5 py-0.5 rounded">Retry-After</code> header.
+        </p>
+<!-- Code Diff Card -->
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden">
+<div class="flex items-center justify-between px-space-md py-space-sm bg-surface-container-low border-b border-outline-variant">
+<span class="font-code-md text-code-md text-on-surface">src/routes/auth.ts</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">+12 −2</span>
+</div>
+<pre class="p-space-md font-code-md text-code-md overflow-x-auto leading-relaxed"><code class="text-on-surface">  router.post('/login',
+<span class="block bg-error-container/50 text-on-error-container -mx-space-md px-space-md">-   validateBody(loginSchema),</span>
+<span class="block bg-tertiary-fixed/40 text-on-tertiary-fixed-variant -mx-space-md px-space-md">+   rateLimit({ windowMs: 15 * 60 * 1000, max: 5, keyBy: ['ip', 'email'] }),</span>
+<span class="block bg-tertiary-fixed/40 text-on-tertiary-fixed-variant -mx-space-md px-space-md">+   validateBody(loginSchema),</span>
+    async (req, res) =&gt; {
+      const session = await authService.login(req.body);
+      return res.json(session);
+    }
+  );</code></pre>
+</div>
+</div>
+</main>
+<!-- Floating Composer (Detail b) -->
+<div class="fixed bottom-0 left-64 right-0 bg-gradient-to-t from-surface via-surface to-transparent pt-space-lg pb-space-lg px-space-lg pointer-events-none">
+<div class="max-w-[780px] mx-auto pointer-events-auto">
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl shadow-[0_4px_24px_rgba(20,33,61,0.06)] p-space-md flex flex-col gap-space-sm focus-within:ring-2 focus-within:ring-secondary">
+<!-- Textbox with Draft Content & Cursor at the end -->
+<div class="min-h-[52px] font-body-md text-body-md text-on-surface leading-relaxed">
+<span>can you also add a retry wrapper to the login call?</span><span class="inline-block w-[2px] h-4 bg-primary-container align-middle ml-0.5 cursor-blink"></span>
+</div>
+<!-- Draft Restored Status Line (just above bottom row) -->
+<div class="flex items-center gap-1.5 text-on-surface-variant opacity-75 font-label-sm text-label-sm">
+<span class="material-symbols-outlined icon-sm">cloud_done</span>
+<span>Draft restored · saved 2h ago</span>
+</div>
+<!-- Composer Bottom Row -->
+<div class="flex items-center justify-between pt-space-xs border-t border-outline-variant/60">
+<div class="flex items-center gap-space-sm">
+<button class="flex items-center gap-1 px-space-sm py-1 rounded-full bg-surface-container-low text-on-surface-variant hover:text-on-surface font-label-md text-label-md transition-colors" type="button">
+<span class="material-symbols-outlined icon-sm">attach_file</span>
+<span>Context</span>
+</button>
+<button class="flex items-center gap-1 px-space-sm py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed-variant font-label-md text-label-md" type="button">
+<span class="material-symbols-outlined icon-sm">auto_awesome</span>
+<span>Agent</span>
+</button>
+</div>
+<!-- Enabled Navy Send Button -->
+<button class="flex items-center gap-space-xs bg-primary-container text-on-primary px-space-md py-1.5 rounded-lg font-label-lg text-label-lg hover:opacity-95 active:scale-[0.98] transition-all duration-150" type="button">
+<span>Send</span>
+<span class="material-symbols-outlined icon-sm">arrow_upward</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</body></html>

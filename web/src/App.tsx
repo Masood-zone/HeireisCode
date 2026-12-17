@@ -2,6 +2,8 @@
 // message; then the conversation (02, 03, 20a–b) with its cards (04, 05), the side panel (08, 18),
 // rewind (15) and side questions (16). Settings (09). First run (13) when no provider has a key.
 // Below 1180 px wide the sidebar becomes an icon rail and the panel an overlay (11).
+// Screens v2: message editing (21), history recall (22), jump to latest (23), collapsible sidebar
+// sections (24), mouse support (25), saved drafts (27) and the composer's markdown preview (28).
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ImagePlus } from 'lucide-react';
 import { api, hasToken, startFolder, type ProviderInfo } from './api';
@@ -55,6 +57,8 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
   const [panel, setPanel] = useState<PanelTab | null>(null);
   const [rewind, setRewind] = useState<'newest' | 'oldest' | null>(null);
   const [railOpen, setRailOpen] = useState(false);
+  const [editing, setEditing] = useState<{ index: number; text: string } | null>(null);
+  const [editBusy, setEditBusy] = useState(false);
   const [searchKey, setSearchKey] = useState(0);
   const [shortcuts, setShortcuts] = useState(false);
   const [providers, setProviders] = useState<ProviderInfo[] | null>(null);
@@ -143,6 +147,9 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
     </>
   );
 
+  // History recall (22): the session's user messages, newest first.
+  const history = state.items.flatMap((i) => (i.kind === 'user' && i.text.trim() ? [i.text] : [])).reverse();
+
   const composerEl = info && (
     <div className="relative">
       {picker && <ModelPicker below={home} info={{ ...info, model: modelSpec ?? info.model }} onClose={() => setPicker(false)} onChanged={(next) => s.setInfo(next)} />}
@@ -150,8 +157,8 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
       <Composer
         ref={composer} sessionId={info.id} big={home}
         running={state.running && !plan} busy={s.sending || !!state.busy} queue={s.queue}
-        mode={mode} model={modelName}
-        disabled={needsKey ? 'Add a key for this model in Settings, or choose another model' : state.busy === 'compacting' ? 'Summarising older messages…' : null}
+        mode={mode} model={modelName} history={history}
+        disabled={editing ? 'Finish editing the message first — Esc in the edit box cancels' : needsKey ? 'Add a key for this model in Settings, or choose another model' : state.busy === 'compacting' ? 'Summarising older messages…' : null}
         placeholder={plan ? 'Ask to refine the plan, or type a follow-up…' : state.stopped ? 'What should HieriesCode do instead?' : undefined}
         onModeChange={s.setMode} onOpenModel={() => setPicker(true)} onNewSession={newSession}
         onBtw={(q) => { api.btw(info.id, q).catch((e: unknown) => s.setSendError(e instanceof Error ? e.message : String(e))); }}
@@ -209,7 +216,20 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
               {mode === 'plan' && <PlanBanner />}
               {mode === 'ultracode' && ultraFlash && <UltraBanner />}
               <Conversation items={state.items} running={state.running} sessionId={info?.id ?? null} pendingIds={state.pending.map((r) => r.id)} empty={null}
-                agents={state.agents} agentOrder={state.agentOrder} />
+                agents={state.agents} agentOrder={state.agentOrder}
+                editing={editing} editBusy={editBusy}
+                onEditStart={(index, text) => setEditing({ index, text })}
+                onEditCancel={() => setEditing(null)}
+                onQuote={(t) => composer.current?.quote(t)}
+                onEditSend={(text) => {
+                  if (!info || !editing) return;
+                  setEditBusy(true);
+                  // The server finds the message by its current text, then the page sends the edit.
+                  api.editMessage(info.id, editing.index, editing.text)
+                    .then(() => { setEditing(null); return s.send(text); })
+                    .catch((e: unknown) => s.setSendError(e instanceof Error ? e.message : String(e)))
+                    .finally(() => setEditBusy(false));
+                }} />
               <div className="mx-auto w-full max-w-[880px] shrink-0 px-8 pb-6">
                 {(state.error || s.sendError) && (
                   <p role="alert" className="mb-3 rounded-card border border-danger/20 bg-danger-tint px-4 py-3 text-[14px] text-danger">{state.error ?? s.sendError}</p>

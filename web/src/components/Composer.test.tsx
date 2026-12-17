@@ -135,6 +135,47 @@ describe('composer popovers and chips', () => {
   });
 });
 
+describe('history recall, drafts and preview (22, 27, 28)', () => {
+  it('↑ in an empty box recalls the last message, again for older; Esc clears', async () => {
+    const { box, user } = setup({ history: ['also log blocked attempts', 'add rate limiting'] });
+    box.focus();
+    await user.keyboard('{ArrowUp}');
+    expect(box.value).toBe('also log blocked attempts');
+    expect(screen.getByText(/Editing your last message/)).toBeTruthy();
+    await user.keyboard('{ArrowUp}');
+    expect(box.value).toBe('add rate limiting');
+    await user.keyboard('{Escape}');
+    expect(box.value).toBe('');
+    expect(screen.queryByText(/Editing your last message/)).toBeNull();
+  });
+
+  it('restores the session draft, says so, and clears it when the message is sent', async () => {
+    localStorage.setItem('hieries.draft.s-draft', JSON.stringify({ text: 'can you also add a retry wrapper?', at: Date.now() - 7_200_000 }));
+    try {
+      const { props, box, user } = setup({ sessionId: 's-draft' });
+      expect(box.value).toBe('can you also add a retry wrapper?');
+      expect(screen.getByText(/Draft restored/)).toBeTruthy();
+      box.focus();
+      await user.keyboard('{Enter}');
+      expect(props.onSend).toHaveBeenCalledWith('can you also add a retry wrapper?', {});
+      expect(localStorage.getItem('hieries.draft.s-draft')).toBeNull();
+    } finally {
+      cleanup();
+      localStorage.clear();
+    }
+  });
+
+  it('Preview renders the markdown, Write goes back to the raw text', async () => {
+    const { box, user } = setup();
+    await user.type(box, '**bold** message');
+    await user.click(screen.getByRole('button', { name: /preview/i }));
+    expect(screen.getByLabelText('Markdown preview').textContent).toContain('bold');
+    await user.click(screen.getByRole('button', { name: /^write/i }));
+    expect(screen.queryByLabelText('Markdown preview')).toBeNull();
+    expect(box.value).toBe('**bold** message');
+  });
+});
+
 describe('phase 5 commands', () => {
   it('/btw asks a side question (even while a reply runs); /undo and Esc twice rewind', async () => {
     const { api } = await import('../api');

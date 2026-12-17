@@ -1,9 +1,9 @@
 // The pieces of a turn (screens 02, 03, 20b): user block, thinking, folded tool rows, diffs,
 // commands, the tasks card, the turn footer and the compaction divider.
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Brain, Check, ChevronDown, ChevronRight, CircleAlert, Copy, FileSearch, FilePen, FilePlus, FolderInput,
-  Globe, Hourglass, Layers, RotateCcw, Sparkles, ListChecks, Loader2, Puzzle, Search, SquareTerminal, Bot, Wrench, X, FlaskConical, Info, TriangleAlert, OctagonX,
+  Globe, Hourglass, Layers, Quote, RotateCcw, Sparkles, ListChecks, Loader2, Pencil, Puzzle, Search, SquareTerminal, Bot, Wrench, X, FlaskConical, Info, TriangleAlert, OctagonX,
 } from 'lucide-react';
 import type { Todo } from '../api';
 import type { Item } from '../transcript';
@@ -37,13 +37,19 @@ function MessageText({ text }: { text: string }) {
 
 const FOLD_LINES = 12;
 
-export function UserBlock({ item }: { item: Extract<Item, { kind: 'user' }> }) {
+export function UserBlock({ item, onEdit }: { item: Extract<Item, { kind: 'user' }>; onEdit?: () => void }) {
   const [all, setAll] = useState(false);
   if (!item.text && !item.notes.length) return null;
   const lines = item.text.split('\n');
   const folded = !all && lines.length > FOLD_LINES;
   return (
-    <div className="rounded-card bg-sidebar px-5 py-4">
+    <div className="group/user relative rounded-card bg-sidebar px-5 py-4">
+      {onEdit && (
+        <button type="button" onClick={onEdit} aria-label="Edit this message" title="Edit this message (rewinds the conversation to here)"
+          className="absolute top-2.5 right-2.5 hidden rounded-control p-1.5 text-muted hover:bg-surface hover:text-text group-focus-within/user:block group-hover/user:block">
+          <Pencil size={14} />
+        </button>
+      )}
       <MessageText text={folded ? lines.slice(0, FOLD_LINES).join('\n') : item.text} />
       {lines.length > FOLD_LINES && (
         <button type="button" onClick={() => setAll(!all)} className="mt-1.5 text-[13px] font-medium text-gold-text">
@@ -60,8 +66,10 @@ export function UserBlock({ item }: { item: Extract<Item, { kind: 'user' }> }) {
 }
 
 // ── A row that folds open ───────────────────────────────────────────────────
-function Row({ icon, children, right, open, onToggle, busy, error, label }: {
+function Row({ icon, children, right, open, onToggle, busy, error, label, actions }: {
   icon: ReactNode; children: ReactNode; right?: ReactNode; open?: boolean; onToggle?: () => void; busy?: boolean; error?: boolean; label?: string;
+  /** Shown at the row's end while it is hovered or focused (screen 25). */
+  actions?: ReactNode;
 }) {
   const body = (
     <>
@@ -72,9 +80,25 @@ function Row({ icon, children, right, open, onToggle, busy, error, label }: {
     </>
   );
   const cls = 'flex w-full items-center gap-3 rounded-control px-3 py-2 text-left text-[14px] text-muted';
-  return onToggle
-    ? <button type="button" onClick={onToggle} aria-expanded={open} aria-label={label} className={`${cls} hover:bg-sidebar`}>{body}</button>
-    : <div className={cls}>{body}</div>;
+  if (!onToggle) return <div className={cls}>{body}</div>;
+  return (
+    <div className="group/row flex items-center rounded-control hover:bg-sidebar">
+      <button type="button" onClick={onToggle} aria-expanded={open} aria-label={label} className="flex min-w-0 flex-1 items-center gap-3 rounded-control px-3 py-2 text-left text-[14px] text-muted">{body}</button>
+      {actions && <span className="mr-1.5 hidden shrink-0 group-focus-within/row:block group-hover/row:block">{actions}</span>}
+    </div>
+  );
+}
+
+/** "Copy path" for a tool row that touched a file (screen 25). */
+function CopyPathAction({ path }: { path: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button type="button" title="Copy path" aria-label={`Copy path ${path}`}
+      onClick={async () => { if (await platform.copy(path)) { setCopied(true); setTimeout(() => setCopied(false), 1500); } }}
+      className="inline-flex items-center gap-1 rounded-control border border-border bg-surface px-2 py-1 text-[12px] text-muted hover:text-text">
+      {copied ? <Check size={13} /> : <Copy size={13} />}{copied ? 'Copied' : 'Copy path'}
+    </button>
+  );
 }
 
 const Mono = ({ children }: { children: ReactNode }) => <span className="font-mono text-[13px] text-text">{children}</span>;
@@ -205,9 +229,13 @@ function FoldWithPanel({ tool, busy, icon, title, right, panel, defaultOpen = fa
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const failed = !busy && tool.isError;
+  // The file this tool touched, for the hover "Copy path" action (screen 25).
+  const d = tool.display;
+  const filePath = d && 'path' in d ? d.path : typeof tool.input.path === 'string' ? tool.input.path : '';
   return (
     <div className={tinted ? 'overflow-hidden rounded-card border border-danger/25 bg-danger-tint/60 [&_pre]:rounded-none [&_pre]:border-0 [&_pre]:border-t [&_pre]:border-danger/20' : ''}>
-      <Row icon={failed ? <CircleAlert size={16} /> : icon} busy={busy} error={failed} right={right} open={open} onToggle={panel || failed ? () => setOpen(!open) : undefined}>{title}</Row>
+      <Row icon={failed ? <CircleAlert size={16} /> : icon} busy={busy} error={failed} right={right} open={open} onToggle={panel || failed ? () => setOpen(!open) : undefined}
+        actions={filePath && !busy ? <CopyPathAction path={filePath} /> : undefined}>{title}</Row>
       {failed && open && !panel && <p className="mt-1 ml-11 text-[13px] text-danger">{tool.summary}</p>}
       {open && panel && <div className={tinted ? '' : 'mt-2'}>{failed && !tinted && <p className="mb-2 ml-11 text-[13px] text-danger">{tool.summary}</p>}{panel}</div>}
     </div>
@@ -281,9 +309,47 @@ export function TasksCard({ todos, live }: { todos: Todo[]; live: boolean }) {
 }
 
 // ── Answer, footer, divider, notices ───────────────────────────────────────
-export function AnswerBlock({ item }: { item: Extract<Item, { kind: 'assistant' }> }) {
+export function AnswerBlock({ item, onQuote }: { item: Extract<Item, { kind: 'assistant' }>; onQuote?: (text: string) => void }) {
+  // Screen 25: selecting prose in an answer raises a small toolbar — Copy, or Quote into the composer.
+  const wrap = useRef<HTMLDivElement>(null);
+  const [sel, setSel] = useState<{ text: string; x: number; y: number } | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const onMouseUp = () => {
+    const s = window.getSelection();
+    const t = s?.toString().trim() ?? '';
+    if (!t || !s?.rangeCount || !wrap.current || !wrap.current.contains(s.anchorNode)) { setSel(null); return; }
+    const r = s.getRangeAt(0).getBoundingClientRect();
+    const host = wrap.current.getBoundingClientRect();
+    setSel({ text: t, x: r.left - host.left + r.width / 2, y: Math.max(r.top - host.top, 0) });
+  };
+  useEffect(() => {
+    if (!sel) return;
+    const away = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) setSel(null); };
+    document.addEventListener('mousedown', away);
+    return () => document.removeEventListener('mousedown', away);
+  }, [sel]);
+
   return (
-    <div className="text-[15px] leading-[1.7]">
+    <div ref={wrap} className="relative text-[15px] leading-[1.7]" onMouseUp={onMouseUp}>
+      {sel && (
+        <div role="toolbar" aria-label="Selection actions" style={{ left: sel.x, top: sel.y - 8 }}
+          className="absolute z-20 flex -translate-x-1/2 -translate-y-full items-center gap-0.5 rounded-control border border-border bg-surface p-1 shadow-composer">
+          <button type="button" onClick={async () => { if (await platform.copy(sel.text)) { setCopied(true); setTimeout(() => setCopied(false), 1500); } }}
+            className="inline-flex items-center gap-1.5 rounded-control px-2.5 py-1 text-[13px] hover:bg-sidebar">
+            {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? 'Copied' : 'Copy'}
+          </button>
+          {onQuote && (
+            <>
+              <span className="h-4 w-px bg-border" aria-hidden />
+              <button type="button" onClick={() => { onQuote(sel.text); setSel(null); window.getSelection()?.removeAllRanges(); }}
+                className="inline-flex items-center gap-1.5 rounded-control px-2.5 py-1 text-[13px] hover:bg-sidebar">
+                <Quote size={14} />Quote
+              </button>
+            </>
+          )}
+        </div>
+      )}
       <Markdown text={item.text} />
       {item.streaming && <span className="ml-0.5 inline-block h-4 w-[3px] translate-y-0.5 animate-pulse rounded-full bg-gold" aria-hidden />}
     </div>

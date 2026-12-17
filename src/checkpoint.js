@@ -22,10 +22,13 @@ export function checkpoints(session) {
   return (session.checkpoints ??= { turns: [], current: null, seq: 0 });
 }
 
-/** Start recording a new turn. label: what the user asked (shown in /rewind). */
+/** Start recording a new turn. label: what the user asked (shown in /rewind).
+ *  userAt: the position of the user message that started this turn among the conversation's
+ *  user messages, so an edit of an earlier message knows which turns' files to put back. */
 export function beginTurn(session, label = '') {
   const cp = checkpoints(session);
-  cp.current = { id: ++cp.seq, label: String(label).replace(/\s+/g, ' ').trim().slice(0, 120), at: Date.now(), files: new Map(), moves: [], ops: [] };
+  const userAt = (session.messages ?? []).filter((m) => m.role === 'user').length - 1;
+  cp.current = { id: ++cp.seq, label: String(label).replace(/\s+/g, ' ').trim().slice(0, 120), at: Date.now(), userAt, files: new Map(), moves: [], ops: [] };
   return cp.current;
 }
 

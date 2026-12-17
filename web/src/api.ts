@@ -127,6 +127,8 @@ export type AgentEvent = { seq: number; at: number; agent?: AgentTag } & (
   | { type: 'model'; model: string }
   | { type: 'request_closed'; id: string; choice: string }
   | { type: 'rewound'; label: string; turns: number; files: string[]; moved: number; skipped: string[] }
+  /** A user message was edited (screen 21): the conversation rewound to just before it. */
+  | { type: 'edited'; userIndex: number; turns: number; files: string[]; skipped: string[] }
   | { type: 'busy'; what: string | null }
   | { type: 'title'; title: string }
   | { type: 'btw_start'; id: string; question: string }
@@ -205,6 +207,9 @@ export const api = {
   compact: (id: string, instructions = '') => call<{ before: number | null; after: number | null; summary: SessionInfo }>('POST', `/api/sessions/${enc(id)}/compact`, { instructions }),
   turns: (id: string) => call<{ turns: RewindTurn[] }>('GET', `/api/sessions/${enc(id)}/turns`),
   rewind: (id: string, turn: number, force = false) => call<{ files: string[]; deleted: string[]; skipped: string[]; turns: number }>('POST', `/api/sessions/${enc(id)}/rewind`, { turn, force }),
+  /** Edit a user message (screen 21): rewinds the conversation to just before it; send the new text after. */
+  editMessage: (id: string, index: number, text: string, force = false) =>
+    call<{ ok: true; turns: number; files: string[]; skipped: string[] }>('POST', `/api/sessions/${enc(id)}/edit`, { index, text, force }),
   btw: (id: string, question: string) => call<{ id: string }>('POST', `/api/sessions/${enc(id)}/btw`, { question }),
   btwStop: (id: string) => call<{ ok: true }>('POST', `/api/sessions/${enc(id)}/btw/stop`, {}),
   settings: () => call<UserSettings>('GET', '/api/settings'),

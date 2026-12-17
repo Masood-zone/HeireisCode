@@ -542,6 +542,45 @@ test('rewind puts files back, reports outside changes, and can force', async () 
   assert.deepEqual((await json(`/api/sessions/${s.id}/turns`)).body.turns, []);
 });
 
+test('editing a message rewinds the conversation to it and puts its files back', async () => {
+  fs.writeFileSync(path.join(project, 'ed.txt'), 'original\n');
+  script = [
+    call('e1', 'edit_file', { path: 'ed.txt', old_text: 'original', new_text: 'first change' }), { content: 'done' },
+    call('e2', 'edit_file', { path: 'ed.txt', old_text: 'first change', new_text: 'second change' }), { content: 'done again' },
+  ];
+  const s = await newSession({ mode: 'auto' });
+  await Promise.all([collect(s.id, (e) => e.type === 'turn_end'), api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'first edit' } })]);
+  // The stream replays from the start: wait for the second turn's own turn_end.
+  await Promise.all([collect(s.id, (e, all) => all.filter((x) => x.type === 'turn_end').length === 2), api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'second edit' } })]);
+  assert.equal(fs.readFileSync(path.join(project, 'ed.txt'), 'utf8'), 'second change\n');
+
+  // A file changed by hand since: the edit is refused, like a rewind over a conflict.
+  fs.writeFileSync(path.join(project, 'ed.txt'), 'outside change\n');
+  const refused = await json(`/api/sessions/${s.id}/edit`, { method: 'POST', body: { index: 0, text: 'first edit' } });
+  assert.equal(refused.status, 409);
+
+  fs.writeFileSync(path.join(project, 'ed.txt'), 'second change\n');
+  const ev = collect(s.id, (e) => e.type === 'edited');
+  const ok = await json(`/api/sessions/${s.id}/edit`, { method: 'POST', body: { index: 0, text: 'first edit' } });
+  assert.equal(ok.status, 200);
+  const events = await ev;
+  assert.equal(events.at(-1).userIndex, 0);
+  assert.equal(events.at(-1).turns, 2);
+  assert.deepEqual(events.at(-1).files, ['ed.txt']);
+  assert.equal(fs.readFileSync(path.join(project, 'ed.txt'), 'utf8'), 'original\n');
+
+  // The conversation rewound to before the edited message: the next prompt is the first user message again.
+  script = [{ content: 'ok' }];
+  await Promise.all([collect(s.id, (e, all) => all.filter((x) => x.type === 'turn_end').length === 3), api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'first edit (corrected)' } })]);
+  assert.equal(lastChat.messages.filter((m) => m.role === 'user').length, 1);
+
+  // A message that is no longer in the conversation is refused.
+  const bad = await json(`/api/sessions/${s.id}/edit`, { method: 'POST', body: { index: 3, text: 'x' } });
+  assert.equal(bad.status, 404);
+  const empty = await json(`/api/sessions/${s.id}/edit`, { method: 'POST', body: { index: 0, text: '  ' } });
+  assert.equal(empty.status, 400);
+});
+
 test('a side question streams as btw events and is not added to the conversation', async () => {
   script = [{ content: 'It means fifteen minutes' }];
   const s = await newSession();

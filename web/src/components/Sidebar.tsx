@@ -1,8 +1,9 @@
 // The sidebar (01, 02, 12): New session, the project picker, the project's sessions under
 // Today / Yesterday / Earlier. No account avatar.
 import { useEffect, useRef, useState } from 'react';
-import { Archive, Check, ChevronsUpDown, FolderOpen, FolderPlus, History, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Settings as SettingsIcon, Trash2, X } from 'lucide-react';
+import { Archive, Check, ChevronDown, ChevronRight, ChevronsUpDown, FolderOpen, FolderPlus, History, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Settings as SettingsIcon, Trash2, X } from 'lucide-react';
 import { api, type Project, type SavedSession } from '../api';
+import { DRAFTS_EVENT, draftSessions, type Draft } from '../drafts';
 import { LogoMark, Wordmark } from './Logo';
 
 /** "now", "5m", "2h", "1d", "4d", "3w". */
@@ -29,6 +30,12 @@ export function groupByDay<T extends { updated: string }>(list: T[], now = new D
 
 const GROUP_ICON = { Today: MessageSquare, Yesterday: History, Earlier: Archive };
 
+/** Which sidebar sections (24) are collapsed, kept in this browser only. */
+const SECTIONS_KEY = 'hieries.sidebar.sections';
+function loadCollapsed(): Record<string, boolean> {
+  try { return JSON.parse(localStorage.getItem(SECTIONS_KEY) ?? '{}') as Record<string, boolean>; } catch { return {}; }
+}
+
 /** Sessions whose title holds every word of the query, in any order and case. */
 export function filterSessions<T extends { title: string | null }>(list: T[], query: string): T[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -49,6 +56,8 @@ export function Sidebar({ cwd, folderName, currentId, refreshKey, settingsOpen, 
   const [sessions, setSessions] = useState<SavedSession[]>([]);
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed);
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(() => draftSessions());
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!cwd) return;
@@ -57,6 +66,18 @@ export function Sidebar({ cwd, folderName, currentId, refreshKey, settingsOpen, 
     return () => { live = false; };
   }, [cwd, refreshKey]);
   useEffect(() => { if (searchKey) search.current?.focus(); }, [searchKey]);
+  // Draft dots (27): follow the composer's saves, and re-read when the session list refreshes.
+  useEffect(() => {
+    const update = () => setDrafts(draftSessions());
+    window.addEventListener(DRAFTS_EVENT, update);
+    return () => window.removeEventListener(DRAFTS_EVENT, update);
+  }, []);
+  useEffect(() => { setDrafts(draftSessions()); }, [refreshKey]);
+  const toggleSection = (label: string) => setCollapsed((c) => {
+    const next = { ...c, [label]: !c[label] };
+    try { localStorage.setItem(SECTIONS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+    return next;
+  });
 
   const rename = async (id: string, title: string) => {
     setError(null);
@@ -98,15 +119,26 @@ export function Sidebar({ cwd, folderName, currentId, refreshKey, settingsOpen, 
       <nav className="mt-4 min-h-0 flex-1 overflow-y-auto" aria-label="Saved sessions">
         {groupByDay(shown).map((g) => {
           const Icon = GROUP_ICON[g.label];
+          const open = !collapsed[g.label];
           return (
             <section key={g.label} className="mb-3">
-              <h2 className="flex items-center gap-2 px-2 pb-1 text-[12px] font-medium text-muted"><Icon size={13} />{g.label}</h2>
-              <ul>
-                {g.items.map((s) => (
-                  <SessionRow key={s.id} s={s} current={s.id === currentId} onOpen={() => onOpen(s.id)}
-                    onRename={(t) => rename(s.id, t)} onDelete={() => remove(s.id)} />
-                ))}
-              </ul>
+              {/* Sections (24) fold away: a chevron, the name, and how many sessions are inside. */}
+              <button type="button" onClick={() => toggleSection(g.label)} aria-expanded={open}
+                className="flex w-full items-center justify-between rounded-control px-2 py-1 text-[12px] font-medium text-muted hover:text-text">
+                <span className="inline-flex items-center gap-1.5">
+                  {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                  <Icon size={13} />{g.label}
+                </span>
+                <span className="rounded-full bg-sidebar px-1.5 py-0.5 text-[11px] text-faint">{g.items.length}</span>
+              </button>
+              {open && (
+                <ul>
+                  {g.items.map((s) => (
+                    <SessionRow key={s.id} s={s} current={s.id === currentId} draft={drafts[s.id]} onOpen={() => onOpen(s.id)}
+                      onRename={(t) => rename(s.id, t)} onDelete={() => remove(s.id)} />
+                  ))}
+                </ul>
+              )}
             </section>
           );
         })}
@@ -121,9 +153,10 @@ export function Sidebar({ cwd, folderName, currentId, refreshKey, settingsOpen, 
   );
 }
 
-/** One saved session: open it, or rename or delete it from its "…" menu. */
-function SessionRow({ s, current, onOpen, onRename, onDelete }: {
-  s: SavedSession; current: boolean; onOpen: () => void; onRename: (title: string) => Promise<void>; onDelete: () => Promise<void>;
+/** One saved session: open it, or rename or delete it from its "…" menu. A saved draft (27)
+ *  shows as a gold dot and an italic preview line under the title. */
+function SessionRow({ s, current, draft, onOpen, onRename, onDelete }: {
+  s: SavedSession; current: boolean; draft?: Draft; onOpen: () => void; onRename: (title: string) => Promise<void>; onDelete: () => Promise<void>;
 }) {
   const [state, setState] = useState<'idle' | 'menu' | 'rename' | 'confirm'>('idle');
   const [name, setName] = useState(s.title ?? '');
@@ -159,7 +192,13 @@ function SessionRow({ s, current, onOpen, onRename, onDelete }: {
       <div className={`flex items-center rounded-control ${current ? 'bg-gold-tint' : 'hover:bg-surface'}`}>
         <button type="button" onClick={onOpen} aria-current={current ? 'page' : undefined}
           className={`flex min-w-0 flex-1 items-center gap-2 rounded-control px-2.5 py-2 text-left text-[14px] ${current ? 'font-medium text-text' : 'text-muted hover:text-text'}`}>
-          <span className="min-w-0 flex-1 truncate">{title}</span>
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-1.5">
+              <span className="min-w-0 flex-1 truncate">{title}</span>
+              {draft && <span className="h-2 w-2 shrink-0 rounded-full bg-gold" title="Saved draft" />}
+            </span>
+            {draft && <span className="block truncate text-[12px] text-faint italic">Draft: {draft.text.replace(/\s+/g, ' ').trim()}</span>}
+          </span>
           <span className={`shrink-0 text-[12px] text-faint ${state === 'idle' ? 'group-focus-within:hidden group-hover:hidden' : 'hidden'}`}>{shortAgo(s.updated)}</span>
         </button>
         <button ref={more} type="button" aria-label={`More for “${title}”`} aria-haspopup="menu" aria-expanded={state === 'menu'}

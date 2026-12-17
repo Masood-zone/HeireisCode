@@ -226,6 +226,21 @@ export function reduce(s: State, e: AgentEvent | typeof DISMISS_ASIDE): State {
     }
     case 'rewound':
       return { ...s, items: append(s, { kind: 'rewound', key: `r${e.seq}`, label: e.label, files: e.files, turns: e.turns, skipped: e.skipped ?? [] }, at) };
+    case 'edited': {
+      // The conversation rewound to just before the edited message (screen 21): drop it and everything after.
+      let seen = -1, cut = -1;
+      for (let i = 0; i < s.items.length; i++) {
+        if (s.items[i].kind !== 'user') continue;
+        seen++;
+        if (seen === e.userIndex) { cut = i; break; }
+      }
+      if (cut === -1) return s;
+      const items = s.items.slice(0, cut);
+      const note: Item[] = e.turns || e.files?.length
+        ? [{ kind: 'rewound', key: `r${e.seq}`, label: 'Message edited', files: e.files ?? [], turns: e.turns ?? 0, skipped: e.skipped ?? [] }]
+        : [];
+      return { ...s, items: [...items, ...note], running: false, pending: [], activity: { phase: 'idle' }, stopped: false, error: null };
+    }
     case 'busy':
       return { ...s, busy: e.what };
     case 'btw_start':
