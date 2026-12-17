@@ -580,3 +580,45 @@ test('lineDelta counts added and removed lines', async () => {
   assert.deepEqual(lineDelta('a\nb\nc', 'a\nB\nc\nd'), { added: 2, removed: 1 });
   assert.deepEqual(lineDelta('', 'x\ny'), { added: 2, removed: 0 });
 });
+
+// ── Cavalry and Infantry ───────────────────────────────────────────────────
+test('an Infantry scout streams tagged events, is listed in the summary, and replays after resume', async () => {
+  // Main sends a scout; the scout answers; main finishes. The fake model serves replies in order.
+  script = [call('inf1', 'send_infantry', { description: 'find the port', prompt: 'Which port?' }), { content: 'Port 8080.' }, { content: 'It listens on 8080.' }];
+  const s = await newSession();
+  const [events] = await Promise.all([collect(s.id, (e) => e.type === 'turn_end'), api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'which port' } })]);
+  const start = events.find((e) => e.type === 'agent_start');
+  assert.equal(start.rank, 'infantry');
+  assert.equal(start.callId, 'inf1');
+  assert.equal(start.access, 'read');
+  assert.ok(events.some((e) => e.type === 'text_delta' && e.agent?.id === start.id && e.text.includes('8080')));
+  const end = events.find((e) => e.type === 'agent_end');
+  assert.equal(end.state, 'done');
+  assert.equal(end.report, 'Port 8080.');
+  assert.ok(events.indexOf(end) < events.findIndex((e) => e.type === 'tool_result' && e.id === 'inf1'));
+
+  const summary = (await json(`/api/sessions/${s.id}`)).body;
+  assert.equal(summary.agents.length, 1);
+  assert.equal(summary.agents[0].state, 'done');
+  assert.ok(!('messages' in summary.agents[0]));
+  assert.equal((await api(`/api/sessions/${s.id}/agents/${start.id}/stop`, { method: 'POST', body: {} })).status, 404);
+
+  await api(`/api/sessions/${s.id}/close`, { method: 'POST', body: {} });
+  await json('/api/sessions', { method: 'POST', body: { resume: s.id } });
+  const replay = await collect(s.id, (e) => e.type === 'turn_end');
+  const types = replay.map((e) => (e.agent ? `${e.type}@agent` : e.type));
+  assert.deepEqual(types, ['turn_start', 'tool_use', 'agent_start@agent', 'text_delta@agent', 'reply_end@agent', 'agent_end@agent', 'tool_result', 'text_delta', 'reply_end', 'turn_end']);
+  assert.equal((await json(`/api/sessions/${s.id}`)).body.agents[0].state, 'done');
+});
+
+test('agent types are listed with the folders custom ones load from', async () => {
+  const dir = path.join(project, '.heireischat', 'agents');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'tester.md'), '---\nname: tester\nrank: infantry\naccess: write\ndescription: Writes tests.\n---\nWrite tests.\n');
+  const r = (await json('/api/agent-types')).body;
+  const names = r.types.map((t) => t.name);
+  assert.ok(['cavalry', 'infantry', 'infantry-scout', 'tester'].every((n) => names.includes(n)));
+  assert.deepEqual(r.types.find((t) => t.name === 'tester'), { name: 'tester', rank: 'infantry', access: 'write', description: 'Writes tests.', scope: 'project', model: null, tools: null, file: r.types.find((t) => t.name === 'tester').file });
+  assert.equal(r.limits.maxInfantry, 3);
+  fs.rmSync(path.join(project, '.heireischat'), { recursive: true });
+});

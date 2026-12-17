@@ -34,6 +34,9 @@ import { supportsVision, IMAGES_DIR } from './attachments.js';
 import { loadCredentials, saveKey, removeKeys, maskKey, loginTarget, EXTRA_LOGINS } from './auth.js';
 import { fileSuggestions } from './suggest.js';
 import { MODES } from './permissions.js';
+import { listAgents, stopAgent, DEFAULTS as FORCE_DEFAULTS } from './forces.js';
+import { loadAgentTypes, agentDirs } from './agents.js';
+import { queueState, onQueueChange } from './ratelimit.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DIST = path.join(here, '..', 'web', 'dist');
@@ -93,6 +96,17 @@ export async function startServer(opts = {}) {
   const open = new Map();
   let port = 0;
 
+  // While a reply runs, tell the page how the shared request queue looks (at most once a second).
+  const rateTimers = new Map();
+  const stopRateWatch = onQueueChange(() => {
+    for (const e of open.values()) {
+      if (!e.running || rateTimers.has(e.id)) continue;
+      const t = setTimeout(() => { rateTimers.delete(e.id); if (open.has(e.id)) emitTo(e, { type: 'rate', ...rateEvent(e.session) }); }, 1000);
+      t.unref?.();
+      rateTimers.set(e.id, t);
+    }
+  });
+
   const allowedHosts = () => new Set([...LOOPBACK].map((h) => `${h}:${port}`));
   const allowedOrigins = () => new Set([...[...LOOPBACK].map((h) => `http://${h}:${port}`), ...extraOrigins]);
 
@@ -120,6 +134,7 @@ export async function startServer(opts = {}) {
       provider: p ? { id: p.id, name: p.name, available: !!p.available } : null,
       pending: [...entry.pending.values()].map((x) => x.request),
       todos: s.todos ?? [],
+      agents: listAgents(s),
       busy: entry.busy ?? null,
       usage: usageOf(s),
     };
@@ -151,7 +166,7 @@ export async function startServer(opts = {}) {
     if (saved) resumeInto(session, saved);
     const entry = { id: session.id, session, seq: 0, events: [], clients: new Set(), pending: new Map(), controller: null, running: false, turn: null };
     open.set(entry.id, entry);
-    if (saved) for (const e of replayEvents(saved.messages ?? [])) emitTo(entry, e);
+    if (saved) for (const e of replayEvents(saved.messages ?? [], saved.agents ?? [])) emitTo(entry, e);
     for (const w of await startSession(session)) emitTo(entry, { type: 'notice', level: 'warn', text: w });
     return entry;
   }
@@ -435,6 +450,12 @@ export async function startServer(opts = {}) {
         return send(res, 200, { ok: true });
       }
       if (action === 'interrupt' && m === 'POST') return send(res, 200, { ok: true, stopped: interrupt(entry, !!body?.force) });
+      if (action === 'agents' && !parts[3] && m === 'GET') return send(res, 200, { agents: listAgents(entry.session) });
+      if (action === 'agents' && parts[3] && parts[4] === 'stop' && m === 'POST') {
+        const ok = stopAgent(entry.session, decodeURIComponent(parts[3]));
+        if (!ok) throw new HttpError(404, 'That agent is not running.');
+        return send(res, 200, { ok: true });
+      }
       if (action === 'mode' && m === 'POST') {
         try { const mode = setPermissionMode(entry.session, String(body?.mode ?? '')); emitTo(entry, { type: 'mode', mode }); }
         catch (e) { throw new HttpError(400, e.message); }
@@ -521,6 +542,17 @@ export async function startServer(opts = {}) {
       const id = url.searchParams.get('session');
       const s = id ? entryFor(id).session : createSession({ cwd, settings: settings() });
       return send(res, 200, { skills: [...s.skills.values()].map((x) => ({ name: x.name, description: x.description, scope: x.scope, file: shortPath(x.file ?? '') })) });
+    }
+
+    if (m === 'GET' && parts[0] === 'agent-types') {
+      const id = url.searchParams.get('session');
+      const dir = id ? entryFor(id).session.cwd : cwd;
+      const set = id ? entryFor(id).session.settings : settings();
+      return send(res, 200, {
+        types: [...loadAgentTypes(dir, set).values()].map((t) => ({ name: t.name, rank: t.rank, access: t.access ?? null, description: t.description, scope: t.scope, model: t.model ?? null, tools: t.tools ?? null, file: t.file ? shortPath(t.file) : null })),
+        folders: agentDirs(dir).map((d) => ({ scope: d.scope, dir: shortPath(d.dir) })),
+        limits: { maxCavalry: Number(set.maxCavalry) || FORCE_DEFAULTS.maxCavalry, maxInfantry: Number(set.maxInfantry) || FORCE_DEFAULTS.maxInfantry, maxAgentsPerTurn: Number(set.maxAgentsPerTurn) || FORCE_DEFAULTS.maxAgentsPerTurn },
+      });
     }
 
     if (m === 'GET' && parts[0] === 'update') {
@@ -660,6 +692,8 @@ export async function startServer(opts = {}) {
   port = server.address().port;
 
   const close = () => new Promise((resolve) => {
+    stopRateWatch();
+    for (const t of rateTimers.values()) clearTimeout(t);
     for (const entry of open.values()) {
       entry.controller?.abort();
       for (const c of entry.clients) c.end();
@@ -741,6 +775,19 @@ function isEmptyFolder(dir) {
 }
 
 /** Context and usage numbers for the Session panel (18). */
+/** The shared request queue of a session's key, for the side panel. */
+function rateOf(s) {
+  if (!s.provider?.rpm) return { rateWaiting: 0, rateByWho: null };
+  const q = queueState(s.provider, s.provider.apiKey ?? null);
+  return { requestsLastMinute: q.used, rateWaiting: q.waiting.length, rateByWho: q.byWho };
+}
+
+/** The "rate" event: { used, rpm, waiting, byWho }. */
+function rateEvent(s) {
+  const q = s.provider?.rpm ? queueState(s.provider, s.provider.apiKey ?? null) : null;
+  return { used: q?.used ?? 0, rpm: s.provider?.rpm ?? null, waiting: q?.waiting.length ?? 0, byWho: q?.byWho ?? null };
+}
+
 function usageOf(s) {
   const t = s.totals ?? {};
   const window = s.contextWindow ?? (Number(s.settings?.contextWindow) || null) ?? pinnedContextWindow(s.provider, s.model);
@@ -754,6 +801,7 @@ function usageOf(s) {
     retries: t.retries ?? 0, fallbacks: t.fallbacks ?? 0, turns: t.turns ?? 0,
     ttftMs: avgTtftMs(t), tokensPerSec: avgTokensPerSec(t),
     requestsLastMinute: s.provider ? requestsLastMinute(s.provider) : 0, rpm: s.provider?.rpm ?? null,
+    ...rateOf(s),
   };
 }
 
@@ -830,12 +878,51 @@ function lineCount(full) {
  * Events that redraw a saved conversation when it is resumed: each user message starts a turn,
  * assistant text and tool calls follow, and each turn ends with an (empty) footer.
  */
-export function replayEvents(messages) {
+export function replayEvents(messages, agents = []) {
   const out = [];
   const names = new Map();
   const inputs = new Map();
+  // Saved Cavalry and Infantry, found by the tool call that sent them.
+  const byCall = new Map((agents ?? []).filter((a) => a?.callId).map((a) => [a.callId, a]));
   let open = false;
   const end = () => { if (open) out.push({ type: 'turn_end', stats: { replayed: true } }); open = false; };
+
+  /** An assistant or tool message as events (tag: the agent it belongs to, if any). */
+  const step = (m, tag) => {
+    const t = tag ? { agent: tag } : {};
+    if (m.role === 'assistant') {
+      const text = typeof m.content === 'string' ? m.content : '';
+      if (text.trim()) { out.push({ type: 'text_delta', text, ...t }); out.push({ type: 'reply_end', ...t }); }
+      for (const tc of m.tool_calls ?? []) {
+        let input = {};
+        try { input = JSON.parse(tc.function?.arguments || '{}'); } catch { /* keep {} */ }
+        names.set(tc.id, tc.function?.name);
+        inputs.set(tc.id, input);
+        out.push({ type: 'tool_use', id: tc.id, name: tc.function?.name, input, ...t });
+        const a = byCall.get(tc.id);
+        if (a) agent(a);
+      }
+    } else if (m.role === 'tool') {
+      const content = String(m.content ?? '');
+      const name = names.get(m.tool_call_id) ?? 'tool';
+      const first = content.split('\n').find((l) => l.trim()) ?? '';
+      out.push({
+        type: 'tool_result', id: m.tool_call_id, name, content, isError: /^(Error|The user denied|Permission to use|The user stopped)/.test(content),
+        summary: first.length > 100 ? first.slice(0, 99) + '…' : first,
+        ...(name === 'todo_write' && Array.isArray(inputs.get(m.tool_call_id)?.todos) ? { display: { kind: 'todos', todos: inputs.get(m.tool_call_id).todos } } : {}),
+        ...t,
+      });
+    }
+  };
+  const agent = (a) => {
+    byCall.delete(a.callId);
+    const tag = { id: a.id, rank: a.rank, parentId: a.parentId ?? null };
+    out.push({ type: 'agent_start', agent: tag, id: a.id, rank: a.rank, agentType: a.type, description: a.description, parentId: a.parentId ?? null,
+      callId: a.callId, files: a.files ?? [], access: a.access, model: a.model, replayed: true });
+    for (const m of a.messages ?? []) if (m.role !== 'user' && m.role !== 'system') step(m, tag);
+    out.push({ type: 'agent_end', agent: tag, id: a.id, state: a.state, report: a.report ?? null, changedFiles: a.changedFiles ?? [], stats: a.stats ?? null, replayed: true });
+  };
+
   for (const m of messages) {
     if (m.role === 'user') {
       const raw = typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.filter((x) => x?.type === 'text').map((x) => x.text).join('\n') : String(m.content?.text ?? '');
@@ -849,26 +936,7 @@ export function replayEvents(messages) {
       continue;
     }
     if (!open) { out.push({ type: 'turn_start', text: '', notes: [], expanded: null, replayed: true }); open = true; }
-    if (m.role === 'assistant') {
-      const text = typeof m.content === 'string' ? m.content : '';
-      if (text.trim()) { out.push({ type: 'text_delta', text }); out.push({ type: 'reply_end' }); }
-      for (const tc of m.tool_calls ?? []) {
-        let input = {};
-        try { input = JSON.parse(tc.function?.arguments || '{}'); } catch { /* keep {} */ }
-        names.set(tc.id, tc.function?.name);
-        inputs.set(tc.id, input);
-        out.push({ type: 'tool_use', id: tc.id, name: tc.function?.name, input });
-      }
-    } else if (m.role === 'tool') {
-      const content = String(m.content ?? '');
-      const name = names.get(m.tool_call_id) ?? 'tool';
-      const first = content.split('\n').find((l) => l.trim()) ?? '';
-      out.push({
-        type: 'tool_result', id: m.tool_call_id, name, content, isError: /^(Error|The user denied|Permission to use)/.test(content),
-        summary: first.length > 100 ? first.slice(0, 99) + '…' : first,
-        ...(name === 'todo_write' && Array.isArray(inputs.get(m.tool_call_id)?.todos) ? { display: { kind: 'todos', todos: inputs.get(m.tool_call_id).todos } } : {}),
-      });
-    }
+    step(m, null);
   }
   end();
   return out;

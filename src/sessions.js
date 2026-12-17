@@ -47,6 +47,11 @@ export function saveSession(session) {
     contextTokens: session.contextTokens ?? 0,
     messages: session.messages.slice(1), // the system prompt is rebuilt fresh on resume
   };
+  // Cavalry and Infantry sent in this conversation, with their own messages (shown again on resume).
+  const agents = [...(session.forces?.agents?.values() ?? [])];
+  if (agents.length) {
+    data.agents = agents.map(({ controller, session: _s, stoppedByUser, changedFiles, ...a }) => ({ ...a, changedFiles: [...(changedFiles ?? [])] }));
+  }
   const tmp = file + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(data));
   fs.renameSync(tmp, file);

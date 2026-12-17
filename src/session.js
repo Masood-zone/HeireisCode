@@ -12,7 +12,7 @@ import { loadCustomCommands, expandCommand } from './commands.js';
 import { runHooks } from './hooks.js';
 import { normalizeMode, DEFAULT_MODE } from './permissions.js';
 import { loadAgentTypes } from './agents.js';
-import { forcesPrompt } from './forces.js';
+import { forcesPrompt, restoreAgents } from './forces.js';
 
 const toSet = (...lists) => new Set(lists.flat().flatMap((x) => String(x ?? '').split(/[,\s]+/)).filter(Boolean));
 
@@ -140,6 +140,7 @@ export function resumeInto(session, d) {
     try { setModel(session, d.model); } catch { /* keep the current model if the saved one can't resolve */ }
   }
   session.todos = d.todos ?? [];
+  if (Array.isArray(d.agents)) restoreAgents(session, d.agents);
   if (d.customTitle) session.customTitle = d.customTitle;
   session.messages = [{ role: 'system', content: buildSystemPrompt(session) }, ...d.messages];
   session.modeAnnounced = null; // say the mode again on the next message

@@ -82,14 +82,26 @@ export function stopAgent(session, id) {
   return true;
 }
 
-/** A plain copy of an agent's record for the front end and the saved session. */
-export function agentSummary(rec) {
-  const { controller, session: _s, stoppedByUser, ...rest } = rec;
-  return { ...rest, changedFiles: [...(rec.changedFiles ?? [])] };
+/** A plain copy of an agent's record for the front end (withMessages: and the saved session). */
+export function agentSummary(rec, { withMessages = false } = {}) {
+  const { controller, session: _s, stoppedByUser, messages, ...rest } = rec;
+  return { ...rest, changedFiles: [...(rec.changedFiles ?? [])], ...(withMessages ? { messages: messages ?? null } : {}) };
 }
 
 /** Every agent of the conversation, oldest first. */
-export const listAgents = (session) => [...forcesOf(session).agents.values()].map(agentSummary);
+export const listAgents = (session, opts) => [...forcesOf(session).agents.values()].map((r) => agentSummary(r, opts));
+
+/** Put saved agents back (on resume). None of them is running any more. */
+export function restoreAgents(session, saved = []) {
+  const forces = forcesOf(session);
+  for (const a of saved) {
+    if (!a?.id) continue;
+    const state = ['done', 'failed', 'stopped'].includes(a.state) ? a.state : 'stopped';
+    forces.agents.set(a.id, { ...a, state, changedFiles: new Set(a.changedFiles ?? []), controller: null });
+    const n = Number(/-(\d+)$/.exec(a.id)?.[1]);
+    if (n > forces.seq) forces.seq = n;
+  }
+}
 
 const fail = (summary, result) => ({ summary, result, isError: true });
 
@@ -168,7 +180,7 @@ export async function deploy(parent, rank, args = {}, io = {}) {
   else io.signal?.addEventListener('abort', onParentAbort, { once: true });
 
   const rec = {
-    id, rank, type: type.name, description, parentId: parent.agentId ?? null, access, files: claimed.map((p) => path.relative(root.cwd, p) || '.'),
+    id, rank, type: type.name, description, parentId: parent.agentId ?? null, callId: io.callId ?? null, access, files: claimed.map((p) => path.relative(root.cwd, p) || '.'),
     model: target.spec ?? root.modelSpec, state: 'queued', step: 0, requests: 0, startedAt: Date.now(), endedAt: null,
     report: null, changedFiles: new Set(), stats: null, controller, messages: null,
   };
@@ -179,7 +191,7 @@ export async function deploy(parent, rank, args = {}, io = {}) {
     rec.state = state;
     emit({ type: 'agent_status', agent: tag, id, state, step: rec.step, requests: rec.requests });
   };
-  emit({ type: 'agent_start', agent: tag, id, rank, agentType: type.name, description, parentId: rec.parentId, files: rec.files, access, model: rec.model, prompt: prompt.slice(0, 4000) });
+  emit({ type: 'agent_start', agent: tag, id, rank, agentType: type.name, description, parentId: rec.parentId, callId: rec.callId, files: rec.files, access, model: rec.model, prompt: prompt.slice(0, 4000) });
 
   let releaseSlot = null;
   let result;

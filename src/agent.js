@@ -393,7 +393,7 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
         lead.push(p);
       }
       // Only worth it for two or more; a single call just runs in the loop below.
-      if (lead.length >= 2) for (const p of lead) started.set(p, execute(p.name, p.args));
+      if (lead.length >= 2) for (const p of lead) started.set(p, execute(p.name, p.args, p.call.id));
     }
 
     let stop = false;
@@ -423,7 +423,7 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
       }
 
       emit({ type: 'tool_use', id: call.id, name, input: p.args });
-      let res = await (started.get(p) ?? execute(name, p.args));
+      let res = await (started.get(p) ?? execute(name, p.args, call.id));
       if (stale()) return true;
       if (res.switchMode) {
         if (session.setMode) session.setMode(res.switchMode);
@@ -445,7 +445,7 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
   }
 
   /** One tool call with its hooks. Never throws. */
-  async function execute(name, args) {
+  async function execute(name, args, callId) {
     const names = [name, LABELS[name]];
     const preHook = await hooks(session, 'PreToolUse', { tool_name: name, tool_input: args }, names);
     warn(preHook.warnings);
@@ -458,7 +458,7 @@ export async function runTurn(session, userInput, io = {}, signal = new AbortCon
     }
     let res;
     try {
-      const forcesIo = { emit, request: io.request, ask: io.ask, select: io.select, stats, signal };
+      const forcesIo = { emit, request: io.request, ask: io.ask, select: io.select, stats, signal, callId };
       if (name === 'task') res = await deploy(session, 'infantry', { ...args, access: 'read' }, forcesIo);
       else if (name === 'send_cavalry') res = await deploy(session, 'cavalry', args, forcesIo);
       else if (name === 'send_infantry') res = await deploy(session, 'infantry', args, forcesIo);
