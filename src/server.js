@@ -843,7 +843,7 @@ export function gitBranch(cwd) {
 /** A session title: the first thing the user asked, on one line (as sessions.js saves it). */
 function titleOf(content) {
   const text = typeof content === 'string' ? content : Array.isArray(content) ? content.map((p) => p?.text ?? '').join(' ') : String(content?.text ?? '');
-  return text.replace(/<(file|folder)\b[\s\S]*?<\/\1>/g, '').replace(/<system-note>[\s\S]*?<\/system-note>/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || null;
+  return text.replace(/<(file|folder|attachment|document)\b[\s\S]*?<\/\1>/g, '').replace(/<system-note>[\s\S]*?<\/system-note>/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || null;
 }
 
 /** True when a folder has nothing in it but hidden files (screen 20f). */

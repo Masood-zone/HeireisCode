@@ -63,7 +63,7 @@ test('zip archives are listed; text inline; audio, video and binaries by path on
   assert.equal(vid.text, null);
   const block = attachmentBlock({ ...vid, name: 'demo.mp4', path: mp4 });
   assert.match(block, /^<attachment name="demo\.mp4" kind="video" size="8 B" path="[^"]+demo\.mp4"/);
-  assert.match(block, /content is not included/);
+  assert.match(block, /^\(a video file: its content is not included/m);
   assert.equal(detectKind(put('blob.bin', Buffer.from([0, 1, 2, 0, 255]))), 'binary');
   assert.equal(detectKind(put('shot.png', Buffer.from([0x89, 0x50, 0x4e, 0x47]))), 'image');
 });

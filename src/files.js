@@ -222,7 +222,7 @@ export function attachmentBlock(rec, { provider } = {}) {
       ? `${t.slice(0, INLINE_CHARS)}\n… (the first ${INLINE_CHARS.toLocaleString()} of ${t.length.toLocaleString()} characters; read the rest from ${rec.textPath} with read_file, using offset)`
       : t;
   } else if (rec.kind === 'audio' || rec.kind === 'video' || rec.kind === 'binary' || rec.kind === 'image') {
-    body = `(${rec.kind === 'binary' ? 'a binary' : `an ${rec.kind}`} file: its content is not included. It is saved at the path above; use your tools on it if the task needs to, for example a command-line tool.)`;
+    body = `(${{ binary: 'a binary', audio: 'an audio', video: 'a video', image: 'an image' }[rec.kind]} file: its content is not included. It is saved at the path above; use your tools on it if the task needs to, for example a command-line tool.)`;
   } else {
     body = '(no text could be extracted)';
   }

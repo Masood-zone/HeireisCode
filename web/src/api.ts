@@ -62,8 +62,12 @@ export interface SkillInfo { name: string; description: string; scope: string; f
 export interface Project { cwd: string; cwdShort: string; name: string; updated: string | null; sessions: number }
 export interface ModelInfo { spec: string; id: string; provider: string; context: number | null; vision: boolean; tools: boolean }
 export interface ModelGroup { id: string; name: string; local: boolean; models: ModelInfo[] }
-/** What a message carries besides its text. Images are base64 without the data: prefix. */
-export interface Attachments { images?: { name: string; mime: string; data: string }[]; files?: { name: string; text: string }[] }
+/** What a message carries besides its text: uploaded files by id (see uploadFile). The older
+ *  inline forms (base64 images, dropped text files) still work. */
+export interface Attachments { uploads?: string[]; images?: { name: string; mime: string; data: string }[]; files?: { name: string; text: string }[] }
+
+/** What the server found in an uploaded file. kind: text, image, pdf, docx, xlsx, pptx, zip, audio, video or binary. */
+export interface UploadInfo { id: string; name: string; size: number; mime: string; kind: string; info: string; note: string | null; pages: number | null }
 
 export interface SavedSession { id: string; title: string; updated: string; model: string; messageCount: number }
 
@@ -208,6 +212,7 @@ export const api = {
   skills: (sessionId?: string) => call<{ skills: SkillInfo[] }>('GET', `/api/skills${sessionId ? `?session=${enc(sessionId)}` : ''}`),
   agentTypes: (sessionId?: string) => call<{ types: AgentTypeInfo[]; folders: { scope: string; dir: string }[]; limits: { maxCavalry: number; maxInfantry: number; maxAgentsPerTurn: number } }>('GET', `/api/agent-types${sessionId ? `?session=${enc(sessionId)}` : ''}`),
   stopAgent: (id: string, agentId: string) => call<{ ok: true }>('POST', `/api/sessions/${enc(id)}/agents/${enc(agentId)}/stop`, {}),
+  deleteUpload: (uploadId: string) => call<{ ok: true }>('DELETE', `/api/uploads/${enc(uploadId)}`),
   update: () => call<{ available: boolean | null; version: string | null }>('GET', '/api/update'),
   setSettings: (id: string, settings: { effort?: string | null; thinking?: boolean }) => call<SessionInfo>('POST', `/api/sessions/${enc(id)}/settings`, settings),
   getSession: (id: string) => call<SessionInfo>('GET', `/api/sessions/${enc(id)}`),
@@ -226,6 +231,33 @@ export const api = {
   deleteKey: (providerId: string) =>
     call<{ id: string; removed: boolean; hasKey: boolean; maskedKey: string | null }>('DELETE', `/api/providers/${enc(providerId)}/key`),
 };
+
+// ── Uploads ─────────────────────────────────────────────────────────────────
+/**
+ * Upload one file of any kind as raw bytes. onProgress gets 0…1. Returns the request and a function
+ * that cancels it. (XMLHttpRequest, because fetch can't report upload progress.)
+ */
+export function uploadFile(file: File, onProgress: (share: number) => void = () => {}): { done: Promise<UploadInfo>; abort: () => void } {
+  const xhr = new XMLHttpRequest();
+  const done = new Promise<UploadInfo>((resolve, reject) => {
+    if (!token) { reject(new ApiError(401, 'No token. Open HeireisCode from the link that "h-chat web" printed.')); return; }
+    xhr.open('POST', '/api/uploads');
+    xhr.setRequestHeader(TOKEN_HEADER, token);
+    xhr.setRequestHeader('content-type', 'application/octet-stream');
+    xhr.setRequestHeader('x-file-name', encodeURIComponent(file.name || 'file'));
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onload = () => {
+      let data: unknown = {};
+      try { data = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+      if (xhr.status >= 200 && xhr.status < 300) { onProgress(1); resolve(data as UploadInfo); }
+      else reject(new ApiError(xhr.status, (data as { error?: string }).error ?? `Upload failed (${xhr.status}).`));
+    };
+    xhr.onerror = () => reject(new ApiError(0, 'Lost the connection to h-chat web while uploading.'));
+    xhr.onabort = () => reject(new ApiError(0, 'Upload cancelled.'));
+    xhr.send(file);
+  });
+  return { done, abort: () => xhr.abort() };
+}
 
 // ── Event stream ────────────────────────────────────────────────────────────
 export type StreamStatus = 'connecting' | 'open' | 'reconnecting' | 'closed';

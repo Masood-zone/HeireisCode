@@ -24,7 +24,7 @@ function titleOf(messages) {
   const c = first.content;
   const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => p?.text ?? '').join(' ') : String(c?.text ?? c ?? '');
   // Leave out the mode note and attached file blocks the message carries for the model.
-  return text.replace(/<system-note>[\s\S]*?<\/system-note>/g, '').replace(/<(file|folder)\b[\s\S]*?<\/\1>/g, '')
+  return text.replace(/<system-note>[\s\S]*?<\/system-note>/g, '').replace(/<(file|folder|attachment|document)\b[\s\S]*?<\/\1>/g, '')
     .replace(/\s+/g, ' ').trim().slice(0, 80) || '(empty)';
 }
 

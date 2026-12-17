@@ -228,7 +228,7 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
           <div className="pointer-events-none absolute inset-4 z-40 flex flex-col items-center justify-center rounded-[20px] border-2 border-dashed border-gold-text bg-gold-tint/90">
             <span className="flex h-14 w-14 items-center justify-center rounded-full border border-border bg-surface"><ImagePlus size={24} className="text-gold-text" /></span>
             <p className="mt-4 font-display text-[18px] font-semibold">Drop files to attach</p>
-            <p className="mt-1 text-[14px] text-muted">Images go to the model as pictures; text files as text</p>
+            <p className="mt-1 text-[14px] text-muted">Any file: documents, PDFs, spreadsheets, slides, images, archives, audio and video</p>
           </div>
         )}
       </main>

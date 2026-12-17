@@ -659,6 +659,7 @@ test('uploads: a message carries their content; deleting the session deletes the
     collect(s.id, (e) => e.type === 'turn_end'),
     api(`/api/sessions/${s.id}/prompt`, { method: 'POST', body: { text: 'read these', uploads: [xls.id, pdf.id, png.id] } }),
   ]);
+  assert.equal((await json(`/api/sessions/${s.id}`)).body.title, 'read these'); // no attachment markup in the title
   const start = events.find((e) => e.type === 'turn_start');
   assert.deepEqual(start.notes.slice(0, 3), [`Attached prices.xlsx (${xls.info})`, `Attached notes.pdf (${pdf.info})`, 'Attached image shot.png']);
   const user = lastChat.messages.find((m) => m.role === 'user');
