@@ -1,6 +1,6 @@
 # HeireisChat CLI (`h-chat`)
 
-An AI coding agent for your terminal. Ask it something in plain language and it reads your project, edits and creates files, and runs commands, asking you before it changes anything. It uses NVIDIA NIM models by default (`qwen/qwen4-35b-a3b`; also `moonshotai/kimi-k3.1-pro` with a 400K-token context, `nvidia/nemotron-3.5-super-vl-120b-a12b` and `z-ai/glm-5.3-flash`) and works with other providers too.
+An AI coding agent for your terminal **and your browser**. Ask it something in plain language and it reads your project, edits and creates files, and runs commands, asking you before it changes anything. It uses NVIDIA NIM models by default (`qwen/qwen4-35b-a3b`; also `moonshotai/kimi-k3.1-pro` with a 400K-token context, `nvidia/nemotron-3.5-super-vl-120b-a12b` and `z-ai/glm-5.3-flash`) and works with other providers too.
 
 ```
                                                                            HeireisTechCompany
@@ -19,15 +19,58 @@ An AI coding agent for your terminal. Ask it something in plain language and it 
   shift+tab switch mode   /model model               @ attach file   alt+v image   / commands
 ```
 
+**New in 2.4: HeireisCode, the web app.** Run `h-chat web` in any project and the same agent opens in your browser, with your sessions, a side panel for changes, plan and files, and settings for models, keys and skills. [More below](#use-it-in-the-browser-heireiscode).
+
+## Quick start
+
+```bash
+npm install -g @heireistechcompany/heireischat-cli
+h-chat login
+cd your-project
+h-chat          # in the terminal
+h-chat web      # or in your browser
+```
+
 ## Install
 
-You need **Node.js 20.12 or newer** (<https://nodejs.org>).
+You need **Node.js 20.12 or newer** (<https://nodejs.org>). Check with `node -v`.
+
+Install it **globally**. Keep the `-g`:
 
 ```bash
 npm install -g @heireistechcompany/heireischat-cli
 ```
 
-`pnpm add -g` and `yarn global add` work too. This installs the `h-chat` command (`heireis` is an alias).
+The `-g` (global) flag installs the `h-chat` command (`heireis` is an alias) on your PATH, so you can run it from **any folder** on your machine, in any terminal. Without `-g`, npm only adds the package to the `node_modules` of the folder you happen to be in, and typing `h-chat` gives "command not found".
+
+Other package managers, also global:
+
+```bash
+pnpm add -g @heireistechcompany/heireischat-cli
+yarn global add @heireistechcompany/heireischat-cli
+```
+
+Check that it worked:
+
+```bash
+h-chat --version
+```
+
+**If `h-chat` is not found after installing:**
+
+- Open a new terminal window, so it picks up the updated PATH.
+- Run `npm prefix -g`. The `bin` folder inside it (on Windows, that folder itself) must be on your PATH.
+- **macOS/Linux: `EACCES` permission error?** Don't use `sudo`. Point npm at a folder you own, then install again:
+
+  ```bash
+  mkdir -p ~/.npm-global && npm config set prefix ~/.npm-global
+  echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.bashrc   # or ~/.zshrc
+  source ~/.bashrc
+  npm install -g @heireistechcompany/heireischat-cli
+  ```
+
+  A Node version manager such as [nvm](https://github.com/nvm-sh/nvm) avoids this problem altogether.
+- **pnpm: "Unable to find the global bin directory"?** Run `pnpm setup` once, open a new terminal, and install again.
 
 ## Log in (once)
 
@@ -121,16 +164,34 @@ The prompt grows with what you type: long lines wrap, the frame and status line 
 
 **Undo.** Every file the agent writes, edits, appends to or moves is recorded per reply. `/undo` puts back the last reply's changes; `/rewind` (or `Esc` `Esc`) lets you pick how far back. If you changed one of those files yourself since, it asks before overwriting your changes. The model is told what was undone. Checkpoints last for the running session (not after `/resume` in a new process), and changes made by shell commands are not undone.
 
-## Use it in the browser
+## Use it in the browser (HeireisCode)
+
+HeireisCode is the web app that ships with the package. There is nothing else to install: after `npm install -g`, run this in the project you want to work on:
 
 ```bash
 cd your-project
 h-chat web
 ```
 
-This starts HeireisCode on your own computer and opens it in your browser: the same agent, keys, settings and saved conversations as the terminal, in a window with a side panel for changes, plan and files. The link carries a one-time token and only this computer can reach it, so open the tab it launches. Press Ctrl+C in the terminal to stop it.
+It starts HeireisCode on your own computer and opens it in your browser. It runs the same agent as the terminal and uses the same keys, settings and saved conversations, so you can start a task in one and continue it in the other.
 
-Options: `--port 5000` (default 4517; any free port if busy) and `--no-open` (print the link instead of opening the browser).
+What you get:
+
+- **Conversation view** with streamed replies, tool calls, diffs of every edit, and approval prompts you answer with a click (including plan approval in Plan mode).
+- **Sessions sidebar**: your saved conversations grouped by Today / Yesterday / Earlier, a project picker, and **Open another folder…** to switch projects without restarting.
+- **Side panel** with four tabs: **Session** (context used, mode and model, tasks, tokens, speed, cache use), **Changes** (every changed file, with a button to put them all back), **Plan** and **Files**.
+- **Composer** with `@` file mentions, `/` commands and skills, image paste and drag-and-drop, a mode switch (Auto, Manual, Plan, and UltraCode after a confirmation) and a model picker.
+- **Rewind** to an earlier message, putting the files back the way they were before it.
+- **Settings**: Models & providers, Permissions & thinking, and Skills.
+- **First run**: if you haven't logged in yet, it asks for an API key in the page and checks and saves it the same way `h-chat login` does. Keys are only ever shown masked.
+
+| Command | What it does |
+|---|---|
+| `h-chat web` | Start HeireisCode for the current folder and open it in your browser |
+| `h-chat web --port 5000` | Use another port (default 4517; if that is busy, any free port is used) |
+| `h-chat web --no-open` | Print the link instead of opening the browser |
+
+**Privacy and safety.** The server listens on `127.0.0.1` only, so no other machine can reach it. The link carries a one-time token, so open the tab it launches (or the printed link) and keep that link private, because it can run commands on your computer. Press **Ctrl+C** in the terminal to stop it.
 
 ## What it can do
 
@@ -336,7 +397,13 @@ npm root -g     # then open @heireistechcompany/heireischat-cli/integrations
 h-chat update
 ```
 
-or `npm install -g @heireistechcompany/heireischat-cli@latest`. Your logins, settings and conversations are kept.
+or reinstall the latest version globally (keep the `-g`):
+
+```bash
+npm install -g @heireistechcompany/heireischat-cli@latest
+```
+
+Your logins, settings and conversations are kept. `h-chat web` picks up the new web app the next time you start it.
 
 ## License
 
