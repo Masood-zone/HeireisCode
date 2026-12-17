@@ -91,6 +91,6 @@ export function uploadChip(file: File, id: number): Extract<Chip, { kind: 'uploa
 
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 /** Biggest file the server takes by default (its maxUploadBytes setting can change that). */
-export const MAX_UPLOAD = 512 * 1024 * 1024;
+export const MAX_UPLOAD = 8 * 1024 ** 3; // 8 GB
 
 export const fmtSize = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);

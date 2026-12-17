@@ -290,7 +290,7 @@ You can attach a file of any kind. HeireisChat works out what it is and gives th
 | Zip archives | A list of what is inside |
 | Audio, video, anything else | Its name, type, size and where it is saved, so the agent can work on it with its tools (for example a command-line converter) |
 
-In **HeireisCode**, drop files on the page, paste them, or use the paperclip. Each one uploads straight away with a progress bar, and its chip then shows what was found (pages, sheets, slides). A file can be up to 512 MB (`"maxUploadBytes"` in settings). If you press Enter before the uploads finish, the message is sent as soon as they do. Uploads are kept in `~/.heireischat/uploads/` and deleted with their conversation.
+In **HeireisCode**, drop files on the page, paste them, or use the paperclip. Each one uploads straight away with a progress bar, and its chip then shows what was found (pages, sheets, slides). A file can be up to 8 GB (`"maxUploadBytes"` in settings), and the files in one message up to 10 GB together. Big files are read only as far as needed: a large text file goes in by its start and the model reads on from the file; PDF, Office and zip files over 512 MB are kept and passed by path, without their text. If you press Enter before the uploads finish, the message is sent as soon as they do. Uploads are kept in `~/.heireischat/uploads/` and deleted with their conversation.
 
 In the **terminal**, drag or paste a file in (or `@path` for project files); PDFs and Office files are read the same way.
 
@@ -350,7 +350,7 @@ Any OpenAI-compatible provider works. Log in with `h-chat login <provider>`, the
 | Helper model | `"auxModel"`: a cheaper model for compaction summaries, and for Cavalry and Infantry unless `"cavalryModel"` / `"infantryModel"` are set | the main model |
 | Agents | `"maxCavalry"`, `"maxInfantry"`, `"maxAgentsPerTurn"` and more ([Cavalry and Infantry](#cavalry-and-infantry-agents-that-delegate)) | 2, 3, 12 |
 | Key pool | `"keyPool": ["nvidia", "nvidia-work"]`: NVIDIA keys Cavalry and Infantry may share ([Rate limits](#rate-limits)) | off |
-| Biggest upload | `"maxUploadBytes"` in HeireisCode | 512 MB |
+| Biggest upload | `"maxUploadBytes"` in HeireisCode, per file | 8 GB |
 | Planning model | `"planModel"`: used while the mode is Plan | the main model |
 | Check after edits | `"verifyCommand"`, e.g. `"pnpm test"`: runs when the model has changed files and says it's done; failures go back to it (`"verifyMaxAttempts"`, default 2) | off |
 | Clearing old tool output | At 50% of the context window, old file reads and command output are replaced by a short note (the last 8 stay). `"pruneToolResults": false` turns it off; `"pruneThreshold": 0.5` tunes it. Anthropic does this on its server instead | on |

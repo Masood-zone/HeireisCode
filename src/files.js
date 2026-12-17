@@ -21,6 +21,13 @@ export const UPLOADS_DIR = path.join(HOME, 'uploads');
 export const INLINE_CHARS = 100_000;
 /** Rows read per spreadsheet sheet. */
 export const MAX_ROWS = 200;
+/**
+ * PDF and Office files bigger than this are kept but not read (reading means holding the whole file
+ * in memory). Text files of any size are read from the start only; zips are listed without unpacking.
+ */
+export const MAX_EXTRACT_BYTES = 512 * 1024 * 1024;
+/** Bytes of a text file read for the message (enough for INLINE_CHARS characters). */
+const TEXT_HEAD_BYTES = INLINE_CHARS * 4;
 /** Claude reads PDFs natively up to these limits; bigger ones are sent as text. */
 const NATIVE_PDF_BYTES = 32 * 1024 * 1024;
 const NATIVE_PDF_PAGES = 100;
@@ -83,9 +90,10 @@ export const mimeOf = (name, kind) => imageMime(name) ?? MIME[path.extname(name)
 const unxml = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
   .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&amp;/g, '&');
 
-async function unzip(buf) {
+/** Unpack only the entries `want(name)` accepts. */
+async function unzip(buf, want = () => true) {
   const { unzipSync } = await import('fflate');
-  return unzipSync(new Uint8Array(buf));
+  return unzipSync(new Uint8Array(buf), { filter: (f) => want(f.name) });
 }
 const td = new TextDecoder();
 const byNumber = (re) => (a, b) => Number(re.exec(a)?.[1] ?? 0) - Number(re.exec(b)?.[1] ?? 0);
@@ -94,7 +102,7 @@ const byNumber = (re) => (a, b) => Number(re.exec(a)?.[1] ?? 0) - Number(re.exec
 const colIndex = (ref) => { let n = 0; for (const ch of /^[A-Z]+/.exec(ref)?.[0] ?? 'A') n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
 
 export async function readXlsx(buf) {
-  const z = await unzip(buf);
+  const z = await unzip(buf, (n) => n === 'xl/sharedStrings.xml' || n === 'xl/workbook.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
   const shared = [];
   const sst = z['xl/sharedStrings.xml'] ? td.decode(z['xl/sharedStrings.xml']) : '';
   for (const si of sst.match(/<si>[\s\S]*?<\/si>/g) ?? []) shared.push(unxml((si.match(/<t[^>]*>([\s\S]*?)<\/t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, '')).join('')));
@@ -127,7 +135,7 @@ export async function readXlsx(buf) {
 }
 
 export async function readPptx(buf) {
-  const z = await unzip(buf);
+  const z = await unzip(buf, (n) => /^ppt\/slides\/slide\d+\.xml$/.test(n));
   const slides = Object.keys(z).filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f)).sort(byNumber(/slide(\d+)/));
   const parts = slides.map((f, i) => {
     const xml = td.decode(z[f]);
@@ -162,9 +170,12 @@ export async function readPdf(buf) {
 }
 
 export async function listZip(buf) {
-  const z = await unzip(buf);
-  const names = Object.keys(z);
-  const lines = names.slice(0, 300).map((n) => `${n}${n.endsWith('/') ? '' : `  (${fmtBytes(z[n].length)})`}`);
+  // Listed from the archive's directory: nothing is unpacked.
+  const entries = [];
+  const { unzipSync } = await import('fflate');
+  unzipSync(new Uint8Array(buf), { filter: (f) => { entries.push([f.name, f.originalSize]); return false; } });
+  const names = entries.map(([n]) => n);
+  const lines = entries.slice(0, 300).map(([n, size]) => `${n}${n.endsWith('/') ? '' : `  (${fmtBytes(size)})`}`);
   return { text: lines.join('\n') + (names.length > 300 ? `\n… and ${names.length - 300} more` : ''), info: `${names.length} entr${names.length === 1 ? 'y' : 'ies'}` };
 }
 
@@ -180,8 +191,16 @@ export async function inspectFile(file, name = path.basename(file), { textDir = 
   try {
     let r = null;
     if (kind === 'text') {
-      const text = fs.readFileSync(file, 'utf8');
-      r = { text, info: `${text.split('\n').length.toLocaleString()} lines` };
+      if (size <= TEXT_HEAD_BYTES) {
+        const text = fs.readFileSync(file, 'utf8');
+        r = { text, info: `${text.split('\n').length.toLocaleString()} lines` };
+      } else {
+        // Too big to send whole: the start, and the model reads on from the file itself.
+        const text = head(file, TEXT_HEAD_BYTES).toString('utf8').replace(/\uFFFD+$/, '');
+        r = { text, info: 'large text file', partial: true };
+      }
+    } else if ((kind === 'pdf' || kind === 'docx' || kind === 'xlsx' || kind === 'pptx' || kind === 'zip') && size > MAX_EXTRACT_BYTES) {
+      return { ...base, note: `This file is over ${fmtBytes(MAX_EXTRACT_BYTES)}, too large to read its text here; only its path was sent. Use your tools on it if the task needs its contents.` };
     } else if (kind === 'pdf' || kind === 'docx' || kind === 'xlsx' || kind === 'pptx' || kind === 'zip') {
       const buf = fs.readFileSync(file);
       r = kind === 'pdf' ? await readPdf(buf) : kind === 'docx' ? await readDocx(buf) : kind === 'xlsx' ? await readXlsx(buf) : kind === 'pptx' ? await readPptx(buf) : await listZip(buf);
@@ -218,8 +237,8 @@ export function attachmentBlock(rec, { provider } = {}) {
     body = `(sent to you as a PDF document${rec.textPath ? `; its extracted text is also in ${rec.textPath}` : ''})`;
   } else if (rec.text != null && rec.text !== '') {
     const t = rec.text;
-    body = t.length > INLINE_CHARS
-      ? `${t.slice(0, INLINE_CHARS)}\n… (the first ${INLINE_CHARS.toLocaleString()} of ${t.length.toLocaleString()} characters; read the rest from ${rec.textPath} with read_file, using offset)`
+    body = rec.partial || t.length > INLINE_CHARS
+      ? `${t.slice(0, INLINE_CHARS)}\n… (the first ${Math.min(INLINE_CHARS, t.length).toLocaleString()} characters${rec.partial ? ` of a ${fmtBytes(rec.size)} file` : ` of ${t.length.toLocaleString()}`}; read the rest from ${rec.textPath} with read_file, using offset)`
       : t;
   } else if (rec.kind === 'audio' || rec.kind === 'video' || rec.kind === 'binary' || rec.kind === 'image') {
     body = `(${{ binary: 'a binary', audio: 'an audio', video: 'a video', image: 'an image' }[rec.kind]} file: its content is not included. It is saved at the path above; use your tools on it if the task needs to, for example a command-line tool.)`;
@@ -242,7 +261,9 @@ export async function prepareDroppedFiles(list) {
   for (const a of list) {
     if (a.kind !== 'file' || a.block) continue;
     const kind = detectKind(a.path, a.name);
-    if (kind === 'text') continue;
+    let size = 0;
+    try { size = fs.statSync(a.path).size; } catch { continue; }
+    if (kind === 'text' && size <= TEXT_HEAD_BYTES) continue; // small text: attachments.js inlines it
     const rec = await inspectFile(a.path, a.name, { textDir: uploadDir(`cli-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`) });
     a.block = attachmentBlock({ ...rec, name: a.name, path: a.path });
     a.info = rec.info;

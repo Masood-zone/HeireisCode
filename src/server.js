@@ -46,7 +46,7 @@ const MAX_BODY = 40 * 1024 * 1024; // a prompt may carry pasted images
 const MAX_IMAGE = 20 * 1024 * 1024;
 const MAX_DROPPED_FILE = 2 * 1024 * 1024;
 /** One uploaded file may be this big ("maxUploadBytes" in settings changes it). */
-export const DEFAULT_MAX_UPLOAD = 512 * 1024 * 1024;
+export const DEFAULT_MAX_UPLOAD = 8 * 1024 ** 3; // 8 GB
 const IMAGE_MIME = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' };
 const REPLAY = 2000; // events kept per session so a reconnecting page can catch up
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);

@@ -106,3 +106,57 @@ test('terminal: a dropped PDF is read like an upload, its text saved outside the
   assert.deepEqual(fs.readdirSync(own), ['invoice.pdf']);
   assert.ok(fs.readdirSync(UPLOADS_DIR).some((d) => d.startsWith('cli-')));
 });
+
+test('big files: 8 GB uploads by default; large ones are read only as far as needed', async () => {
+  const { DEFAULT_MAX_UPLOAD } = await import('../src/server.js');
+  assert.equal(DEFAULT_MAX_UPLOAD, 8 * 1024 ** 3);
+  const { MAX_EXTRACT_BYTES } = await import('../src/files.js');
+
+  // A 1 GB PDF (sparse, so the test writes almost nothing) is kept but not read.
+  const pdf = put('huge.pdf', '%PDF-1.4\n');
+  fs.truncateSync(pdf, MAX_EXTRACT_BYTES + 1);
+  const r = await inspectFile(pdf);
+  assert.equal(r.kind, 'pdf');
+  assert.equal(r.text, null);
+  assert.match(r.note, /too large to read its text here/);
+
+  // A large text file: only its start goes into the message, the rest is read from the file.
+  const log = put('server.log', `${'GET /health 200\n'.repeat(30_000)}`);
+  fs.appendFileSync(log, 'x'.repeat(INLINE_CHARS * 5));
+  const t = await inspectFile(log);
+  assert.equal(t.partial, true);
+  assert.equal(t.textPath, log);
+  const block = attachmentBlock({ ...t, name: 'server.log', path: log });
+  assert.ok(block.length < INLINE_CHARS + 1000);
+  assert.match(block, /the first 100,000 characters of a [\d.]+ KB file; read the rest from .*server\.log with read_file/);
+});
+
+test('zips are listed without unpacking them', async () => {
+  const { zipSync } = await import('fflate');
+  // 200 MB of zeros packs into a few hundred KB; listing it must not unpack 200 MB.
+  const z = put('zeros.zip', Buffer.from(zipSync({ 'zeros.bin': new Uint8Array(200 * 1024 * 1024) }, { level: 1 })));
+  const before = process.memoryUsage().arrayBuffers;
+  const r = await inspectFile(z);
+  assert.match(r.text, /zeros\.bin {2}\(200\.0 MB\)/);
+  assert.ok(process.memoryUsage().arrayBuffers - before < 100 * 1024 * 1024, 'the entry was not unpacked');
+});
+
+test('read_file streams very large files instead of loading them', async () => {
+  const { runTool, LARGE_FILE_BYTES } = await import('../src/tools.js');
+  const dir = fs.mkdtempSync(path.join(tmp, 'large-'));
+  const f = path.join(dir, 'big.log');
+  const line = 'row 0123456789 abcdefghijklmnopqrstuvwxyz\n';
+  const fd = fs.openSync(f, 'w');
+  const chunk = line.repeat(100_000);
+  let lines = 0;
+  while (fs.fstatSync(fd).size <= LARGE_FILE_BYTES) { fs.writeSync(fd, chunk); lines += 100_000; }
+  fs.closeSync(fd);
+  const ctx = { cwd: dir, permissions: { mode: 'auto', allow: new Set(), deny: new Set() } };
+  const r = await runTool('read_file', { path: 'big.log', offset: 1_000_000, limit: 3 }, ctx);
+  assert.ok(!r.isError, r.result);
+  assert.match(r.result, /^1000000\trow 0123456789/);
+  assert.match(r.result, /\n1000002\trow/);
+  assert.match(r.result, /showing lines 1000000-1000002 of a \d+ MB file; read on with offset 1000003/);
+  const past = await runTool('read_file', { path: 'big.log', offset: lines + 10 }, ctx);
+  assert.match(past.result, /past the end of the file/);
+});

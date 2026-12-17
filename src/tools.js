@@ -459,6 +459,38 @@ export function permissionRequest(tool, kind, title, preview, question) {
 const ask = (text, bold) => ({ text, bold });
 /** Lines for a preview: a web front end gets up to this many, the terminal shows fewer. */
 const PREVIEW_LINES = 400;
+/** Files bigger than this are read line by line by read_file instead of whole. */
+export const LARGE_FILE_BYTES = 64 * 1024 * 1024;
+
+/** read_file for a very large file: stream to the lines wanted, without loading the whole file. */
+async function readLargeFile(full, start, limit, size) {
+  const { createReadStream } = await import('node:fs');
+  const readline = await import('node:readline');
+  const lines = [];
+  let n = 0;
+  let more = false;
+  const stream = createReadStream(full, { encoding: 'utf8' });
+  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  try {
+    for await (const l of rl) {
+      n++;
+      if (n < start) continue;
+      if (lines.length >= limit) { more = true; break; }
+      lines.push(l);
+    }
+  } finally {
+    rl.close();
+    stream.destroy();
+  }
+  if (!lines.length && n < start) throw new ToolError(`offset ${start} is past the end of the file (${n} lines).`);
+  // Number them from `start` (numberedLines counts from the first line it is given).
+  const { body: raw, count } = numberedLines(lines, 1, limit);
+  const body = raw.replace(/^ *(\d+)\t/gm, (_, k) => `${String(Number(k) + start - 1).padStart(5)}\t`);
+  const next = start + count;
+  const tail = more || count < lines.length ? `\n… (showing lines ${start}-${next - 1} of a ${(size / 1024 ** 2).toFixed(0)} MB file; read on with offset ${next})` : '';
+  return { summary: `Read ${count} lines`, result: (body + tail) || '(empty file)' };
+}
+
 /** Text cut to PREVIEW_LINES lines, for the data a front end shows. */
 const capLines = (t) => { const l = String(t).split('\n'); return l.length > PREVIEW_LINES ? l.slice(0, PREVIEW_LINES).join('\n') : String(t); };
 
@@ -476,9 +508,12 @@ const impl = {
     const base = path.basename(full);
     const ok = await permit(ctx, 'file reads', 'Read file', { kind: 'path', path: rel(ctx.cwd, full) }, ask(`Allow reading ${base}?`, base));
     if (!ok.ok) return denied(ok, ctx);
+    const start = Math.max(1, offset);
+    // A very large file (an uploaded log or data dump) is streamed: only the lines asked for are kept.
+    const st = await fs.stat(full);
+    if (st.size > LARGE_FILE_BYTES) return readLargeFile(full, start, Math.min(Number(limit) || 2000, 2000), st.size);
     const text = await fs.readFile(full, 'utf8');
     const all = text.split(/\r?\n/);
-    const start = Math.max(1, offset);
     if (start > all.length && all.length > 1) throw new ToolError(`offset ${start} is past the end of the file (${all.length} lines).`);
     const { body, count } = numberedLines(all, start, Math.min(Number(limit) || 2000, 2000));
     const next = start + count;
