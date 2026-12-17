@@ -95,11 +95,21 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
       : undefined,
   });
 
+  const mode = state.mode ?? info?.mode ?? null;
+  // The UltraCode banner is a brief notice, not a permanent strip: show it for 2 s when the mode
+  // is switched on (or a session opens in it), then let it fade away. The composer still shows the mode.
+  const [ultraFlash, setUltraFlash] = useState(false);
+  useEffect(() => {
+    if (mode !== 'ultracode') { setUltraFlash(false); return; }
+    setUltraFlash(true);
+    const t = setTimeout(() => setUltraFlash(false), 2000);
+    return () => clearTimeout(t);
+  }, [mode]);
+
   if (s.fatal) return <Centered title="Couldn't open the session" body={s.fatal} />;
 
   const cwd = info?.cwd ?? null;
   const newSession = () => go({ cwd });
-  const mode = state.mode ?? info?.mode ?? null;
   const modelSpec = state.model ?? info?.model ?? null;
   const permission = state.pending.find((r) => r.type === 'permission_request');
   const plan = state.pending.find((r) => r.type === 'plan_request');
@@ -197,7 +207,7 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
               <TopBar title={title} cwd={info?.cwdShort ?? null} branch={info?.branch ?? null}
                 panelOpen={panel !== null} onPanel={() => setPanel(panel ? null : 'session')} />
               {mode === 'plan' && <PlanBanner />}
-              {mode === 'ultracode' && <UltraBanner />}
+              {mode === 'ultracode' && ultraFlash && <UltraBanner />}
               <Conversation items={state.items} running={state.running} sessionId={info?.id ?? null} pendingIds={state.pending.map((r) => r.id)} empty={null}
                 agents={state.agents} agentOrder={state.agentOrder} />
               <div className="mx-auto w-full max-w-[880px] shrink-0 px-8 pb-6">
