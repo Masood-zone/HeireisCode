@@ -51,6 +51,7 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
   const [panel, setPanel] = useState<PanelTab | null>(null);
   const [rewind, setRewind] = useState<'newest' | 'oldest' | null>(null);
   const [railOpen, setRailOpen] = useState(false);
+  const [searchKey, setSearchKey] = useState(0);
   const [providers, setProviders] = useState<ProviderInfo[] | null>(null);
   const composer = useRef<ComposerHandle>(null);
   const drag = useRef(0);
@@ -59,10 +60,16 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented && state.running) { e.preventDefault(); s.stop(); }
+      // Ctrl/Cmd+K: search the sidebar's sessions (opening the sidebar in the narrow layout).
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (narrow) setRailOpen(true);
+        setSearchKey((k) => k + 1);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [state.running, s.stop]);
+  }, [state.running, s.stop, narrow]);
 
   const needsKey = !!info?.provider && !info.provider.available;
   useEffect(() => { if (needsKey) api.providers().then((r) => setProviders(r.providers)).catch(() => setProviders([])); }, [needsKey]);
@@ -129,6 +136,7 @@ function SessionView({ target, go }: { target: Target; go: (t: SessionTarget) =>
   const sidebarProps = {
     cwd, folderName: info?.folder ?? null, currentId: state.items.length ? info?.id ?? null : null, refreshKey, settingsOpen: view === 'settings',
     onNew: newSession, onOpen: (id: string) => go({ cwd, resume: id }), onProject: (dir: string) => go({ cwd: dir }), onSettings: showSettings,
+    searchKey, onDeleted: (id: string) => { if (id === info?.id) newSession(); },
   };
 
   return (

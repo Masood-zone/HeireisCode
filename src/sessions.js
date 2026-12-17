@@ -42,7 +42,8 @@ export function saveSession(session) {
     todos: session.todos ?? [],
     created: session.created,
     updated: new Date().toISOString(),
-    title: titleOf(session.messages),
+    title: session.customTitle || titleOf(session.messages),
+    ...(session.customTitle ? { customTitle: session.customTitle } : {}),
     contextTokens: session.contextTokens ?? 0,
     messages: session.messages.slice(1), // the system prompt is rebuilt fresh on resume
   };
@@ -100,6 +101,29 @@ export function findSession(query, cwd) {
   if (hits.length > 1) return { error: `"${query}" matches ${hits.length} sessions (${hits.slice(0, 4).map((h) => h.id).join(', ')}…). Use more of the ID.` };
   const d = JSON.parse(fs.readFileSync(path.join(hits[0].dir, `${hits[0].id}.json`), 'utf8'));
   return { id: d.id, cwd: d.cwd };
+}
+
+const SAFE_ID = /^[\w-]+$/;
+const fileFor = (cwd, id) => {
+  if (!SAFE_ID.test(String(id ?? ''))) throw new Error('Bad session ID.');
+  return path.join(dirFor(cwd), `${id}.json`);
+};
+
+/** Give a saved session its own title (shown by `h-chat sessions` and the web sidebar). */
+export function renameSession(cwd, id, title) {
+  const file = fileFor(cwd, id);
+  const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+  d.customTitle = title;
+  d.title = title;
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(d));
+  fs.renameSync(tmp, file);
+}
+
+/** Delete a saved session. Returns false when there was no such file. */
+export function deleteSession(cwd, id) {
+  try { fs.unlinkSync(fileFor(cwd, id)); return true; }
+  catch (e) { if (e.code === 'ENOENT') return false; throw e; }
 }
 
 export function loadSession(cwd, id) {

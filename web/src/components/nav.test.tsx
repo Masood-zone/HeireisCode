@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { api, ApiError } from '../api';
-import { groupByDay, shortAgo } from './Sidebar';
+import { filterSessions, groupByDay, shortAgo, Sidebar } from './Sidebar';
 import { modelLabel } from './ModelPicker';
 import { FirstRun } from './FirstRun';
 
@@ -47,5 +47,63 @@ describe('first run', () => {
     await user.click(screen.getByRole('button', { name: /Use a different provider/ }));
     await user.click(screen.getByRole('button', { name: 'Groq' }));
     expect(screen.getByRole('button', { name: 'Connect Groq' })).toBeTruthy();
+  });
+});
+
+describe('sidebar search, rename and delete', () => {
+  const now = new Date().toISOString();
+  const saved = [
+    { id: 'a1', title: 'Limit the login route', updated: now, model: 'x:m', messageCount: 4 },
+    { id: 'b2', title: 'Explain this codebase', updated: now, model: 'x:m', messageCount: 2 },
+  ];
+  const props = { cwd: '/p', folderName: 'p', currentId: 'a1', refreshKey: 0, settingsOpen: false, onNew: () => {}, onOpen: () => {}, onProject: () => {}, onSettings: () => {} };
+
+  it('filters titles by every word, in any order', () => {
+    expect(filterSessions(saved, 'route LOGIN').map((s) => s.id)).toEqual(['a1']);
+    expect(filterSessions(saved, '  ').length).toBe(2);
+    expect(filterSessions(saved, 'nothing').length).toBe(0);
+  });
+
+  it('searches, renames and deletes from the row menu', async () => {
+    vi.spyOn(api, 'listSessions').mockResolvedValue({ cwd: '/p', open: [], saved });
+    const rename = vi.spyOn(api, 'renameSession').mockResolvedValue({ ok: true, title: 'Rate limits' });
+    const del = vi.spyOn(api, 'deleteSession').mockResolvedValue({ ok: true });
+    const onDeleted = vi.fn();
+    const user = userEvent.setup();
+    render(<Sidebar {...props} onDeleted={onDeleted} />);
+    await screen.findByText('Limit the login route');
+
+    await user.type(screen.getByLabelText('Search sessions'), 'codebase');
+    expect(screen.queryByText('Limit the login route')).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(screen.getByText('Limit the login route')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'More for “Limit the login route”' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const box = screen.getByLabelText('New name for “Limit the login route”');
+    await user.clear(box);
+    await user.type(box, 'Rate limits{Enter}');
+    expect(rename).toHaveBeenCalledWith('a1', 'Rate limits', '/p');
+    expect(await screen.findByText('Rate limits')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'More for “Explain this codebase”' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(screen.getByRole('alertdialog', { name: 'Delete session' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(del).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'More for “Explain this codebase”' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(del).toHaveBeenCalledWith('b2', '/p');
+    await waitFor(() => expect(screen.queryByText('Explain this codebase')).toBeNull());
+    expect(onDeleted).toHaveBeenCalledWith('b2');
+  });
+
+  it('Ctrl+K focuses the search box', async () => {
+    vi.spyOn(api, 'listSessions').mockResolvedValue({ cwd: '/p', open: [], saved });
+    const { rerender } = render(<Sidebar {...props} />);
+    await screen.findByText('Explain this codebase');
+    rerender(<Sidebar {...props} searchKey={1} />);
+    expect(document.activeElement).toBe(screen.getByLabelText('Search sessions'));
   });
 });

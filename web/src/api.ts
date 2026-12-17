@@ -104,6 +104,7 @@ export type AgentEvent = { seq: number; at: number } & (
   | { type: 'request_closed'; id: string; choice: string }
   | { type: 'rewound'; label: string; turns: number; files: string[]; moved: number; skipped: string[] }
   | { type: 'busy'; what: string | null }
+  | { type: 'title'; title: string }
   | { type: 'btw_start'; id: string; question: string }
   | { type: 'btw_delta'; id: string; text: string }
   | { type: 'btw_end'; id: string; error?: string | null; stopped?: boolean }
@@ -162,6 +163,8 @@ export const api = {
   listSessions: (cwd?: string | null) => call<{ cwd: string; open: SessionInfo[]; saved: SavedSession[] }>('GET', `/api/sessions${cwd ? `?cwd=${enc(cwd)}` : ''}`),
   createSession: (opts: { resume?: string; model?: string; mode?: Mode; cwd?: string | null } = {}) => call<SessionInfo>('POST', '/api/sessions', opts),
   projects: () => call<{ projects: Project[] }>('GET', '/api/projects'),
+  renameSession: (id: string, title: string, cwd?: string | null) => call<{ ok: true; title: string }>('POST', `/api/sessions/${enc(id)}/rename`, { title, cwd: cwd ?? undefined }),
+  deleteSession: (id: string, cwd?: string | null) => call<{ ok: true }>('DELETE', `/api/sessions/${enc(id)}${cwd ? `?cwd=${enc(cwd)}` : ''}`),
   models: (sessionId: string) => call<{ current: string | null; groups: ModelGroup[] }>('GET', `/api/models?session=${enc(sessionId)}`),
   providerModels: (providerId: string) => call<{ models: ModelInfo[] }>('GET', `/api/providers/${enc(providerId)}/models`),
   compact: (id: string, instructions = '') => call<{ before: number | null; after: number | null; summary: SessionInfo }>('POST', `/api/sessions/${enc(id)}/compact`, { instructions }),
