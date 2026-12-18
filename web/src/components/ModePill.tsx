@@ -1,7 +1,9 @@
-// The mode pill and its menu. Shift+Tab in the composer cycles Auto → Manual → Plan (as in the CLI);
-// UltraCode is only reachable from this menu, after a confirmation.
+// The mode pill and its slider. Shift+Tab in the composer cycles Auto → Manual → Plan (as in the CLI);
+// UltraCode is only reachable from the slider, after a confirmation. The popover holds a slider
+// (ModeSlider, also used by Settings → Default mode): drag it, click a stop, or use the arrow keys;
+// the description below follows the stop you're on.
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, TriangleAlert } from 'lucide-react';
+import { ChevronDown, TriangleAlert } from 'lucide-react';
 import type { Mode } from '../api';
 
 export const MODES: Mode[] = ['auto', 'manual', 'plan', 'ultracode'];
@@ -16,15 +18,93 @@ export const MODE_INFO: Record<Mode, { label: string; pill: string; info: string
   ultracode: { label: 'UltraCode', pill: 'UltraCode', info: 'Nothing asks; any path, .env files and risky commands allowed.', dot: 'bg-danger', tone: 'border-danger/30 bg-danger-tint text-danger' },
 };
 
+/**
+ * The mode slider: a track with one stop per mode, a thumb that slides to the selected stop, and
+ * the selected mode's description underneath. Dragging previews stops and commits on release;
+ * clicking a stop or pressing an arrow key commits right away. Arrow keys move along the stops.
+ */
+export function ModeSlider({ modes, mode, onSelect, label = 'Permission mode' }: {
+  modes: Mode[]; mode: Mode; onSelect: (m: Mode) => void; label?: string;
+}) {
+  const track = useRef<HTMLDivElement>(null);
+  const radios = useRef<Array<HTMLButtonElement | null>>([]);
+  const [drag, setDrag] = useState<number | null>(null); // stop being dragged to, before commit
+  const idx = Math.max(0, modes.indexOf(mode));
+  const shown = drag ?? idx; // what the track and the description show while dragging
+  const pos = (i: number) => (modes.length < 2 ? 0 : (i / (modes.length - 1)) * 100);
+  const stopAt = (clientX: number) => {
+    const r = track.current?.getBoundingClientRect();
+    if (!r?.width) return idx;
+    const t = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+    return Math.round(t * (modes.length - 1));
+  };
+
+  const move = (e: React.KeyboardEvent) => {
+    let n = -1;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') n = (shown + 1) % modes.length;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') n = (shown + modes.length - 1) % modes.length;
+    if (e.key === 'Home') n = 0;
+    if (e.key === 'End') n = modes.length - 1;
+    if (n < 0) return;
+    e.preventDefault();
+    onSelect(modes[n]);
+    radios.current[n]?.focus();
+  };
+
+  return (
+    <div role="radiogroup" aria-label={label}>
+      <div
+        ref={track}
+        className="relative mx-2 h-9 cursor-pointer touch-none select-none"
+        onPointerDown={(e) => {
+          if ((e.target as HTMLElement).closest('[role="radio"]')) return; // a stop: its click commits
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setDrag(stopAt(e.clientX));
+        }}
+        onPointerMove={(e) => { if (drag !== null) setDrag(stopAt(e.clientX)); }}
+        onPointerUp={() => { if (drag !== null) { const m = modes[drag]; setDrag(null); onSelect(m); } }}
+        onPointerCancel={() => setDrag(null)}
+      >
+        {/* The track and the filled part up to the selected stop. */}
+        <div className="absolute top-1/2 h-1.5 w-full -translate-y-1/2 rounded-full bg-border" aria-hidden />
+        <div className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-primary transition-all duration-200 ease-out" style={{ width: `${pos(shown)}%` }} aria-hidden />
+        {/* The thumb: purely visual, it follows the selected stop. */}
+        <span aria-hidden className={`pointer-events-none absolute top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary bg-surface shadow-composer transition-all duration-200 ease-out ${drag !== null ? 'scale-110' : ''}`} style={{ left: `${pos(shown)}%` }} />
+        {modes.map((m, i) => (
+          <button key={m} ref={(el) => { radios.current[i] = el; }} type="button" role="radio" aria-checked={m === mode}
+            aria-label={MODE_INFO[m].label} tabIndex={m === mode ? 0 : -1}
+            onClick={() => onSelect(m)} onKeyDown={move}
+            className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full p-2.5 outline-none focus-visible:outline-2 focus-visible:outline-gold"
+            style={{ left: `${pos(i)}%` }}>
+            <span aria-hidden className={`block h-3 w-3 rounded-full border-2 transition-all duration-200 ${i <= shown ? 'border-primary bg-primary' : 'border-border bg-surface'} ${i === shown ? 'scale-110' : ''}`} />
+          </button>
+        ))}
+      </div>
+      {/* Stop labels under the track; the selected one is highlighted. */}
+      <div className="relative mx-2 mt-0.5 h-5" aria-hidden>
+        {modes.map((m, i) => (
+          <button key={m} type="button" tabIndex={-1} onClick={() => onSelect(m)}
+            className={`absolute -translate-x-1/2 rounded px-1 text-[12px] transition-colors ${i === shown ? 'font-medium text-text' : 'text-faint hover:text-muted'} ${m === 'ultracode' && i === shown ? 'text-danger' : ''}`}
+            style={{ left: `${pos(i)}%` }}>
+            {MODE_INFO[m].label}
+          </button>
+        ))}
+      </div>
+      {/* The description follows the stop you're on; it slides up when it changes. */}
+      <p key={modes[shown]} className="animate-slide-up mt-2 flex items-start gap-2 text-[13px] leading-snug text-muted">
+        <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${MODE_INFO[modes[shown]].dot}`} aria-hidden />
+        {MODE_INFO[modes[shown]].info}
+      </p>
+    </div>
+  );
+}
+
 export function ModePill({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => void }) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const [active, setActive] = useState(MODES.indexOf(mode));
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const items = useRef<Array<HTMLButtonElement | null>>([]);
 
-  useEffect(() => { if (open) { setActive(MODES.indexOf(mode)); setTimeout(() => items.current[MODES.indexOf(mode)]?.focus()); } }, [open, mode]);
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
@@ -33,44 +113,26 @@ export function ModePill({ mode, onChange }: { mode: Mode; onChange: (m: Mode) =
   }, [open]);
 
   const choose = (m: Mode) => {
-    setOpen(false);
-    if (m === 'ultracode' && mode !== 'ultracode') { setConfirm(true); return; }
+    if (m === 'ultracode' && mode !== 'ultracode') { setOpen(false); setConfirm(true); return; }
     onChange(m);
+    setOpen(false);
     button.current?.focus();
   };
 
   const info = MODE_INFO[mode];
   return (
     <div ref={wrap} className="relative">
-      <button ref={button} type="button" aria-haspopup="menu" aria-expanded={open} title="Permission mode (Shift+Tab to switch)"
+      <button ref={button} type="button" aria-haspopup="dialog" aria-expanded={open} title="Permission mode (Shift+Tab to switch)"
         onClick={() => setOpen(!open)}
-        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-medium ${info.tone}`}>
-        <span className={`h-2 w-2 rounded-full ${info.dot}`} />{info.pill}<ChevronDown size={13} className="opacity-60" />
+        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-medium transition-colors duration-200 ${info.tone}`}>
+        <span className={`h-2 w-2 rounded-full transition-colors duration-200 ${info.dot}`} />{info.pill}<ChevronDown size={13} className="opacity-60" />
       </button>
       {open && (
-        <div role="menu" aria-label="Permission mode"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') { e.preventDefault(); setOpen(false); button.current?.focus(); }
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-              e.preventDefault();
-              const n = (active + (e.key === 'ArrowDown' ? 1 : MODES.length - 1)) % MODES.length;
-              setActive(n); items.current[n]?.focus();
-            }
-          }}
-          className="absolute bottom-full left-0 z-20 mb-2 w-[340px] rounded-card border border-border bg-surface p-1.5 shadow-composer">
-          {MODES.map((m, i) => (
-            <button key={m} ref={(el) => { items.current[i] = el; }} role="menuitemradio" aria-checked={m === mode} type="button"
-              onClick={() => choose(m)} onFocus={() => setActive(i)}
-              className={`flex w-full items-start gap-3 rounded-control px-3 py-2.5 text-left outline-none ${i === active ? 'bg-gold-tint' : ''}`}>
-              <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${MODE_INFO[m].dot}`} />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[14px] font-medium">{MODE_INFO[m].label}</span>
-                <span className="block text-[12.5px] leading-snug text-muted">{MODE_INFO[m].info}</span>
-              </span>
-              {m === mode && <Check size={15} className="mt-1 shrink-0 text-gold-text" />}
-            </button>
-          ))}
-          <p className="border-t border-border px-3 pt-2 pb-1 text-[12px] text-faint">Shift+Tab in the message box switches Auto → Manual → Plan</p>
+        <div role="dialog" aria-label="Permission mode"
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setOpen(false); button.current?.focus(); } }}
+          className="animate-pop absolute bottom-full left-0 z-20 mb-2 w-[340px] rounded-card border border-border bg-surface p-4 shadow-composer">
+          <ModeSlider modes={MODES} mode={mode} onSelect={choose} />
+          <p className="mt-3 border-t border-border pt-2 text-[12px] text-faint">Shift+Tab in the message box switches Auto → Manual → Plan</p>
         </div>
       )}
       {confirm && <UltraConfirm onCancel={() => { setConfirm(false); button.current?.focus(); }} onConfirm={() => { setConfirm(false); onChange('ultracode'); button.current?.focus(); }} />}
@@ -82,11 +144,11 @@ function UltraConfirm({ onCancel, onConfirm }: { onCancel: () => void; onConfirm
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => { cancel.current?.focus(); }, []);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-text/20 p-6"
+    <div className="animate-fade fixed inset-0 z-50 flex items-center justify-center bg-text/20 p-6"
       onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onCancel(); } }}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
       <div role="alertdialog" aria-modal="true" aria-labelledby="ultra-title" aria-describedby="ultra-body"
-        className="w-full max-w-md rounded-card border border-border bg-surface p-6 shadow-composer">
+        className="animate-pop-center w-full max-w-md rounded-card border border-border bg-surface p-6 shadow-composer">
         <h2 id="ultra-title" className="flex items-center gap-2.5 font-display text-[18px] font-semibold">
           <TriangleAlert size={19} className="text-danger" />Turn on UltraCode?
         </h2>

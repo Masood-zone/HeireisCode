@@ -346,7 +346,7 @@ export function Composer(props: ComposerProps) {
           {preview && text.trim() && (
             <div aria-label="Markdown preview" className="markdown max-h-60 overflow-y-auto text-[15px] leading-[1.55]"><Markdown text={text} /></div>
           )}
-          {notice && <p role="alert" className="mt-1.5 text-[13px] text-danger">{notice}</p>}
+          {notice && <p role="alert" className="animate-slide-up mt-1.5 text-[13px] text-danger">{notice}</p>}
           {restored && (
             <p className="mt-1.5 inline-flex items-center gap-1.5 text-[12px] text-muted"><History size={13} className="text-gold-text" />Draft restored · saved {shortAgo(new Date(restored.at).toISOString())}</p>
           )}

@@ -1,8 +1,9 @@
 // The sidebar (01, 02, 12): New session, the project picker, the project's sessions under
 // Today / Yesterday / Earlier. No account avatar.
 import { useEffect, useRef, useState } from 'react';
-import { Archive, Check, ChevronDown, ChevronRight, ChevronsUpDown, FolderOpen, FolderPlus, History, MessageSquare, MoreHorizontal, Pencil, Plus, Search, Settings as SettingsIcon, Trash2, X } from 'lucide-react';
+import { Archive, Check, ChevronDown, ChevronRight, ChevronsUpDown, FolderOpen, FolderPlus, History, MessageSquare, Monitor, Moon, MoreHorizontal, Pencil, Plus, Search, Settings as SettingsIcon, Sun, Trash2, X } from 'lucide-react';
 import { api, type Project, type SavedSession } from '../api';
+import { getTheme, onThemeChange, setTheme, type Theme } from '../theme';
 import { DRAFTS_EVENT, draftSessions, type Draft } from '../drafts';
 import { LogoMark, Wordmark } from './Logo';
 
@@ -145,11 +146,29 @@ export function Sidebar({ cwd, folderName, currentId, refreshKey, settingsOpen, 
         {!sessions.length && <p className="px-2 text-[13px] text-faint">No saved sessions in this folder yet.</p>}
         {sessions.length > 0 && !shown.length && <p className="px-2 text-[13px] text-faint">No session titles match “{query.trim()}”.</p>}
       </nav>
-      <button type="button" onClick={onSettings} aria-current={settingsOpen ? 'page' : undefined}
-        className={`mt-2 flex items-center gap-2.5 rounded-control border-t border-border px-2.5 pt-3 pb-2 text-left text-[14px] ${settingsOpen ? 'font-medium text-text' : 'text-muted hover:text-text'}`}>
-        <SettingsIcon size={16} />Settings
-      </button>
+      <div className="mt-2 flex items-center gap-1 border-t border-border pt-2">
+        <button type="button" onClick={onSettings} aria-current={settingsOpen ? 'page' : undefined}
+          className={`flex flex-1 items-center gap-2.5 rounded-control px-2.5 py-2 text-left text-[14px] ${settingsOpen ? 'font-medium text-text' : 'text-muted hover:text-text'}`}>
+          <SettingsIcon size={16} />Settings
+        </button>
+        <ThemeButton />
+      </div>
     </aside>
+  );
+}
+
+/** Cycles the theme: system → light → dark. The choice lives in this browser (theme.ts). */
+function ThemeButton() {
+  const [theme, setT] = useState<Theme>(getTheme);
+  useEffect(() => onThemeChange(setT), []);
+  const next: Theme = theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system';
+  const Icon = theme === 'system' ? Monitor : theme === 'light' ? Sun : Moon;
+  return (
+    <button type="button" onClick={() => setTheme(next)} title={`Theme: ${theme} — switch to ${next}`}
+      aria-label={`Theme: ${theme}. Switch to ${next}`}
+      className="shrink-0 rounded-control p-2 text-muted hover:text-text">
+      <Icon size={16} />
+    </button>
   );
 }
 
@@ -208,7 +227,7 @@ function SessionRow({ s, current, draft, onOpen, onRename, onDelete }: {
         </button>
       </div>
       {state === 'menu' && (
-        <div role="menu" aria-label={`“${title}”`} className="absolute top-full right-0 z-30 mt-1 w-40 rounded-card border border-border bg-surface p-1 shadow-composer">
+        <div role="menu" aria-label={`“${title}”`} className="animate-pop absolute top-full right-0 z-30 mt-1 w-40 rounded-card border border-border bg-surface p-1 shadow-composer">
           <button ref={firstItem} type="button" role="menuitem" onClick={() => { setName(s.title ?? ''); setState('rename'); }}
             className="flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-[13px] hover:bg-gold-tint"><Pencil size={13} />Rename</button>
           <button type="button" role="menuitem" onClick={() => setState('confirm')}
@@ -247,7 +266,7 @@ function ProjectPicker({ cwd, name, onProject }: { cwd: string | null; name: str
         <FolderOpen size={15} className="shrink-0 text-muted" /><span className="min-w-0 flex-1 truncate">{name ?? '…'}</span><ChevronsUpDown size={14} className="text-faint" />
       </button>
       {open && (
-        <div className="absolute inset-x-0 top-full z-30 mt-1 rounded-card border border-border bg-surface p-1.5 shadow-composer"
+        <div className="animate-pop absolute inset-x-0 top-full z-30 mt-1 rounded-card border border-border bg-surface p-1.5 shadow-composer"
           onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setOpen(false); } }}>
           <ul role="listbox" aria-label="Projects">
             {projects.map((p) => (

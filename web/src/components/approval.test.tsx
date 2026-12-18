@@ -1,7 +1,8 @@
+import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { api, type PermissionRequest } from '../api';
+import { api, type Mode, type PermissionRequest } from '../api';
 import { PermissionCard, permissionReason, permissionTitle } from './Approval';
 import { PlanCard } from './PlanCard';
 import { ModePill } from './ModePill';
@@ -85,24 +86,31 @@ describe('plan card', () => {
 });
 
 describe('mode pill', () => {
-  it('switches mode from the menu; UltraCode needs a confirmation', async () => {
+  it('switches mode from the slider; UltraCode needs a confirmation', async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();
-    render(<ModePill mode="auto" onChange={onChange} />);
+    // Use a stateful wrapper so the pill re-renders with the new mode
+    function Wrapper() {
+      const [mode, setMode] = React.useState<Mode>('auto');
+      return <ModePill mode={mode} onChange={(m) => { onChange(m); setMode(m); }} />;
+    }
+    render(<Wrapper />);
     await user.click(screen.getByRole('button', { name: /Auto/ }));
-    await user.click(screen.getByRole('menuitemradio', { name: /Plan/ }));
+    // Click the Plan stop in the slider (radio with aria-label "Plan")
+    await user.click(screen.getByRole('radio', { name: /Plan/ }));
     expect(onChange).toHaveBeenLastCalledWith('plan');
 
-    await user.click(screen.getByRole('button', { name: /Auto/ }));
-    await user.click(screen.getByRole('menuitemradio', { name: /UltraCode/ }));
+    // Now the pill shows "Plan", open it again
+    await user.click(screen.getByRole('button', { name: /Plan/ }));
+    await user.click(screen.getByRole('radio', { name: /UltraCode/ }));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('alertdialog', { name: 'Turn on UltraCode?' })).toBeTruthy();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(onChange).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole('button', { name: /Auto/ }));
-    await user.click(screen.getByRole('menuitemradio', { name: /UltraCode/ }));
+    await user.click(screen.getByRole('button', { name: /Plan/ }));
+    await user.click(screen.getByRole('radio', { name: /UltraCode/ }));
     await user.click(screen.getByRole('button', { name: 'Turn on UltraCode' }));
     expect(onChange).toHaveBeenLastCalledWith('ultracode');
   });

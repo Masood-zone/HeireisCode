@@ -57,7 +57,9 @@ export interface Usage {
 }
 export interface RewindTurn { id: number; label: string; at: number; files: string[]; moves: string[]; added: number; removed: number; conflicts: string[] }
 export interface UserSettings { model: string | null; fallbackModel: string | null; mode: Mode; autoThinking: boolean; thinking: boolean; autoCompact: boolean; file: string }
-export interface SkillInfo { name: string; description: string; scope: string; file: string }
+export interface SkillInfo { name: string; description: string; scope: string; editable: boolean; dir: string; file: string }
+/** One skill's full SKILL.md: the frontmatter fields plus the markdown body. */
+export interface SkillDetail { name: string; description: string; body: string; scope: string; editable: boolean; file: string }
 
 export interface Project { cwd: string; cwdShort: string; name: string; updated: string | null; sessions: number }
 export interface ModelInfo { spec: string; id: string; provider: string; context: number | null; vision: boolean; tools: boolean }
@@ -215,6 +217,10 @@ export const api = {
   settings: () => call<UserSettings>('GET', '/api/settings'),
   saveSettings: (patch: Partial<Omit<UserSettings, 'file'>>) => call<UserSettings>('PUT', '/api/settings', patch),
   skills: (sessionId?: string) => call<{ skills: SkillInfo[] }>('GET', `/api/skills${sessionId ? `?session=${enc(sessionId)}` : ''}`),
+  skill: (name: string) => call<{ skill: SkillDetail }>('GET', `/api/skills/${enc(name)}`),
+  createSkill: (s: { name: string; description: string; body: string }) => call<{ skill: SkillInfo }>('POST', '/api/skills', s),
+  updateSkill: (name: string, s: { description: string; body: string }) => call<{ skill: SkillInfo }>('PUT', `/api/skills/${enc(name)}`, s),
+  deleteSkill: (name: string) => call<{ ok: true }>('DELETE', `/api/skills/${enc(name)}`),
   agentTypes: (sessionId?: string) => call<{ types: AgentTypeInfo[]; folders: { scope: string; dir: string }[]; limits: { maxCavalry: number; maxInfantry: number; maxAgentsPerTurn: number } }>('GET', `/api/agent-types${sessionId ? `?session=${enc(sessionId)}` : ''}`),
   stopAgent: (id: string, agentId: string) => call<{ ok: true }>('POST', `/api/sessions/${enc(id)}/agents/${enc(agentId)}/stop`, {}),
   deleteUpload: (uploadId: string) => call<{ ok: true }>('DELETE', `/api/uploads/${enc(uploadId)}`),

@@ -2,16 +2,17 @@
 // Permissions & thinking, Skills. Keys are pasted once, checked by the server with the provider and
 // saved in ~/.hierieschat/config.json; the page only ever sees the masked form.
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Eye, EyeOff, Keyboard, Loader2, Lock, Sparkles } from 'lucide-react';
+import { ExternalLink, Eye, EyeOff, Keyboard, Loader2, Lock, Monitor, Moon, Pencil, Plus, Sparkles, Sun, Trash2, X } from 'lucide-react';
 import { notificationsSupported, notifyEnabled, setNotify } from '../attention';
-import { api, ApiError, type Mode, type ModelGroup, type ProviderInfo, type SkillInfo, type UserSettings } from '../api';
+import { getTheme, onThemeChange, setTheme, type Theme } from '../theme';
+import { api, ApiError, type ModelGroup, type ProviderInfo, type SkillInfo, type UserSettings } from '../api';
 import { modelLabel } from './ModelPicker';
-import { MODE_INFO } from './ModePill';
+import { CYCLE, ModeSlider } from './ModePill';
 import { RankIcon } from './Agents';
 
-type Tab = 'models' | 'permissions' | 'agents' | 'skills';
+type Tab = 'models' | 'permissions' | 'agents' | 'skills' | 'appearance';
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'models', label: 'Models & providers' }, { id: 'permissions', label: 'Permissions & thinking' }, { id: 'agents', label: 'Cavalry & Infantry' }, { id: 'skills', label: 'Skills' },
+  { id: 'models', label: 'Models & providers' }, { id: 'permissions', label: 'Permissions & thinking' }, { id: 'agents', label: 'Cavalry & Infantry' }, { id: 'skills', label: 'Skills' }, { id: 'appearance', label: 'Appearance' },
 ];
 
 export function SettingsPage({ sessionId, onKeysChanged, onShortcuts }: { sessionId: string | null; onKeysChanged: () => void; onShortcuts?: () => void }) {
@@ -50,6 +51,7 @@ export function SettingsPage({ sessionId, onKeysChanged, onShortcuts }: { sessio
             {tab === 'permissions' && settings && <PermissionsTab settings={settings} save={save} />}
             {tab === 'agents' && <AgentsTab sessionId={sessionId} />}
             {tab === 'skills' && <SkillsTab sessionId={sessionId} />}
+            {tab === 'appearance' && <AppearanceTab />}
             {settings && <p className="mt-8 text-[12px] text-faint">Saved in <span className="font-mono">{settings.file}</span></p>}
           </div>
         </div>
@@ -216,15 +218,9 @@ function PermissionsTab({ settings, save }: { settings: UserSettings; save: (p: 
     <div className="space-y-10">
       <section>
         <h2 className="mb-1 font-display text-[18px] font-semibold">Default mode</h2>
-        <p className="mb-3 text-[14px] text-muted">New sessions start in this mode. UltraCode is never a default: turn it on per session from the mode menu.</p>
-        <div role="radiogroup" aria-label="Default mode" className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface">
-          {(['auto', 'manual', 'plan'] as Mode[]).map((m) => (
-            <label key={m} className={`flex cursor-pointer items-start gap-3 px-5 py-4 ${settings.mode === m ? 'bg-gold-tint' : 'hover:bg-sidebar'}`}>
-              <input type="radio" name="default-mode" checked={settings.mode === m} onChange={() => save({ mode: m })} className="mt-1.5 accent-[#14213d]" />
-              <span><span className="flex items-center gap-2 text-[15px] font-medium"><span className={`h-2 w-2 rounded-full ${MODE_INFO[m].dot}`} />{MODE_INFO[m].label}</span>
-                <span className="text-[13px] text-muted">{MODE_INFO[m].info}</span></span>
-            </label>
-          ))}
+        <p className="mb-3 text-[14px] text-muted">New sessions start in this mode. UltraCode is never a default: turn it on per session from the mode slider in the composer.</p>
+        <div className="rounded-card border border-border bg-surface px-5 py-5">
+          <ModeSlider modes={CYCLE} mode={settings.mode} onSelect={(m) => save({ mode: m })} label="Default mode" />
         </div>
       </section>
       <section>
@@ -300,28 +296,151 @@ How the agent should work…`}</pre>
   );
 }
 
-function SkillsTab({ sessionId }: { sessionId: string | null }) {
-  const [skills, setSkills] = useState<SkillInfo[] | null>(null);
-  useEffect(() => { api.skills(sessionId ?? undefined).then((r) => setSkills(r.skills)).catch(() => setSkills([])); }, [sessionId]);
-  const scope = (s: string) => (s === 'bundled' ? 'built-in' : s === 'user' ? 'your skills' : s);
+/** Theme (dark mode): follows the system by default; the choice is kept in this browser only. */
+function AppearanceTab() {
+  const [theme, setT] = useState<Theme>(getTheme);
+  useEffect(() => onThemeChange(setT), []);
+  const options: { id: Theme; label: string; note: string; Icon: typeof Monitor }[] = [
+    { id: 'system', label: 'System', note: 'Follow your operating system’s light or dark theme, and change with it live.', Icon: Monitor },
+    { id: 'light', label: 'Light', note: 'Always use the light theme.', Icon: Sun },
+    { id: 'dark', label: 'Dark', note: 'Always use the dark theme.', Icon: Moon },
+  ];
   return (
     <section>
-      <h2 className="mb-1 font-display text-[18px] font-semibold">Skills</h2>
-      <p className="mb-3 text-[14px] text-muted">Playbooks HieriesCode loads when a task matches, or when you name one with /skill-name. Add more with <span className="font-mono">h-chat skills add</span>.</p>
+      <h2 className="mb-1 font-display text-[18px] font-semibold">Appearance</h2>
+      <p className="mb-3 text-[14px] text-muted">The theme applies to this browser only. The button beside Settings in the sidebar cycles through the same three choices.</p>
+      <div role="radiogroup" aria-label="Theme" className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface">
+        {options.map(({ id, label, note, Icon }) => (
+          <label key={id} className={`flex cursor-pointer items-start gap-3 px-5 py-4 ${theme === id ? 'bg-gold-tint' : 'hover:bg-sidebar'}`}>
+            <input type="radio" name="theme" checked={theme === id} onChange={() => setTheme(id)} className="mt-1.5 accent-gold" />
+            <span><span className="flex items-center gap-2 text-[15px] font-medium"><Icon size={15} />{label}</span>
+              <span className="text-[13px] text-muted">{note}</span></span>
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function SkillsTab({ sessionId }: { sessionId: string | null }) {
+  const [skills, setSkills] = useState<SkillInfo[] | null>(null);
+  const [editing, setEditing] = useState<{ name: string } | 'new' | null>(null);
+  const load = () => { api.skills(sessionId ?? undefined).then((r) => setSkills(r.skills)).catch(() => setSkills([])); };
+  useEffect(load, [sessionId]);
+  return (
+    <section>
+      <div className="mb-1 flex items-center">
+        <h2 className="font-display text-[18px] font-semibold">Skills</h2>
+        <button type="button" onClick={() => setEditing('new')} className="ml-auto inline-flex items-center gap-1.5 rounded-control border border-border bg-surface px-3 py-1.5 text-[13px] font-medium hover:border-gold">
+          <Plus size={14} />New skill
+        </button>
+      </div>
+      <p className="mb-3 text-[14px] text-muted">Playbooks HieriesCode loads when a task matches, or when you name one with /skill-name. You can create and edit skills here; new ones are saved in <span className="font-mono">~/.hierieschat/skills</span>. Add more with <span className="font-mono">h-chat skills add</span>.</p>
+      {editing && <SkillEditor key={editing === 'new' ? 'new' : editing.name} name={editing === 'new' ? null : editing.name} onDone={() => { setEditing(null); load(); }} />}
       {skills === null ? <p className="text-muted">Loading…</p> : (
         <ul className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface">
           {skills.map((s) => (
-            <li key={s.name} className="flex items-start gap-3 px-5 py-3.5">
-              <Sparkles size={16} className="mt-1 shrink-0 text-gold-text" />
-              <div className="min-w-0 flex-1">
-                <p className="font-mono text-[14px] font-medium">{s.name}</p>
-                <p className="line-clamp-2 text-[13px] text-muted">{s.description}</p>
-              </div>
-              <span className="shrink-0 text-[12px] text-faint">{scope(s.scope)}</span>
-            </li>
+            <SkillRow key={s.name} s={s} onEdit={() => setEditing({ name: s.name })} onChanged={load} />
           ))}
         </ul>
       )}
     </section>
+  );
+}
+
+function SkillRow({ s, onEdit, onChanged }: { s: SkillInfo; onEdit: () => void; onChanged: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const remove = async () => {
+    setBusy(true); setErr(null);
+    try { await api.deleteSkill(s.name); onChanged(); }
+    catch (e) { setErr(e instanceof Error ? e.message : String(e)); setConfirming(false); }
+    finally { setBusy(false); }
+  };
+  return (
+    <li className="px-5 py-3.5">
+      <div className="flex items-start gap-3">
+        <Sparkles size={16} className="mt-1 shrink-0 text-gold-text" />
+        <div className="min-w-0 flex-1">
+          <p className="font-mono text-[14px] font-medium">{s.name}</p>
+          <p className="line-clamp-2 text-[13px] text-muted">{s.description}</p>
+          {err && <p role="alert" className="mt-1 text-[13px] text-danger">{err}</p>}
+        </div>
+        {s.editable && (
+          <span className="flex shrink-0 items-center gap-3 text-[13px]">
+            <button type="button" onClick={onEdit} className="inline-flex items-center gap-1 font-medium hover:underline"><Pencil size={12} />Edit</button>
+            <button type="button" disabled={busy} onClick={() => setConfirming(true)} className="inline-flex items-center gap-1 font-medium text-danger hover:underline disabled:opacity-40"><Trash2 size={12} />Delete</button>
+          </span>
+        )}
+        <span className="shrink-0 text-[12px] text-faint">{s.scope === 'user' ? 'your skills' : s.scope === 'bundled' ? 'built-in' : s.scope}</span>
+      </div>
+      {confirming && (
+        <div role="alertdialog" aria-label={`Delete skill ${s.name}`} className="mt-2 rounded-card border border-border bg-sidebar p-2.5">
+          <p className="text-[13px]">Delete “{s.name}”? Its folder in <span className="font-mono">{s.dir}</span> is removed.</p>
+          <div className="mt-2 flex justify-end gap-1.5">
+            <button type="button" disabled={busy} onClick={() => setConfirming(false)} className="inline-flex items-center gap-1 rounded-control border border-border bg-surface px-2.5 py-1 text-[13px] hover:border-gold"><X size={12} />Cancel</button>
+            <button type="button" disabled={busy} onClick={() => void remove()} className="inline-flex items-center gap-1 rounded-control bg-danger px-2.5 py-1 text-[13px] font-medium text-white disabled:opacity-40"><Trash2 size={12} />Delete</button>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** The inline create/edit form for a skill (Settings → Skills). */
+function SkillEditor({ name, onDone }: { name: string | null; onDone: () => void }) {
+  const [desc, setDesc] = useState('');
+  const [body, setBody] = useState('');
+  const [newName, setNewName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (name) {
+      api.skill(name).then((r) => { setDesc(r.skill.description === '(no description)' ? '' : r.skill.description); setBody(r.skill.body.replace(/^\n+/, '')); }).catch((e) => setErr(e instanceof Error ? e.message : String(e)));
+    } else nameInput.current?.focus();
+  }, [name]);
+  const save = async () => {
+    setBusy(true); setErr(null);
+    try {
+      if (name) await api.updateSkill(name, { description: desc.trim(), body });
+      else await api.createSkill({ name: newName.trim(), description: desc.trim(), body });
+      onDone();
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); setBusy(false); }
+  };
+  return (
+    <form className="mb-4 rounded-card border border-border bg-surface p-5" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <h3 className="mb-3 font-display text-[15px] font-semibold">{name ? `Edit ${name}` : 'New skill'}</h3>
+      <label htmlFor="skill-name" className="block text-[13px] font-medium">Name</label>
+      {name ? (
+        <>
+          <input id="skill-name" value={name} disabled className="mt-1 w-full rounded-control border border-border bg-sidebar px-3 py-2 font-mono text-[14px] text-muted" />
+          <p className="mt-1 text-[12px] text-faint">A skill's name can't change after it's created.</p>
+        </>
+      ) : (
+        <>
+          <input id="skill-name" ref={nameInput} required value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. release-checklist"
+            className="mt-1 w-full rounded-control border border-border bg-surface px-3 py-2 font-mono text-[14px] outline-none focus:border-gold" />
+          <p className="mt-1 text-[12px] text-faint">Letters, numbers, dots, dashes and underscores. Saved in <span className="font-mono">~/.hierieschat/skills</span>.</p>
+        </>
+      )}
+      <label htmlFor="skill-desc" className="mt-4 block text-[13px] font-medium">Description</label>
+      <input id="skill-desc" required value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="When and why to use this skill"
+        className="mt-1 w-full rounded-control border border-border bg-surface px-3 py-2 text-[14px] outline-none focus:border-gold" />
+      <p className="mt-1 text-[12px] text-faint">The model decides from this line alone when to load the skill.</p>
+      <label htmlFor="skill-body" className="mt-4 block text-[13px] font-medium">Playbook</label>
+      <textarea id="skill-body" required rows={16} value={body} onChange={(e) => setBody(e.target.value)}
+        placeholder={'# What this skill does\n\n## When to use\n- …\n\n## Steps\n1. …'}
+        className="mt-1 w-full rounded-control border border-border bg-surface px-3 py-2 font-mono text-[13px] outline-none focus:border-gold" />
+      {err && <p role="alert" className="mt-2 text-[13px] text-danger">{err}</p>}
+      <div className="mt-3 flex items-center gap-3">
+        <span className="ml-auto" />
+        <button type="button" onClick={onDone} className="px-3 py-2 text-[14px]">Cancel</button>
+        <button type="submit" disabled={busy} className="inline-flex items-center gap-2 rounded-control bg-primary px-4 py-2 text-[14px] font-medium text-on-primary disabled:opacity-40">
+          {busy && <Loader2 size={14} className="animate-spin" />}{busy ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+    </form>
   );
 }

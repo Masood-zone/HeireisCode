@@ -65,7 +65,7 @@ export function ModelPicker({ info, onClose, onChanged, below = false }: { info:
         if (e.key === 'ArrowUp') { e.preventDefault(); setSel((active + flat.length - 1) % Math.max(1, flat.length)); }
         if (e.key === 'Enter' && flat[active]) { e.preventDefault(); void choose(flat[active]); }
       }}
-      className={`absolute ${below ? 'top-full mt-2' : 'bottom-full mb-2'} left-0 z-30 flex max-h-[70vh] w-[540px] max-w-full flex-col overflow-hidden rounded-card border border-border bg-surface shadow-composer`}>
+      className={`animate-pop absolute ${below ? 'top-full mt-2' : 'bottom-full mb-2'} left-0 z-30 flex max-h-[70vh] w-[540px] max-w-full flex-col overflow-hidden rounded-card border border-border bg-surface shadow-composer`}>
       <div className="border-b border-border p-3">
         {(browse || choosingProvider) && (
           <button type="button" onClick={() => { setBrowse(null); setChoosingProvider(false); }} className="mb-2 inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-text">
@@ -131,7 +131,7 @@ export function ModelPicker({ info, onClose, onChanged, below = false }: { info:
                 <div role="radiogroup" aria-label="Effort" className="inline-flex rounded-control border border-border bg-bg p-0.5">
                   {[null, ...info.effortLevels].map((lv) => (
                     <button key={lv ?? 'default'} type="button" role="radio" aria-checked={info.effort === lv} onClick={() => setting({ effort: lv })}
-                      className={`rounded-[6px] px-2.5 py-1 text-[13px] capitalize ${info.effort === lv ? 'bg-primary text-on-primary' : 'text-muted hover:text-text'}`}>{lv ?? 'Default'}</button>
+                      className={`rounded-[6px] px-2.5 py-1 text-[13px] capitalize transition-colors duration-200 ${info.effort === lv ? 'bg-primary text-on-primary' : 'text-muted hover:text-text'}`}>{lv ?? 'Default'}</button>
                   ))}
                 </div>
               </div>

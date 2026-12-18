@@ -37,6 +37,8 @@ import { fileSuggestions } from './suggest.js';
 import { MODES } from './permissions.js';
 import { listAgents, stopAgent, DEFAULTS as FORCE_DEFAULTS } from './forces.js';
 import { loadAgentTypes, agentDirs } from './agents.js';
+import { loadSkills, writeSkillFile, isEditableScope } from './skills.js';
+import { parseFrontmatter } from './commands.js';
 import { queueState, onQueueChange } from './ratelimit.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -383,6 +385,11 @@ export async function startServer(opts = {}) {
     });
   }
 
+  /** Re-read skills from disk for every open session (after a skill is created, edited or deleted). */
+  function refreshSkills() {
+    for (const e of open.values()) e.session.skills = loadSkills(e.session.cwd, e.session.settings);
+  }
+
   /** Rebuild every open session's providers after a key changes, keeping its model. */
   function refreshProviders() {
     for (const entry of open.values()) {
@@ -666,10 +673,51 @@ export async function startServer(opts = {}) {
       }
     }
 
-    if (m === 'GET' && parts[0] === 'skills') {
+    if (parts[0] === 'skills') {
       const id = url.searchParams.get('session');
-      const s = id ? entryFor(id).session : createSession({ cwd, settings: settings() });
-      return send(res, 200, { skills: [...s.skills.values()].map((x) => ({ name: x.name, description: x.description, scope: x.scope, file: shortPath(x.file ?? '') })) });
+      const skillsIn = (s) => [...s.skills.values()];
+      const row = (x) => ({ name: x.name, description: x.description, scope: x.scope, editable: isEditableScope(x.scope), dir: shortPath(x.dir ?? ''), file: shortPath(x.file ?? '') });
+      if (parts.length === 1 && m === 'GET') {
+        const s = id ? entryFor(id).session : createSession({ cwd, settings: settings() });
+        return send(res, 200, { skills: skillsIn(s).map(row) });
+      }
+      if (parts.length === 1 && m === 'POST') {
+        const name = String(body?.name ?? '').trim().toLowerCase();
+        if (!/^[a-z0-9][a-z0-9._-]*$/i.test(name)) throw new HttpError(400, 'A skill name uses letters, numbers, dots, dashes and underscores, and starts with a letter or number.');
+        if (typeof body?.description !== 'string' || typeof body?.body !== 'string') throw new HttpError(400, 'A skill needs a description and a body (both text).');
+        const s = id ? entryFor(id).session : createSession({ cwd, settings: settings() });
+        if (skillsIn(s).some((x) => x.name === name)) throw new HttpError(409, `A skill named "${name}" already exists (${skillsIn(s).find((x) => x.name === name).scope}).`);
+        const dest = path.join(HOME, 'skills');
+        const written = writeSkillFile(dest, name, body.description, body.body);
+        written.scope = 'user';
+        refreshSkills();
+        return send(res, 201, { skill: row(written) });
+      }
+      if (parts.length === 2) {
+        const name = decodeURIComponent(parts[1]).toLowerCase();
+        const s = id ? entryFor(id).session : createSession({ cwd, settings: settings() });
+        const skill = skillsIn(s).find((x) => x.name === name);
+        if (!skill) throw new HttpError(404, `No skill named "${name}".`);
+        if (m === 'GET') {
+          let text = '';
+          try { text = fs.readFileSync(skill.file, 'utf8'); } catch { /* a skill deleted since the list was read */ }
+          const { meta, body: rest } = parseFrontmatter(text);
+          return send(res, 200, { skill: { name: skill.name, description: meta.description || skill.description, body: rest, scope: skill.scope, editable: isEditableScope(skill.scope), file: shortPath(skill.file) } });
+        }
+        if (!isEditableScope(skill.scope)) throw new HttpError(403, 'Built-in and .claude skills can\'t be edited here.');
+        if (m === 'PUT') {
+          if (typeof body?.description !== 'string' || typeof body?.body !== 'string') throw new HttpError(400, 'A skill needs a description and a body (both text).');
+          const written = writeSkillFile(path.dirname(skill.file), skill.name, body.description, body.body);
+          written.scope = skill.scope;
+          refreshSkills();
+          return send(res, 200, { skill: row(written) });
+        }
+        if (m === 'DELETE') {
+          fs.rmSync(skill.dir, { recursive: true, force: true });
+          refreshSkills();
+          return send(res, 200, { ok: true });
+        }
+      }
     }
 
     if (m === 'GET' && parts[0] === 'agent-types') {

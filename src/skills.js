@@ -55,6 +55,22 @@ export function loadSkills(cwd, settings = {}) {
   return map;
 }
 
+/** Only your own skills and project skills can be edited or deleted from the web app. */
+export function isEditableScope(scope) {
+  return scope === 'user' || scope === 'project';
+}
+
+/** Write <dir>/<name>/SKILL.md with frontmatter (name, description) and the markdown body. */
+export function writeSkillFile(dir, name, description, body) {
+  const folder = path.join(dir, name);
+  fs.mkdirSync(folder, { recursive: true });
+  const desc = String(description ?? '').replace(/\r?\n+/g, ' ').trim();
+  const text = `---\nname: ${name}\ndescription: ${desc}\n---\n\n${String(body ?? '').replace(/^\n+/, '')}\n`;
+  const file = path.join(folder, 'SKILL.md');
+  fs.writeFileSync(file, text);
+  return { name, description: desc || '(no description)', dir: folder, file, scope: null };
+}
+
 export function skillsPrompt(skills) {
   if (!skills.size) return '';
   // Keep each line short: with dozens of skills the full descriptions would crowd small context windows.

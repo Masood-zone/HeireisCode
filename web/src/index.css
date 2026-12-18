@@ -1,8 +1,9 @@
 @import "tailwindcss";
 
 /* Every colour, radius, font and shadow comes from these tokens (docs/design/OPUS_BRIEF.md,
-   "Design tokens (light)"). Components use the Tailwind names, never raw values, so a dark
-   theme can later swap this block alone. */
+   "Design tokens (light)"). Components use the Tailwind names, never raw values, so the dark
+   theme below swaps the colour tokens alone. */
+@custom-variant dark (&:where(.dark, .dark *));
 @theme {
   --color-*: initial;
   --color-bg: #fbf9f4;
@@ -37,9 +38,51 @@
   --shadow-composer: 0 4px 16px rgb(20 33 61 / 0.06), 0 1px 2px rgb(20 33 61 / 0.04);
 }
 
+/* Dark theme: the same palette at night. The .dark class lands on <html> from theme.ts (or the
+   inline script in index.html before first paint), and every token below re-points the Tailwind
+   colour names, so components need no changes. Contrast targets match the light theme: muted and
+   faint stay 4.5:1 or better on bg, sidebar and surface. */
+.dark {
+  color-scheme: dark;
+  --color-bg: #15171e;
+  --color-sidebar: #1a1d26;
+  --color-surface: #21242e;
+  --color-border: #333744;
+  --color-text: #ece9e0;
+  --color-muted: #a6acbd;
+  --color-faint: #8b91a4; /* 4.5:1 or better on every background */
+  --color-gold: #c9a84c;
+  --color-gold-text: #d6b665; /* 4.5:1 or better on the sidebar and gold tint */
+  --color-gold-tint: #322c1a;
+  --color-primary: #d6b665; /* the gold takes over the primary button role at night */
+  --color-on-primary: #1a1c24;
+  --color-success: #7cb56a;
+  --color-success-tint: #233019;
+  --color-danger: #e07070;
+  --color-danger-tint: #3a2222;
+  --color-plan: #6cb8b8;
+  --color-plan-tint: #1c3131;
+  --color-code: #1b1e27;
+  --shadow-composer: 0 4px 16px rgb(0 0 0 / 0.35), 0 1px 2px rgb(0 0 0 / 0.25);
+}
+
 /* The UltraCode banner is a 2-second notice (App.tsx unmounts it then): hold, then fade out. */
 @keyframes banner-fade { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
 .banner-fade { animation: banner-fade 2s ease-in forwards; }
+
+/* Motion layer: popovers and menus pop in, overlays fade, notices slide up. Every one of them
+   stands down under prefers-reduced-motion (the block below). */
+@keyframes pop-in { from { opacity: 0; transform: scale(0.97) translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes slide-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.animate-pop { animation: pop-in 140ms ease-out; transform-origin: bottom left; }
+.animate-pop-center { animation: pop-in 160ms ease-out; transform-origin: center; }
+.animate-fade { animation: fade-in 140ms ease-out; }
+.animate-slide-up { animation: slide-up 160ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
 
 @layer base {
   html, body, #root { height: 100%; }
@@ -49,7 +92,7 @@
     line-height: 1.55;
   }
   :focus-visible { outline: 2px solid var(--color-gold); outline-offset: 2px; }
-  ::selection { background: var(--color-gold-tint); }
+  ::selection { background: var(--color-gold); color: var(--color-on-primary); }
   /* Code shows the characters typed: no => to ⇒ ligatures. */
   .font-mono, code, pre, kbd { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
 }
