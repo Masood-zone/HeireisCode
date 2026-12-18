@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { ImagePlus } from 'lucide-react';
 import { api, hasToken, startFolder, type ProviderInfo } from './api';
 import { useSession, type SessionTarget } from './session';
+import { lastSessionFor } from './lastSession';
 import { Wordmark } from './components/Logo';
 import { PlanBanner, TopBar, UltraBanner } from './components/Shell';
 import { Rail, Sidebar } from './components/Sidebar';
@@ -40,7 +41,9 @@ export function useNarrow(): boolean {
 }
 
 export default function App() {
-  const [target, setTarget] = useState<Target>(() => ({ key: 0, cwd: startFolder(), resume: null }));
+  // Resume the session this folder had open last time, so a reload (or a crashed tab on a long
+  // chat) lands back on the conversation instead of a fresh Home screen.
+  const [target, setTarget] = useState<Target>(() => ({ key: 0, cwd: startFolder(), resume: lastSessionFor(startFolder()) }));
   const go = useCallback((t: SessionTarget) => setTarget((cur) => ({ key: cur.key + 1, cwd: t.cwd ?? null, resume: t.resume ?? null })), []);
   if (!hasToken()) return <NoToken />;
   return <><SessionView key={target.key} target={target} go={go} /><UpdateToast /></>;

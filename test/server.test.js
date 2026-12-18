@@ -70,10 +70,10 @@ const api = (p, { method = 'GET', body, token = srv.token, headers = {} } = {}) 
 const json = async (p, opts) => { const r = await api(p, opts); return { status: r.status, body: await r.json(), text: null }; };
 
 /** Read the session's event stream; resolves events until `until(event)` is true. */
-async function collect(sessionId, until, { timeout = 10_000 } = {}) {
+async function collect(sessionId, until, { timeout = 10_000, query = '', token = srv.token, port = srv.port } = {}) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
-  const r = await api(`/api/events?session=${sessionId}`, { headers: {} });
+  const r = await fetch(`http://127.0.0.1:${port}/api/events?session=${sessionId}${query}`, { headers: { [TOKEN_HEADER]: token } });
   assert.equal(r.status, 200);
   const reader = r.body.getReader();
   const dec = new TextDecoder();
@@ -186,6 +186,27 @@ test('a reconnecting page replays the events it missed', async () => {
   const first = new TextDecoder().decode((await reader.read()).value);
   reader.cancel();
   assert.doesNotMatch(first, /data:/); // nothing newer than the last event
+});
+
+test('a page behind the replay buffer gets a full transcript resync', async () => {
+  // A tiny replay buffer (4 events) so one turn rotates past it, like a long chat does.
+  const small = await startServer({ cwd: project, settings, replay: 4 });
+  try {
+    const tok = { [TOKEN_HEADER]: small.token };
+    const post = async (p, body) => (await fetch(`http://127.0.0.1:${small.port}${p}`, { method: 'POST', headers: { ...tok, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+    const s = await post('/api/sessions', {});
+    script = [{ content: 'one two three four five' }];
+    await Promise.all([
+      collect(s.id, (e) => e.type === 'turn_end', { token: small.token, port: small.port }),
+      post(`/api/sessions/${s.id}/prompt`, { text: 'hi' }),
+    ]);
+    // Reconnect from before the oldest kept event: the server must rebuild the whole transcript
+    // instead of silently missing the older events.
+    const events = await collect(s.id, (e) => e.type === 'turn_end', { token: small.token, port: small.port, query: '&after=1' });
+    assert.deepEqual(events.map((e) => e.type), ['transcript_reset', 'turn_start', 'text_delta', 'reply_end', 'turn_end']);
+    assert.equal(events[1].text, 'hi');
+    assert.equal(events[2].text, 'one two three four five');
+  } finally { await small.close(); }
 });
 
 test('a second prompt while one runs is refused; empty prompts are refused', async () => {

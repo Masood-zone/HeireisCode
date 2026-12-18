@@ -50,7 +50,7 @@ const MAX_DROPPED_FILE = 2 * 1024 * 1024;
 /** One uploaded file may be this big ("maxUploadBytes" in settings changes it). */
 export const DEFAULT_MAX_UPLOAD = 8 * 1024 ** 3; // 8 GB
 const IMAGE_MIME = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' };
-const REPLAY = 2000; // events kept per session so a reconnecting page can catch up
+const REPLAY_DEFAULT = 2000; // events kept per session so a reconnecting page can catch up
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
 
 const MIME = {
@@ -95,6 +95,7 @@ export async function startServer(opts = {}) {
   const distDir = opts.distDir ?? DEFAULT_DIST;
   const log = opts.log ?? (() => {});
   const settings = (dir = cwd) => opts.settings ?? loadSettings(dir);
+  const REPLAY = Number(opts.replay) > 0 ? Number(opts.replay) : REPLAY_DEFAULT; // tests shrink it to exercise the resync path
   const extraOrigins = new Set(opts.origins ?? []);
 
   /** id → { session, seq, events[], clients:Set, pending:Map, controller, running, queue } */
@@ -794,7 +795,23 @@ export async function startServer(opts = {}) {
     });
     const last = Number(req.headers['last-event-id'] ?? new URL(req.url, 'http://x').searchParams.get('after') ?? 0) || 0;
     res.write(': connected\n\n');
-    for (const e of entry.events) if (e.seq > last) res.write(`id: ${e.seq}\ndata: ${e.data}\n\n`);
+    // The page fell behind the replay buffer (a long chat rotates it fast): rebuild its transcript
+    // from the session itself, so a reconnect shows the whole conversation again, not a partial one.
+    let written = 0;
+    if (last > 0 && entry.events.length && last < entry.events[0].seq - 1) {
+      const agents = [...(entry.session.forces?.agents?.values() ?? [])];
+      const fresh = [{ type: 'transcript_reset' }, ...replayEvents(entry.session.messages.slice(1), agents),
+        ...[...entry.pending.values()].map((x) => x.request)]; // waiting approval/plan cards come back
+      for (const e of fresh) {
+        const ev = { ...plain(e), seq: ++entry.seq, at: Date.now() };
+        const data = JSON.stringify(ev);
+        entry.events.push({ seq: ev.seq, data });
+        res.write(`id: ${ev.seq}\ndata: ${data}\n\n`);
+        written = ev.seq;
+      }
+      if (entry.events.length > REPLAY) entry.events.splice(0, entry.events.length - REPLAY);
+    }
+    for (const e of entry.events) if (e.seq > last && e.seq > written) res.write(`id: ${e.seq}\ndata: ${e.data}\n\n`);
     entry.clients.add(res);
     const ping = setInterval(() => res.write(': ping\n\n'), 15_000);
     req.on('close', () => { clearInterval(ping); entry.clients.delete(res); });

@@ -72,6 +72,17 @@ describe('transcript', () => {
     const s = run([{ type: 'mode', mode: 'plan' }, { type: 'model', model: 'nvidia:x' }, { type: 'turn_error', message: 'boom' }]);
     expect(s).toMatchObject({ mode: 'plan', model: 'nvidia:x', error: 'boom', running: false });
   });
+
+  it('a transcript_reset clears the conversation but keeps mode and model, and a replay rebuilds it', () => {
+    let s = run([{ type: 'mode', mode: 'plan' }, { type: 'model', model: 'nvidia:x' }, start, { type: 'text_delta', text: 'Hi' }, { type: 'turn_end', stats: {} }]);
+    expect(s.items).toHaveLength(3);
+    s = run([{ type: 'transcript_reset' }], s);
+    expect(s.items).toEqual([]);
+    expect(s.pending).toEqual([]);
+    expect(s).toMatchObject({ mode: 'plan', model: 'nvidia:x' }); // the session settings survive
+    s = run([{ type: 'turn_start', text: 'again', notes: [], expanded: null }, { type: 'text_delta', text: 'Ho' }, { type: 'turn_end', stats: {} }], s);
+    expect(s.items.map((i) => i.kind)).toEqual(['user', 'assistant', 'footer']);
+  });
 });
 
 describe('plans', () => {

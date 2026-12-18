@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
 import type { Todo } from '../api';
 import type { AgentNode, Item } from '../transcript';
@@ -34,11 +34,26 @@ export function Conversation({ items, running, empty, sessionId = null, pendingI
   onQuote?: (text: string) => void;
 }) {
   const turns = groupTurns(items);
+  // Very long chats: render only the newest turns, and reveal earlier ones on demand, so the DOM
+  // stays small enough that the tab never crashes and reloads back to Home.
+  const PAGE = 80;
+  const [limit, setLimit] = useState(PAGE);
+  const shownTurns = turns.length > limit ? turns.slice(turns.length - limit) : turns;
   // The tool a permission card is waiting on: the last one still running.
   const waitingOn = pendingIds.some((id) => id.startsWith('perm_'))
     ? [...items].reverse().find((it) => it.kind === 'tool' && it.endAt === null)?.key : undefined;
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  // "Load earlier turns" keeps the reader's place: the scroll offset grows by the height added above.
+  const keepPlace = useRef(false);
+  const prevHeight = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    if (keepPlace.current && prevHeight.current !== null) el.scrollTop += el.scrollHeight - prevHeight.current;
+    keepPlace.current = false;
+    prevHeight.current = el.scrollHeight;
+  });
   // Jump to latest (screen 23): how many new items arrived while the reader was scrolled up.
   const [behind, setBehind] = useState(0);
   const seen = useRef(items.length);
@@ -60,9 +75,11 @@ export function Conversation({ items, running, empty, sessionId = null, pendingI
   };
 
   // The user message being edited, and the turn it sits in: everything after it dims.
+  // Indices count every user message, so windowing the turns keeps them correct.
   let userCount = -1;
   const turnUserIndex = turns.map((t) => (t.user ? ++userCount : -1));
-  const editTurn = editing ? turnUserIndex.indexOf(editing.index) : -1;
+  const shownUserIndex = turnUserIndex.slice(turnUserIndex.length - shownTurns.length);
+  const editTurn = editing ? shownUserIndex.indexOf(editing.index) : -1;
 
   return (
     <AgentsProvider value={{ agents, order: agentOrder, sessionId }}>
@@ -76,10 +93,16 @@ export function Conversation({ items, running, empty, sessionId = null, pendingI
       }}>
       <div className="mx-auto flex max-w-[880px] flex-col gap-6 px-8 pt-8 pb-6" aria-live="polite" aria-busy={running}>
         {!items.length && empty}
-        {turns.map((turn, i) => {
+        {turns.length > limit && (
+          <button type="button" onClick={() => { keepPlace.current = true; setLimit((l) => l + PAGE); }}
+            className="self-center rounded-full border border-border bg-surface px-4 py-1.5 text-[13px] font-medium text-muted hover:border-gold hover:text-text">
+            Load earlier turns ({turns.length - limit} more)
+          </button>
+        )}
+        {shownTurns.map((turn, i) => {
           const todos = turnTodos(turn);
-          const live = running && i === turns.length - 1;
-          const ui = turnUserIndex[i];
+          const live = running && i === shownTurns.length - 1;
+          const ui = shownUserIndex[i];
           const isEditing = editing !== null && ui === editing.index && turn.user;
           const dimmed = editTurn !== -1 && i > editTurn;
           return (

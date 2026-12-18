@@ -132,6 +132,8 @@ export type AgentEvent = { seq: number; at: number; agent?: AgentTag } & (
   /** A user message was edited (screen 21): the conversation rewound to just before it. */
   | { type: 'edited'; userIndex: number; turns: number; files: string[]; skipped: string[] }
   | { type: 'busy'; what: string | null }
+  /** The page fell behind the server's replay buffer: drop the transcript, a full replay follows. */
+  | { type: 'transcript_reset' }
   | { type: 'title'; title: string }
   | { type: 'btw_start'; id: string; question: string }
   | { type: 'btw_delta'; id: string; text: string }

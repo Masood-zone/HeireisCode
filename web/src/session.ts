@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { api, subscribe, type AgentEvent, type Attachments, type Mode, type SessionInfo, type StreamStatus } from './api';
 import { DISMISS_ASIDE, initialState, reduce } from './transcript';
+import { forgetSession, rememberSession } from './lastSession';
 
 /** What to send next from the queue: one /command alone, or every message up to the next command, joined (as the CLI does). */
 export function nextQueued(queue: string[]): [string, string[]] {
@@ -42,16 +43,29 @@ export function useSession(target: SessionTarget = {}, onTurnEnd?: () => void) {
     if (e.at) setSkew(e.at - Date.now());
     if (e.type === 'turn_start' || e.type === 'turn_error') setSending(false);
     if (e.type === 'turn_end' || e.type === 'turn_error') turnEnded.current?.();
-    if (['turn_end', 'turn_error', 'compacted', 'rewound', 'mode', 'model', 'busy', 'title'].includes(e.type)) refreshSoon();
+    if (['turn_end', 'turn_error', 'compacted', 'rewound', 'mode', 'model', 'busy', 'title', 'transcript_reset'].includes(e.type)) refreshSoon();
     dispatchRaw(e);
   }, [refreshSoon]);
 
   const open = useCallback(async () => {
-    const s = await api.createSession({ cwd: target.cwd ?? undefined, resume: target.resume ?? undefined });
+    const cwd = target.cwd ?? null;
+    let s;
+    try {
+      s = await api.createSession({ cwd: cwd ?? undefined, resume: target.resume ?? undefined });
+    } catch (e) {
+      // The saved session could no longer be opened (deleted or unreadable): start a fresh one
+      // instead of leaving the page on an error screen.
+      if (!target.resume) throw e;
+      forgetSession(cwd);
+      s = await api.createSession({ cwd: cwd ?? undefined });
+      dispatch({ type: 'notice', seq: 0, at: Date.now(), level: 'warn', text: 'That session could no longer be opened, so a new one started.' } as AgentEvent);
+    }
     idRef.current = s.id;
+    if (target.resume) rememberSession(s.cwd ?? cwd, s.id);
+    else forgetSession(cwd);
     setInfo(s);
     return s;
-  }, [target.cwd, target.resume]);
+  }, [target.cwd, target.resume, dispatch]);
 
   /** Re-read the session (after a key is added, a model or setting changes). */
   const refresh = useCallback(async () => {

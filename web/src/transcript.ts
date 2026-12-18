@@ -241,6 +241,10 @@ export function reduce(s: State, e: AgentEvent | typeof DISMISS_ASIDE): State {
         : [];
       return { ...s, items: [...items, ...note], running: false, pending: [], activity: { phase: 'idle' }, stopped: false, error: null };
     }
+    case 'transcript_reset':
+      // The server's replay buffer rotated past what this page had seen: drop everything and let
+      // the full replay that follows rebuild the conversation. Mode and model survive.
+      return { ...initialState, mode: s.mode, model: s.model, rate: s.rate };
     case 'busy':
       return { ...s, busy: e.what };
     case 'btw_start':
