@@ -1033,7 +1033,7 @@ function modelRow(p, id, listed = {}) {
   const mo = p.modelOptions?.[id] ?? {};
   return {
     spec: `${p.id}:${id}`, id, provider: p.id,
-    context: pinnedContextWindow(p, id) ?? (Number(listed.context_length ?? listed.context_window) || null),
+    context: FALLBACK_CONTEXT_WINDOW, // every model on this platform is treated as 1M tokens
     vision: supportsVision(p, id),
     tools: mo.tools !== false && listed.supports_tools !== false,
   };

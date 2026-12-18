@@ -477,7 +477,7 @@ test('models are grouped by provider', async () => {
   const s = await newSession();
   const m = (await json(`/api/models?session=${s.id}`)).body;
   assert.equal(m.current, 'test:m');
-  assert.deepEqual(m.groups.find((g) => g.id === 'test').models[0], { spec: 'test:m', id: 'm', provider: 'test', context: null, vision: true, tools: true });
+  assert.deepEqual(m.groups.find((g) => g.id === 'test').models[0], { spec: 'test:m', id: 'm', provider: 'test', context: 1_000_000, vision: true, tools: true });
   assert.ok(!m.groups.some((g) => g.id === 'keyed')); // no key, so not offered
 });
 

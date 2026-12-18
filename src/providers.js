@@ -15,18 +15,15 @@ import { DEFAULT_MAX_TOKENS } from './api.js';
 // Models you switch to with /model are saved in settings.models ("provider:model") and join the list.
 // `contextWindows` declares a model's context window when the provider's model list doesn't report one.
 
-const CONTEXT_400K = 400_000;
-// NVIDIA models pinned for quick switching (/model, or -m nvidia:<model>). The 400K ones are listed in
-// NVIDIA_400K; Qwen4's window comes from NIM's model list.
+// NVIDIA models pinned for quick switching (/model, or -m nvidia:<model>).
 const NVIDIA_DEFAULT = 'qwen/qwen4-35b-a3b';
-const NVIDIA_400K = ['moonshotai/kimi-k3.1-pro', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'z-ai/glm-5.3-flash'];
 const NVIDIA_PINNED = [NVIDIA_DEFAULT, 'moonshotai/kimi-k3.1-pro', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'z-ai/glm-5.3-flash'];
 
 const BUILTIN = {
   nvidia: {
     name: 'NVIDIA NIM', baseUrl: 'https://integrate.api.nvidia.com/v1', keyEnv: 'NVIDIA_API_KEY',
     rpm: 40, maxTokens: 65536, defaultModel: NVIDIA_DEFAULT, site: 'https://build.nvidia.com',
-    models: NVIDIA_PINNED, contextWindows: Object.fromEntries(NVIDIA_400K.map((m) => [m, CONTEXT_400K])),
+    models: NVIDIA_PINNED,
     // Request settings per model, from NVIDIA's model pages and live tests (see api.js streamChat).
     // keepReasoning: send the model's reasoning back during a tool loop (Qwen's and Kimi's chat
     // templates keep reasoning for messages after the last user turn). Sampling values follow the

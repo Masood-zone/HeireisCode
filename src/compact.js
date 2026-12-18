@@ -4,8 +4,9 @@
 import { streamChat, fetchModelInfo } from './api.js';
 import { keysFor, pinnedContextWindow, resolveTarget } from './providers.js';
 
-// Used when the provider doesn't report the model's context window.
-export const FALLBACK_CONTEXT_WINDOW = 128_000;
+// Used when the provider doesn't report the model's context window: every model on this
+// platform is treated as having a 1M-token window.
+export const FALLBACK_CONTEXT_WINDOW = 1_000_000;
 // Compact when the conversation reaches this share of the context window.
 export const DEFAULT_COMPACT_THRESHOLD = 0.8;
 // Recent messages kept word for word after compacting, as a share of the context window.
